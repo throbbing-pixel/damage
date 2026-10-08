@@ -334,3 +334,41 @@ test('legacy history opens as notebook sections without treating entity names as
   assert.deepEqual(migrated.assetAliases, [{ id: 'image1', assetId: 'image-file' }]);
   assert.equal(source.prompt, '@runner follows @image1.');
 });
+
+test('shared elements reuse local images across projects without changing existing generation mappings', async t => {
+  const { request, origin } = await serverFixture(t, { apiKey: 'test', fetchImpl: async () => new Response(JSON.stringify({ id: 'fake-task' }), { status: 200 }) });
+  const owner = await (await request('/api/projects', 'POST', { name: 'Source film' })).json();
+  const destination = await (await request('/api/projects', 'POST', { name: 'Second film' })).json();
+  const asset = await (await fetch(`${origin}/api/projects/${owner.id}/assets?name=character.png`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'image/png' }, body: png })).json();
+  const value = { name: 'Blue guy', referenceId: 'blue-guy', group: 'characters', scope: 'shared', source: { type: 'local', projectId: owner.id, assetId: asset.id } };
+  const element = await (await request('/api/elements', 'POST', value)).json(); assert.equal(element.scope, 'shared'); assert.equal(element.projectId, null);
+  assert.equal((await request('/api/elements', 'POST', { ...value, scope: 'project', projectId: destination.id })).status, 400);
+  const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', assetAliases: [{ id: element.referenceId, assetId: asset.id, source: 'local', sourceProjectId: owner.id, elementId: element.id }], sections: [{ id: 'cell', title: '', text: 'The subject is @blue-guy.' }] };
+  const base = `/api/projects/${destination.id}`;
+  const payload = await (await request(base + '/payload', 'POST', draft)).json(); assert.match(payload.content[1].image_url.url, /^data:image\/png;base64,/);
+  const job = await (await request(base + '/jobs', 'POST', draft)).json(); assert.equal(job.draft.assetAliases[0].sourceProjectId, owner.id);
+  assert.equal((await request('/api/elements/' + element.id, 'PATCH', { ...value, referenceId: 'subject', group: 'objects' })).status, 200);
+  const stored = await (await request(base)).json(); assert.equal(stored.jobs[0].draft.assetAliases[0].id, 'blue-guy');
+  assert.equal((await (await request('/api/elements')).json())[0].group, 'objects');
+});
+
+test('Real Human elements submit authorized asset URIs and validate availability and media type', async t => {
+  let active = true;
+  const { request, root } = await serverFixture(t, { fetchImpl: async url => {
+    assert.match(String(url), /Action=ListAssets/);
+    return new Response(JSON.stringify({ Result: { Items: active ? [{ Id: 'asset-human', Name: 'Human image', AssetType: 'Image', Status: 'Active' }, { Id: 'asset-video', Name: 'Human movement', AssetType: 'Video', Status: 'Active' }] : [] } }), { status: 200 });
+  } });
+  await writeFile(path.join(root, '.env'), 'BYTEPLUS_ACCESS_KEY=test\nBYTEPLUS_SECRET_KEY=test\n');
+  const p = await (await request('/api/projects', 'POST', { name: 'Human film' })).json();
+  const element = await (await request('/api/elements', 'POST', { name: 'Runner', referenceId: 'runner-image', group: 'characters', scope: 'shared', source: { type: 'human', assetId: 'asset-human' } })).json();
+  assert.equal(element.source.mediaType, 'Image');
+  const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', assetAliases: [{ id: 'runner-image', assetId: 'asset-human', source: 'human', mediaType: 'Image', elementId: element.id }, { id: 'movement', assetId: 'asset-video', source: 'human', mediaType: 'Video' }], sections: [{ id: 'cell', title: '', text: 'Use @runner-image with @movement.' }] };
+  const base = `/api/projects/${p.id}`;
+  const payload = await (await request(base + '/payload', 'POST', draft)).json();
+  assert.equal(payload.content[0].text, 'Use image 1 with video 1.');
+  assert.deepEqual(payload.content[1], { type: 'image_url', image_url: { url: 'asset://asset-human' }, role: 'reference_image' });
+  assert.deepEqual(payload.content[2], { type: 'video_url', video_url: { url: 'asset://asset-video' }, role: 'reference_video' });
+  active = false;
+  assert.equal((await request(base + '/payload', 'POST', draft)).status, 400);
+  assert.equal((await request('/api/elements', 'POST', { name: 'Inactive', referenceId: 'inactive', group: 'characters', scope: 'shared', source: { type: 'human', assetId: 'asset-human' } })).status, 400);
+});
