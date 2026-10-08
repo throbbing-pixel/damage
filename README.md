@@ -51,3 +51,7 @@ Open Connections to edit the generation API key, BytePlus Access Key, Secret Key
 ## Dropbox configuration
 
 Connections > Configure Dropbox opens a dedicated dialog. Save a generated access token for testing, or app key, app secret and refresh token for persistent access. Test connection saves the fields and checks the account. Settings load from `.env`; Dropbox saves preserve ModelArk settings. The media folder defaults to `/DAMAGE`, relative to the root accessible to your Dropbox app. Enable `account_info.read` for the check; future file workflows need `files.metadata.read`, `files.content.read`, and `files.content.write`. This feature configures credentials; automatic file uploads and temporary-link generation are not yet wired into the UI.
+
+## Entities
+
+The full-width management workspace has Assets and Entities tabs. In Entities, assign a prompt ID such as `runner`, write its snippet, and choose project or general scope. Save new version persists an immutable revision; the history selector lets you inspect or reuse older revisions. Use in prompt pins the chosen version and adds `@runner` to the composer. Typing a known ID pins the current version when the draft is saved. Pinned descriptions appear above the shot prompt and are prepended to the provider text. Saved shots, generation jobs and generated asset provenance retain exact entity version snapshots. Editing an entity does not rewrite existing shots or takes.

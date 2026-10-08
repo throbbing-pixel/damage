@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let entityItems = [], editingEntity = null, viewingEntityVersion = null;
 let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets', editProject = false;
 let saveTimer, saveQueue = Promise.resolve(), draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'All assets', inbox: 'Inbox', approved: 'Approved assets', archived: 'Archived assets' };
@@ -17,11 +18,15 @@ function tagsFrom(input) { return [...new Set(input.split(',').map(t => t.trim()
 function chosenProvider() { return config.providers.find(provider => provider.id === $('provider').value); }
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
-  return { title: $('shot-title').value, prompt: $('prompt').value, tags: tagsFrom($('shot-tags').value), references: [...(project?.draft.references || [])], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, prompt: $('prompt').value, tags: tagsFrom($('shot-tags').value), references: [...(project?.draft.references || [])], entityRefs: [...(project?.draft.entityRefs || [])], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
 }
 function updateDraft() {
   if (!project) return;
-  project.draft = readDraft(); draftRevision++;
+  project.draft = readDraft();
+  for (const entity of entityItems.filter(e => e.scope === 'general' || e.projectId === project.id)) {
+    if (new RegExp(`@${entity.referenceId}\\b`).test(project.draft.prompt) && !project.draft.entityRefs.some(r => r.id === entity.id)) project.draft.entityRefs.push({ id: entity.id, version: entity.version });
+  }
+  draftRevision++; renderEntityContext();
   $('save-state').textContent = 'SAVING…'; $('save-state').classList.remove('error');
   clearTimeout(saveTimer); saveTimer = setTimeout(() => persistDraft().catch(e => toast(e.message, true)), 500);
   $('char-count').textContent = `${$('prompt').value.length.toLocaleString()} / 10,000`;
@@ -43,7 +48,7 @@ function loadDraft(draft) {
   $('ratio').value = draft.ratio; $('resolution').value = draft.resolution; $('audio').checked = draft.audio; $('seed').value = draft.seed;
   $('char-count').textContent = `${draft.prompt.length.toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${draft.ratio} · ${draft.resolution}`;
-  $('mentions').hidden = true; renderReferences(); renderGenerate();
+  $('mentions').hidden = true; renderReferences(); renderGenerate(); renderEntityContext();
 }
 function renderModels(value) {
   const provider = chosenProvider();
@@ -82,7 +87,7 @@ function renderAssets() {
     $('asset-grid').innerHTML = `<div class="empty-library"><span class="empty-icon">${tab === 'shots' ? '≡' : '▱'}</span><div><strong>${filtering ? 'No matches' : tab === 'shots' ? 'Your shot list starts here' : folder === 'approved' ? 'Your approved assets belong here' : folder === 'archived' ? 'Nothing archived yet' : 'A home for every reference and take'}</strong><p>${filtering ? 'Try another search or clear the tag filter.' : tab === 'shots' ? 'Save a prompt to revisit its settings and references.' : folder === 'approved' ? 'Select an imported asset and move it to Approved.' : folder === 'archived' ? 'Archived assets stay available here and can be restored.' : 'Drop images, video or audio here, or use Import assets. Review, tag and approve as you go.'}</p></div></div>`;
     return;
   }
-  $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p></div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.folder === 'approved' ? '✓ APPROVED' : item.folder === 'archived' ? 'ARCHIVED' : 'INBOX'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
+  $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p>${item.entitySnapshots?.length ? `<p>${item.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}</div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.folder === 'approved' ? '✓ APPROVED' : item.folder === 'archived' ? 'ARCHIVED' : 'INBOX'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
 }
 function renderPreview() {
   const asset = project?.assets.find(a => a.id === selected);
@@ -124,9 +129,9 @@ function renderGenerate() {
 }
 function renderJobs() {
   $('job-count').textContent = `${project?.jobs.length || 0} TAKES`;
-  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)}</p>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
+  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)}</p>${j.draft.entitySnapshots?.length ? `<p>${j.draft.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
 }
-function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); }
+function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderEntityList(); renderEntityContext(); }
 async function selectProject(id) {
   if (project) await persistDraft();
   project = await api(projectUrl('', id)); selected = null; activeTag = ''; folder = 'all'; $('search').value = '';
@@ -206,11 +211,73 @@ async function refreshConnection() {
   }
 }
 
+function renderEntityContext() {
+  const refs = project?.draft.entityRefs || [];
+  $('entity-context').hidden = !refs.length;
+  $('entity-context').innerHTML = refs.map(ref => {
+    const entity = entityItems.find(e => e.id === ref.id);
+    const version = entity?.versions.find(v => v.version === ref.version) || project?.draft.entitySnapshots?.find(v => v.id === ref.id && v.version === ref.version);
+    return `<div class="entity-pinned"><strong>@${escape(version?.referenceId || 'missing')} <span class="meta">v${ref.version}</span></strong><button class="text-button" data-remove-entity="${escape(ref.id)}">Remove</button><p>${escape(version?.snippet || 'Entity version unavailable')}</p></div>`;
+  }).join('');
+}
+function renderEntityList() {
+  const filter = $('entity-filter').value;
+  const items = entityItems.filter(e => filter === 'general' ? e.scope === 'general' : filter === 'project' ? e.projectId === project?.id : e.scope === 'general' || e.projectId === project?.id);
+  $('entity-list').innerHTML = items.length ? items.map(e => `<button class="project-button ${e.id === editingEntity ? 'active' : ''}" data-entity="${e.id}"><span><strong>@${escape(e.referenceId)}</strong><small>${escape(e.name)} · v${e.version} · ${e.scope === 'general' ? 'General' : 'Project'}</small></span></button>`).join('') : '<p class="hint">Create an entity to keep its description consistent across shots.</p>';
+}
+function loadEntity(id, versionNumber) {
+  const entity = entityItems.find(e => e.id === id);
+  editingEntity = entity?.id || null; viewingEntityVersion = versionNumber || entity?.version || null;
+  const version = entity?.versions.find(v => v.version === viewingEntityVersion);
+  $('entity-name').value = version?.name || ''; $('entity-snippet').value = version?.snippet || '';
+  $('entity-reference-id').value = version?.referenceId || ''; $('entity-scope').value = version?.scope || (project ? 'project' : 'general');
+  $('entity-version').innerHTML = entity ? [...entity.versions].reverse().map(v => `<option value="${v.version}">Version ${v.version}${v.version === entity.version ? ' · Latest' : ''}</option>`).join('') : '<option>No saved versions</option>';
+  if (version) $('entity-version').value = version.version;
+  $('entity-version-info').textContent = version ? `Saved ${new Date(version.createdAt).toLocaleString()}.` : 'Save your first version to begin history.';
+  $('entity-save-state').textContent = version ? `VERSION ${version.version}` : 'NEW ENTITY';
+  $('use-entity').disabled = !entity || !project;
+  renderEntityList();
+}
 async function start() {
-  const initialConfig = await api('/api/config'); projects = await api('/api/projects');
+  const initialConfig = await api('/api/config'); projects = await api('/api/projects'); entityItems = await api('/api/entities');
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
+  function showManagement(mode) {
+    $('asset-management').hidden = mode !== 'assets'; $('entity-management').hidden = mode !== 'entities';
+    for (const type of ['assets', 'entities']) { $('manage-' + type).classList.toggle('active', type === mode); $('manage-' + type).setAttribute('aria-pressed', type === mode); }
+    if (mode === 'entities') renderEntityList();
+  }
+  $('manage-assets').onclick = () => showManagement('assets'); $('manage-entities').onclick = () => showManagement('entities');
+  $('new-entity').onclick = () => loadEntity(null);
+  $('entity-filter').onchange = renderEntityList;
+  $('entity-list').onclick = e => { const button = e.target.closest('[data-entity]'); if (button) loadEntity(button.dataset.entity); };
+  $('entity-version').onchange = () => loadEntity(editingEntity, Number($('entity-version').value));
+  for (const id of ['entity-name', 'entity-snippet', 'entity-reference-id', 'entity-scope']) $(id).oninput = () => { $('entity-save-state').textContent = 'UNSAVED CHANGES'; $('use-entity').disabled = true; };
+  $('save-entity').onclick = safe(async () => {
+    $('save-entity').disabled = true;
+    try {
+      const entity = await api('/api/entities' + (editingEntity ? '/' + editingEntity : ''), 'POST', { name: $('entity-name').value, referenceId: $('entity-reference-id').value, snippet: $('entity-snippet').value, scope: $('entity-scope').value, projectId: project?.id });
+      entityItems = await api('/api/entities'); loadEntity(entity.id); renderEntityContext(); toast(`Entity saved as version ${entity.version}.`);
+    } finally { $('save-entity').disabled = false; }
+  });
+  $('use-entity').onclick = safe(() => {
+    const entity = entityItems.find(e => e.id === editingEntity), version = entity?.versions.find(v => v.version === viewingEntityVersion);
+    if (!project || !version) throw new Error('Save the entity and choose a project first.');
+    if (version.scope === 'project' && version.projectId !== project.id) throw new Error('This entity version belongs to another project.');
+    project.draft.entityRefs = (project.draft.entityRefs || []).filter(r => r.id !== entity.id);
+    project.draft.entityRefs.push({ id: entity.id, version: version.version });
+    if (!new RegExp(`@${version.referenceId}\\b`).test($('prompt').value)) $('prompt').value += ($('prompt').value ? ' ' : '') + '@' + version.referenceId;
+    updateDraft(); toast(`Pinned @${version.referenceId} version ${version.version}.`);
+  });
+  $('entity-context').onclick = e => {
+    const button = e.target.closest('[data-remove-entity]'); if (!button || !project) return;
+    const ref = project.draft.entityRefs.find(r => r.id === button.dataset.removeEntity);
+    const version = entityItems.find(e => e.id === ref.id)?.versions.find(v => v.version === ref.version);
+    if (version) $('prompt').value = $('prompt').value.replaceAll('@' + version.referenceId, version.referenceId);
+    project.draft.entityRefs = project.draft.entityRefs.filter(r => r.id !== ref.id); updateDraft();
+  };
+  loadEntity(null);
   $('new-project').onclick = () => openProjectDialog(); $('rename-project').onclick = () => openProjectDialog(true);
   $('connection').onclick = safe(async () => {
     const settings = await api('/api/settings');

@@ -205,3 +205,26 @@ test('Dropbox offline authorization exchanges code and preserves provider creden
   const settings = await (await request('/api/settings')).json();
   assert.equal(settings.DROPBOX_REFRESH_TOKEN, 'refresh-test'); assert.equal(settings.ARK_API_KEY, 'keep-test');
 });
+
+test('entity snippets are scoped, versioned and pinned in saved shot payloads', async t => {
+  const { request } = await serverFixture(t);
+  const p = await (await request('/api/projects', 'POST', { name: 'Entity film' })).json();
+  const other = await (await request('/api/projects', 'POST', { name: 'Other film' })).json();
+  const base = `/api/projects/${p.id}`;
+  const entity = await (await request('/api/entities', 'POST', { referenceId: 'runner', name: 'Runner', snippet: 'Purple jumper.', scope: 'project', projectId: p.id })).json();
+  assert.equal(entity.version, 1);
+  const draft = { ...defaultDraft(), prompt: '@runner walks.', entityRefs: [{ id: entity.id, version: 1 }] };
+  assert.equal((await request(`${base}/shots`, 'POST', draft)).status, 200);
+  const updated = await (await request(`/api/entities/${entity.id}`, 'POST', { referenceId: 'runner', name: 'Runner', snippet: 'Green coat.', scope: 'project', projectId: p.id })).json();
+  assert.equal(updated.version, 2); assert.equal(updated.versions[0].snippet, 'Purple jumper.');
+  const fresh = await (await request(base)).json();
+  assert.equal(fresh.shots[0].entitySnapshots[0].version, 1);
+  const oldPayload = await (await request(`${base}/payload`, 'POST', fresh.shots[0])).json();
+  assert.equal(oldPayload.content[0].text, 'runner: Purple jumper.\n\nrunner walks.');
+  const latestPayload = await (await request(`${base}/payload`, 'POST', { ...defaultDraft(), prompt: '@runner walks.' })).json();
+  assert.match(latestPayload.content[0].text, /Green coat/);
+  assert.equal((await request(`/api/projects/${other.id}/payload`, 'POST', draft)).status, 400);
+  assert.equal((await request('/api/entities', 'POST', { referenceId: 'runner', name: 'Duplicate', snippet: 'Duplicate.', scope: 'general' })).status, 400);
+  const general = await (await request('/api/entities', 'POST', { referenceId: 'garden', name: 'Garden', snippet: 'A lush garden.', scope: 'general' })).json();
+  assert.equal((await request(`/api/projects/${other.id}/payload`, 'POST', { ...defaultDraft(), prompt: '@garden at dusk.', entityRefs: [{ id: general.id, version: 1 }] })).status, 200);
+});

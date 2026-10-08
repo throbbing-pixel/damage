@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Store } from './lib/store.mjs';
+import { EntityStore } from './lib/entities.mjs';
 import { listHumanAssets } from './lib/library.mjs';
 import { checkDropbox } from './lib/dropbox.mjs';
 import { assert, providers, validateDraft, createPayload } from './lib/domain.mjs';
@@ -38,6 +39,7 @@ async function serveFile(req, res, file, mime, download) {
 }
 export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
+  const entities = new EntityStore(dataDir);
   let library = [];
   async function modelArkRequest(suffix = '', payload) {
     assert(apiKey, 'Add ARK_API_KEY to .env and restart Damage to connect the current video service.', 503);
@@ -58,6 +60,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'api' && parts[1] === 'entities') {
+      if (req.method === 'GET') return json(res, await entities.list());
+      if (req.method === 'POST') {
+        const value = await jsonBody(req);
+        if (value.scope === 'project') await store.get(value.projectId);
+        return json(res, await entities.save(value, parts[2]), parts[2] ? 200 : 201);
+      }
+    }
     if (url.pathname === '/api/dropbox/authorize' && req.method === 'POST') {
       const settings = parseEnv(await readFile(envFile, 'utf8'));
       assert(settings.DROPBOX_APP_KEY && settings.DROPBOX_APP_SECRET, 'Save your Dropbox app key and app secret first.', 400);
@@ -133,12 +143,12 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts.length === 3 && req.method === 'PATCH') {
         const patch = await jsonBody(req);
         if (patch.name !== undefined) { assert(typeof patch.name === 'string' && patch.name.trim() && patch.name.length <= 100, 'Invalid project name.'); project.name = patch.name.trim(); }
-        if (patch.draft !== undefined) project.draft = validateDraft(patch.draft);
+        if (patch.draft !== undefined) project.draft = await entities.resolve(validateDraft(patch.draft), project.id);
         return json(res, await store.save(project));
       }
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
       if (parts[3] === 'shots' && req.method === 'POST') {
-        const draft = validateDraft(await jsonBody(req));
+        const draft = await entities.resolve(validateDraft(await jsonBody(req)), project.id);
         assert(draft.prompt.trim(), 'Write a prompt before saving a shot.');
         project.shots.unshift({ ...draft, id: randomUUID(), createdAt: new Date().toISOString() });
         return json(res, await store.save(project));
@@ -154,11 +164,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (req.method === 'PATCH') return json(res, await store.updateAsset(project, asset.id, await jsonBody(req)));
       }
       if (parts[3] === 'payload' && req.method === 'POST') {
-        const payload = await createPayload(await jsonBody(req), project.assets, a => readFile(store.assetPath(project, a)));
+        const payload = await createPayload(await entities.resolve(validateDraft(await jsonBody(req)), project.id), project.assets, a => readFile(store.assetPath(project, a)));
         return json(res, payload);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
-        const draft = validateDraft(await jsonBody(req));
+        const draft = await entities.resolve(validateDraft(await jsonBody(req)), project.id);
         const payload = await createPayload(draft, project.assets, a => readFile(store.assetPath(project, a)));
         const adapter = adapterFor(draft.provider);
         const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
