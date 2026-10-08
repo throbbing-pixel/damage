@@ -58,7 +58,7 @@ export function addMissingPasteElements(draft, text) {
     }
     mapped.set(full, id);
     if (!next.assetAliases.some(a => a.id === id)) {
-      if (next.assetAliases.length >= 30) skipped.push(id);
+      if (next.assetAliases.length >= 50) skipped.push(id);
       else { next.assetAliases.push({ id, assetId: '', source: 'local', ...(full.length > 48 ? { normalizedFrom: full } : {}) }); added.push(id); }
     }
     return prefix + '@' + id;

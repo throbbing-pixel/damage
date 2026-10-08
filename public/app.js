@@ -64,7 +64,7 @@ function loadDraft(draft) {
       result.skipped.forEach(id => skipped.add(id));
     }
   }
-  if (skipped.size) toast('This prompt exceeds the 30-element limit. Remove unused elements before adding more.', true);
+  if (skipped.size) toast('This prompt exceeds the 50-element limit. Remove unused elements before adding more.', true);
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
@@ -104,7 +104,10 @@ function renderDurations(value = Number($('duration').value) || 5) {
   if (!model) return;
   $('duration').innerHTML = Array.from({ length: model.maxDuration - 3 }, (_, i) => `<option value="${i + 4}">${i + 4} seconds</option>`).join('');
   $('duration').value = Math.min(value, model.maxDuration);
-  $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : 'Text to video · Up to 9 reference images';
+  const previousResolution = $('resolution').value || '720p';
+  $('resolution').innerHTML = (model.resolutions || ['480p', '720p']).map(r => `<option>${r}</option>`).join('');
+  $('resolution').value = (model.resolutions || ['480p', '720p']).includes(previousResolution) ? previousResolution : '720p';
+  $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
   $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-project="${p.id}" ${p.id === project?.id ? 'aria-current="true"' : ''}><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
@@ -209,7 +212,7 @@ function renderReferenceHighlights() {
 }
 function addEmptyElement(filename) {
   if (!project) throw new Error('Choose a project first.');
-  if (project.draft.assetAliases.length >= 30) throw new Error('Use up to 30 elements per prompt.');
+  if (project.draft.assetAliases.length >= 50) throw new Error('Use up to 50 elements per prompt.');
   let n = 1; while (project.draft.assetAliases.some(a => a.id === 'element' + n)) n++;
   const alias = { id: typeof filename === 'string' ? elementIdFromFilename(filename, project.draft.assetAliases) : 'element' + n, assetId: '', source: 'local' };
   project.draft.assetAliases.push(alias); selectedElement = alias.id; updateDraft(); renderReferences(); return alias.id;
@@ -292,6 +295,12 @@ async function importFiles(files) {
   return importedIds;
 }
 async function addReference(id) { dropTrayAsset(null, id); }
+function insertSectionMention(box, id) {
+  const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@');
+  input.setRangeText('@' + id + ' ', start, end, 'end');
+  project.draft.sections[box.dataset.section].text = input.value;
+  box.querySelector('.section-mentions').hidden = true; input.focus(); updateDraft();
+}
 function updateMentions(input, menu) {
   const match = /(?:^|[^a-z0-9_@])@([a-z0-9_-]*)$/.exec(input.value.slice(0, input.selectionStart));
   menu.hidden = !match;
@@ -427,20 +436,29 @@ async function start() {
       e.target.setSelectionRange(normalizedPrefix.length, normalizedPrefix.length);
       project.draft.sections[box.dataset.section][e.target.hasAttribute('data-section-title') ? 'title' : 'text'] = result.text;
       if (result.added.length) renderReferences();
-      if (result.skipped.length) toast(`Could not create ${result.skipped.map(id => '@' + id).join(', ')}. The prompt already has 30 elements; remove unused elements to make room.`, true);
+      if (result.skipped.length) toast(`Could not create ${result.skipped.map(id => '@' + id).join(', ')}. The prompt already has 50 elements; remove unused elements to make room.`, true);
       else if (result.added.length) toast(`Created ${result.added.length} empty element${result.added.length === 1 ? '' : 's'} from pasted references.`);
       if (e.target.hasAttribute('data-section-text')) updateMentions(e.target, box.querySelector('.section-mentions'));
     }
     updateDraft();
   };
-  $('prompt-sections').onkeydown = e => { if (e.key === 'Escape') e.target.closest('[data-section]')?.querySelector('.section-mentions').setAttribute('hidden', ''); };
+  $('prompt-sections').onkeydown = e => {
+    const box = e.target.closest('[data-section]'); if (!box) return;
+    const menu = box.querySelector('.section-mentions');
+    if (e.key === 'Escape') menu.hidden = true;
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.target.matches('[data-section-text]') && !menu.hidden) {
+      updateMentions(e.target, menu);
+      const first = menu.querySelector('[data-section-mention]');
+      if (!menu.hidden && first) { e.preventDefault(); insertSectionMention(box, first.dataset.sectionMention); }
+    }
+  };
   $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
   $('prompt-sections').onclick = e => {
     const box = e.target.closest('[data-section]'); if (!box) return; const i = Number(box.dataset.section), sections = project.draft.sections;
     if (e.target.closest('[data-remove-section]')) { sections.splice(i, 1); renderSections(); updateDraft(); }
     const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); }
     if (e.target.closest('[data-insert-section]')) addSection(i);
-    const b = e.target.closest('[data-section-mention]'); if (b) { const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@'); input.setRangeText('@' + b.dataset.sectionMention + ' ', start, end, 'end'); sections[i].text = input.value; box.querySelector('.section-mentions').hidden = true; input.focus(); updateDraft(); }
+    const b = e.target.closest('[data-section-mention]'); if (b) insertSectionMention(box, b.dataset.sectionMention);
   };
 
   $('new-project').onclick = () => openProjectDialog(); $('rename-project').onclick = () => openProjectDialog(true);
@@ -547,7 +565,7 @@ async function start() {
   for (const id of ['duration', 'resolution', 'ratio', 'audio']) $(id).onchange = updateDraft;
   $('model').onchange = () => {
     if (project.draft.references.length > chosenModel().references) {
-      toast(`Remove references before switching: this model accepts ${chosenModel().references} image.`, true);
+      toast(`Remove references before switching: this model accepts ${chosenModel().references} reference assets.`, true);
       $('model').value = project.draft.model;
       return;
     }

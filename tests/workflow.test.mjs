@@ -35,7 +35,7 @@ test('projects isolate assets and preserve bytes through approve, archive and re
 });
 test('request maps references in order and blocks missing, archived, cross-project and oversized inputs', async () => {
   const asset = { id: 'one', name: 'Hero', folder: 'approved', mime: 'image/png', size: png.length };
-  const draft = { ...defaultDraft(), prompt: 'Track @image1 walking.', references: ['one'] };
+  const draft = { ...defaultDraft(), model: 'dreamina-seedance-2-0-260128', prompt: 'Track @image1 walking.', references: ['one'] };
   const { provider: _legacyProvider, ...legacyDraft } = draft;
   assert.equal(validateDraft(legacyDraft).provider, 'modelark');
   const payload = await createPayload(draft, [asset], async () => png);
@@ -417,11 +417,11 @@ test('pasted mentions create empty elements without changing existing bindings o
   assert.equal(result.draft.assetAliases[1].assetId, '');
   assert.equal(draft.assetAliases.length, 1);
   assert.deepEqual(addMissingPasteElements(result.draft, '@street @runner').added, []);
-  const full = { ...draft, assetAliases: Array.from({ length: 29 }, (_, i) => ({ id: 'element' + i, assetId: '' })) };
+  const full = { ...draft, assetAliases: Array.from({ length: 49 }, (_, i) => ({ id: 'element' + i, assetId: '' })) };
   const limited = addMissingPasteElements(full, '@last @overflow');
   assert.deepEqual(limited.added, ['last']);
   assert.deepEqual(limited.skipped, ['overflow']);
-  assert.equal(limited.draft.assetAliases.length, 30);
+  assert.equal(limited.draft.assetAliases.length, 50);
 });
 
 
@@ -435,4 +435,18 @@ test('pasted IDs normalize casing, numeric starts, accents and length while reta
   assert.equal(result.added.length, 4);
   assert.ok(result.draft.assetAliases.every(a => aliasPattern.test(a.id)));
   assert.deepEqual(addMissingPasteElements(result.draft, `@${long} @${long}B`).added, []);
+});
+
+
+test('Seedance 2.5 supports 30 seconds, 1080p and separate multimodal limits', async () => {
+  const draft = { ...defaultDraft(), model: 'dreamina-seedance-2-5-260628', duration: 30, resolution: '1080p', referenceMode: 'asset-aliases', sections: [{ id: 's', title: '', text: 'Follow @clip0.' }], assetAliases: Array.from({ length: 10 }, (_, i) => ({ id: 'clip' + i, assetId: 'asset' + i, source: 'human', mediaType: 'Video' })), references: [] };
+  const assets = Array.from({ length: 11 }, (_, i) => ({ id: 'asset' + i, mime: 'video/mp4', size: 0, uri: 'asset://asset' + i }));
+  const payload = await createPayload(draft, assets, async () => { throw new Error('Authorized assets should not be read locally.'); });
+  assert.equal(payload.model, draft.model); assert.equal(payload.duration, 30); assert.equal(payload.resolution, '1080p');
+  assert.equal(payload.content.filter(c => c.type === 'video_url').length, 10);
+  const tooMany = { ...draft, assetAliases: [...draft.assetAliases, { id: 'clip10', assetId: 'asset10', source: 'human', mediaType: 'Video' }] };
+  await assert.rejects(createPayload(tooMany, assets, async () => Buffer.alloc(0)), /up to 10 video/);
+  assert.throws(() => validateDraft({ ...draft, duration: 31 }), /Duration/);
+  assert.throws(() => validateDraft({ ...draft, model: 'dreamina-seedance-2-0-260128', duration: 30, resolution: '720p' }), /Duration/);
+  assert.throws(() => validateDraft({ ...defaultDraft(), model: 'dreamina-seedance-2-0-fast-260128', resolution: '1080p' }), /resolution/);
 });
