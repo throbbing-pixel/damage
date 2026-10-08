@@ -594,7 +594,14 @@ async function start() {
   $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON({ ...await api(projectUrl()), draft: structuredClone(project.draft) }, `${project.name}.json`); });
   $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
-  $('jobs').onclick = safe(async e => { const history = e.target.closest('[data-history]'); if (history) await requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft); const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) { selected = result.dataset.result; folder = 'all'; tab = 'assets'; renderAll(); } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
+  $('jobs').onclick = safe(async e => { const history = e.target.closest('[data-history]'); if (history) await requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft); const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) {
+      const asset = project.assets.find(a => a.id === result.dataset.result);
+      if (!asset) throw new Error('This take is no longer in the project asset library.');
+      selected = asset.id; selectedHumanAsset = null; folder = 'all'; tab = 'assets'; activeTag = ''; $('search').value = '';
+      showManagement('assets'); renderAll();
+      $('preview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      $('preview-content').querySelector('video, audio')?.focus({ preventScroll: true });
+    } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
     const jobs = project.jobs.filter(j => j.providerId && !j.assetId && ['queued', 'running'].includes(j.status));
