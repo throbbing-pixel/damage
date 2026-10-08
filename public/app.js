@@ -26,7 +26,7 @@ function chosenProvider() { return config.providers.find(provider => provider.id
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
-  return { title: $('shot-title').value, prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -68,7 +68,7 @@ function loadDraft(draft) {
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
-  $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed;
+  $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed; $('draft-mode').checked = Boolean(project.draft.draftMode);
   $('preview-format').textContent = `${project.draft.ratio} · ${project.draft.resolution}`;
   renderReferences(); renderGenerate(); renderDraftList();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
@@ -248,16 +248,19 @@ function renderGenerate() {
   $('generate').disabled = !project || !ready || generating;
   $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
   $('submit-generation').disabled = !ready || generating || !config.connected;
-  $('submit-generation').textContent = generating ? 'Submitting…' : 'Generate video';
+  $('submit-generation').textContent = generating ? 'Submitting…' : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
+  $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
+  $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
   for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
+  $('resolution').disabled = !project || $('draft-mode').checked;
 }
 function renderJobs() {
   const jobs = project?.jobs || [];
   const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project?.id) || '{}');
   $('generation-indicators').innerHTML = `${generating || jobs.some(j => ['queued', 'running', 'submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j => ['succeeded', 'completed'].includes(j.status) && reviewed[j.id] !== j.status) ? '<i class="review-dot success" title="Completed takes to review"></i>' : ''}${jobs.some(j => ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(j.status) && reviewed[j.id] !== j.status) ? '<i class="review-dot failure" title="Errors to review"></i>' : ''}`;
   $('job-count').textContent = `${project?.jobs.length || 0} TAKES`;
-  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)}</p>${j.draft.entitySnapshots?.length ? `<p>${j.draft.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}${!['queued', 'running', 'submitting'].includes(j.status) && reviewed[j.id] !== j.status ? `<button data-review="${j.id}">Mark reviewed</button>` : ''}${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}<button data-history="${j.id}">Open prompt</button>${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
+  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)} · ${escape(j.draft.resolution)}${j.draft.draftMode ? ' · DRAFT' : j.sourceDraftJobId ? ' · FINAL' : ''}</p>${j.draft.entitySnapshots?.length ? `<p>${j.draft.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}${!['queued', 'running', 'submitting'].includes(j.status) && reviewed[j.id] !== j.status ? `<button data-review="${j.id}">Mark reviewed</button>` : ''}${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}<button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' ? Date.now() >= Date.parse(j.createdAt) + 7 * 86400000 ? '<p class="hint">Draft expired for final rendering</p>' : project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status)) ? '<p class="hint">1080p final submitted</p>' : `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
 }
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); }
 async function selectProject(id) {
@@ -569,8 +572,10 @@ async function start() {
       $('model').value = project.draft.model;
       return;
     }
-    renderDurations(); updateDraft();
+    if (!chosenModel()?.supportsDraft) $('draft-mode').checked = false;
+    renderDurations(); if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft();
   };
+  $('draft-mode').onchange = () => { if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft(); };
   $('provider').onchange = () => {
     const previous = project.draft.provider || 'modelark';
     const provider = chosenProvider();
@@ -594,7 +599,17 @@ async function start() {
   $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON({ ...await api(projectUrl()), draft: structuredClone(project.draft) }, `${project.name}.json`); });
   $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
-  $('jobs').onclick = safe(async e => { const history = e.target.closest('[data-history]'); if (history) await requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft); const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) {
+  $('jobs').onclick = safe(async e => {
+    const finalize = e.target.closest('[data-finalize]');
+    if (finalize) {
+      if (generating) return;
+      generating = true; renderGenerate(); renderJobs();
+      const id = project.id;
+      try { const job = await api(projectUrl('/jobs/' + finalize.dataset.finalize + '/finalize', id), 'POST', {}); await refreshProject(id); toast(job.error || '1080p final submitted from the original draft.', Boolean(job.error)); }
+      finally { generating = false; renderGenerate(); renderJobs(); }
+      return;
+    }
+    const history = e.target.closest('[data-history]'); if (history) await requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft); const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) {
       const asset = project.assets.find(a => a.id === result.dataset.result);
       if (!asset) throw new Error('This take is no longer in the project asset library.');
       selected = asset.id; selectedHumanAsset = null; folder = 'all'; tab = 'assets'; activeTag = ''; $('search').value = '';

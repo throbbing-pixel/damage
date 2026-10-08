@@ -482,3 +482,47 @@ test('generation hosts only selected local videos; hosting failure never submits
   assert.equal(submissions, 2);
   const persisted = await readFile(path.join(root, p.id, 'project.json'), 'utf8'); assert.equal(persisted.includes('media.example'), false);
 });
+
+test('Seedance native draft finalization reuses task ID, protects composer and prevents duplicate paid requests', async t => {
+  const submissions = [];
+  const { root, request } = await serverFixture(t, { apiKey: 'test', fetchImpl: async (url, options) => {
+    if (options.method === 'POST') { submissions.push(JSON.parse(options.body)); return Response.json({ id: `provider-${submissions.length}` }); }
+    return Response.json({ status: 'succeeded' });
+  } });
+  const p = await (await request('/api/projects', 'POST', { name: 'Native drafts' })).json(), base = `/api/projects/${p.id}`;
+  const draft = { ...defaultDraft(), prompt: 'Follow a runner.', resolution: '480p', draftMode: true };
+  assert.equal((await request(base + '/jobs', 'POST', { ...draft, resolution: '720p' })).status, 400);
+  assert.equal((await request(base + '/jobs', 'POST', { ...draft, model: 'dreamina-seedance-2-0-260128' })).status, 400);
+  const source = await (await request(base + '/jobs', 'POST', draft)).json();
+  assert.equal(submissions[0].draft, true); assert.equal(submissions[0].resolution, '480p');
+  assert.equal((await request(`${base}/jobs/${source.id}/finalize`, 'POST', {})).status, 400);
+  await request(`${base}/jobs/${source.id}/refresh`, 'POST', {});
+  const current = { ...defaultDraft(), prompt: 'An unrelated unsaved composition.' };
+  await request(base, 'PATCH', { draft: current });
+  const final = await (await request(`${base}/jobs/${source.id}/finalize`, 'POST', {})).json();
+  assert.deepEqual(submissions[1], { model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });
+  assert.equal(final.sourceDraftJobId, source.id); assert.equal(final.draft.resolution, '1080p'); assert.equal(final.draft.draftMode, false); assert.equal(final.draft.prompt, draft.prompt);
+  assert.equal((await (await request(base)).json()).draft.prompt, current.prompt);
+  const repeated = await (await request(`${base}/jobs/${source.id}/finalize`, 'POST', {})).json();
+  assert.equal(repeated.id, final.id); assert.equal(submissions.length, 2);
+  const store = new Store(root), saved = await store.get(p.id);
+  saved.jobs.find(j => j.id === source.id).createdAt = new Date(Date.now() - 8 * 86400000).toISOString(); await store.save(saved);
+  assert.equal((await request(`${base}/jobs/${source.id}/finalize`, 'POST', {})).status, 400);
+  assert.equal(submissions.length, 2);
+});
+
+test('native final submission ambiguity is stored and never retried automatically', async t => {
+  let submissions = 0;
+  const { request } = await serverFixture(t, { apiKey: 'test', fetchImpl: async (url, options) => {
+    if (options.method !== 'POST') return Response.json({ status: 'succeeded' });
+    if (++submissions === 1) return Response.json({ id: 'draft-provider' });
+    throw new Error('Interrupted final submission');
+  } });
+  const p = await (await request('/api/projects', 'POST', { name: 'Interrupted final' })).json(), base = `/api/projects/${p.id}`;
+  const source = await (await request(base + '/jobs', 'POST', { ...defaultDraft(), prompt: 'A runner', draftMode: true, resolution: '480p' })).json();
+  await request(`${base}/jobs/${source.id}/refresh`, 'POST', {});
+  const final = await (await request(`${base}/jobs/${source.id}/finalize`, 'POST', {})).json();
+  assert.equal(final.status, 'submission_unknown');
+  await request(`${base}/jobs/${source.id}/finalize`, 'POST', {});
+  assert.equal(submissions, 2);
+});

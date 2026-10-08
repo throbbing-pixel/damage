@@ -13,8 +13,8 @@ export function renameAlias(draft, from, to) {
   return next;
 }
 export function fingerprint(draft) {
-  const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed } = draft;
-  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed });
+  const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode } = draft;
+  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode: Boolean(draftMode) });
 }
 export function notebookDraft(draft) {
   const next = structuredClone(draft);

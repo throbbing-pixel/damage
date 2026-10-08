@@ -264,6 +264,25 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, job, 201);
       }
+      if (parts[3] === 'jobs' && parts[5] === 'finalize' && req.method === 'POST') {
+        const source = project.jobs.find(j => j.id === parts[4]);
+        assert(source?.providerId && source.status === 'succeeded' && source.draft.draftMode && source.draft.model === 'dreamina-seedance-2-5-260628', 'Choose a completed Seedance 2.5 draft.');
+        assert(Date.now() < Date.parse(source.createdAt) + 7 * 24 * 60 * 60 * 1000, 'This draft task has expired. Generate a new 480p draft first.');
+        // Repeated clicks must not create duplicate paid tasks, including uncertain submissions.
+        const existing = project.jobs.find(j => j.sourceDraftJobId === source.id && !['failed', 'cancelled', 'expired'].includes(j.status));
+        if (existing) return json(res, existing);
+        const adapter = adapterFor(source.provider || source.draft.provider);
+        assert(adapter.connected, 'Connect the selected video service before generating.', 503);
+        const draft = { ...structuredClone(source.draft), resolution: '1080p', draftMode: false };
+        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
+        project.jobs.unshift(job); await store.save(project);
+        try {
+          const result = await adapter.submit({ model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });
+          assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
+          job.providerId = result.id; job.status = 'queued';
+        } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check the provider console before submitting again.`; }
+        await store.save(project); return json(res, job, 201);
+      }
       if (parts[3] === 'jobs' && parts[5] === 'refresh' && req.method === 'POST') {
         const job = project.jobs.find(j => j.id === parts[4]);
         assert(job?.providerId, 'Task not found.', 404);
@@ -280,7 +299,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
             assert(Number(response.headers.get('content-length') || 0) <= 100 * 1024 * 1024, 'Generated video exceeds the 100 MB import limit.');
             const chunks = []; let size = 0;
             for await (const chunk of response.body) { size += chunk.length; assert(size <= 100 * 1024 * 1024, 'Generated video exceeds the 100 MB import limit.'); chunks.push(chunk); }
-            const asset = await store.addAsset(project, { name: (job.draft.title || 'Untitled take') + '.mp4', mime: 'video/mp4', bytes: Buffer.concat(chunks), tags: job.draft.tags, generation: { ...job.draft, providerId: job.providerId } });
+            const asset = await store.addAsset(project, { name: (job.draft.title || 'Untitled take') + (job.draft.draftMode ? ' — 480p draft' : job.sourceDraftJobId ? ' — 1080p final' : '') + '.mp4', mime: 'video/mp4', bytes: Buffer.concat(chunks), tags: job.draft.tags, generation: { ...job.draft, providerId: job.providerId, ...(job.sourceDraftJobId ? { sourceDraftJobId: job.sourceDraftJobId } : {}) } });
             job.assetId = asset.id;
           } catch (error) { job.status = 'download_pending'; job.error = error.message; }
         }
