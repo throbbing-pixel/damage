@@ -3,7 +3,8 @@ const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
 let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets', editProject = false;
-let selectedElement = null;
+let selectedElement = null, selectedHumanAsset = null;
+let referenceResizeObserver;
 let draftBook = [], activeDraft = null, pendingHistory = null;
 const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
 sessionStorage.setItem('damage-window-id', windowId);
@@ -41,7 +42,7 @@ function updateDraft() {
   try { storeWindowDraft(); } catch (e) { $('save-state').textContent = 'NOT SAVED'; toast('Could not keep this draft locally. Export it before closing this window.', true); }
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
-  renderGenerate(); renderDraftList();
+  renderGenerate(); renderDraftList(); renderReferenceHighlights();
 }
 async function persistDraft() { clearTimeout(saveTimer); storeWindowDraft(); }
 function blankDraft(title, promptId) {
@@ -53,7 +54,7 @@ function newDraftRecord(draft, promptId, history = false) {
   draftBook.push(record); return record;
 }
 function loadDraft(draft) {
-  selectedElement = null;
+  selectedElement = null; selectedHumanAsset = null;
   project.draft = notebookDraft(draft);
   const skipped = new Set();
   for (let i = 0; i < project.draft.sections.length; i++) {
@@ -181,6 +182,30 @@ function updateElementSelection() {
   if (!project?.draft.assetAliases.some(a => a.id === selectedElement)) selectedElement = null;
   $('delete-element').disabled = !selectedElement;
   document.querySelectorAll('[data-element-id]').forEach(tile => tile.classList.toggle('selected', tile.dataset.elementId === selectedElement));
+  renderReferenceHighlights();
+}
+function highlightedReferenceIds() {
+  if (selectedElement) return new Set([selectedElement]);
+  return new Set((project?.draft.assetAliases || []).filter(a => selectedHumanAsset ? a.source === 'human' && a.assetId === selectedHumanAsset : selected && a.source !== 'human' && (!a.sourceProjectId || a.sourceProjectId === project.id) && a.assetId === selected).map(a => a.id));
+}
+function renderReferenceHighlights() {
+  const ids = highlightedReferenceIds();
+  document.querySelectorAll('.reference-editor').forEach(editor => {
+    const input = editor.querySelector('input, textarea'), mirror = editor.querySelector('.reference-highlight');
+    let matched = false;
+    mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-z][a-z0-9_-]*)/g).map(part => {
+      const mention = /^(.*)@([a-z][a-z0-9_-]*)$/s.exec(part);
+      if (!mention || !ids.has(mention[2])) return escape(part);
+      matched = true; return escape(mention[1]) + `<mark>@${escape(mention[2])}</mark>`;
+    }).join('') + (input.tagName === 'TEXTAREA' ? '\n' : '');
+    editor.classList.toggle('has-highlight', matched);
+    if (!matched) return;
+    const style = getComputedStyle(input);
+    for (const property of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'textAlign', 'textIndent', 'textTransform']) mirror.style[property] = style[property];
+    mirror.style.width = input.clientWidth + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) + 'px';
+    mirror.style.height = input.offsetHeight + 'px';
+    mirror.scrollTop = input.scrollTop; mirror.scrollLeft = input.scrollLeft;
+  });
 }
 function addEmptyElement(filename) {
   if (!project) throw new Error('Choose a project first.');
@@ -303,8 +328,13 @@ async function refreshConnection() {
 
 function renderSections() {
   const sections = project?.draft.sections || [];
-  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><textarea data-section-text rows="5" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea><div class="section-mentions" hidden></div><button data-insert-section class="text-button">+ Insert section below</button></section>`).join('');
+  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="5" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div><button data-insert-section class="text-button">+ Insert section below</button></section>`).join('');
+  referenceResizeObserver?.disconnect();
+  referenceResizeObserver = new ResizeObserver(renderReferenceHighlights);
+  document.querySelectorAll('.reference-editor input, .reference-editor textarea').forEach(input => referenceResizeObserver.observe(input));
+  renderReferenceHighlights();
 }
+
 async function start() {
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
   applyConnectionState(initialConfig);
@@ -383,6 +413,7 @@ async function start() {
   document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
+  $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
   const pastedSectionInputs = new WeakSet();
   $('prompt-sections').onpaste = e => { if (e.target.matches('[data-section-title], [data-section-text]')) pastedSectionInputs.add(e.target); };
   $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); }
@@ -478,9 +509,9 @@ async function start() {
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };
   $('assets-tab').onclick = () => { tab = 'assets'; renderAssets(); }; $('shots-tab').onclick = () => { tab = 'shots'; renderAssets(); }; $('search').oninput = renderAssets;
   $('asset-grid').onclick = safe(async e => {
-    const human = e.target.closest('[data-human-asset]'); if (human) { $('library-dialog').showModal(); await loadLibrary(); $('library-grid').querySelector(`[data-library="${CSS.escape(human.dataset.humanAsset)}"]`)?.click(); return; }
+    const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selectedElement = null; updateElementSelection(); $('library-dialog').showModal(); await loadLibrary(); $('library-grid').querySelector(`[data-library="${CSS.escape(human.dataset.humanAsset)}"]`)?.click(); return; }
     const asset = e.target.closest('[data-asset]'), shot = e.target.closest('[data-shot]');
-    if (asset) { selected = asset.dataset.asset; renderAssets(); renderPreview(); }
+    if (asset) { selected = asset.dataset.asset; selectedHumanAsset = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); }
     if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); await requestHistory(draft); }
   });
   async function loadLibrary() {
@@ -540,7 +571,7 @@ async function start() {
     finally { generating = false; renderGenerate(); renderJobs(); }
   });
   $('save-asset').onclick = safe(async () => { const asset = await api(projectUrl(`/assets/${selected}`), 'PATCH', { name: $('asset-name').value, tags: tagsFrom($('asset-tags').value) }); folder = 'all'; activeTag = ''; $('search').value = ''; await refreshProject(); renderPreview(); renderReferences(); toast('Asset details saved.'); });
-  $('close-asset').onclick = () => { selected = null; renderAssets(); renderPreview(); };
+  $('close-asset').onclick = () => { selected = null; selectedHumanAsset = null; renderReferenceHighlights(); renderAssets(); renderPreview(); };
   $('use-reference').onclick = safe(() => addReference(selected));
   $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON({ ...await api(projectUrl()), draft: structuredClone(project.draft) }, `${project.name}.json`); });
