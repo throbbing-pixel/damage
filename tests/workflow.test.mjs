@@ -400,3 +400,9 @@ test('tray filenames produce unique prompt IDs and deletion protects exact menti
   assert.equal(removePromptElement(draft, 'blue-guy').assetAliases.length, 0);
   assert.equal(draft.assetAliases.length, 1);
 });
+
+test('local video mappings stay in drafts and fail clearly before an unsupported generation', async () => {
+  const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', sections: [{ id: 'section1', title: '', text: 'Follow @running.' }], assetAliases: [{ id: 'running', assetId: 'clip', source: 'local', mediaType: 'Video' }], references: ['clip'] };
+  assert.equal(validateDraft(draft).assetAliases[0].mediaType, 'Video');
+  await assert.rejects(createPayload(draft, [{ id: 'clip', mime: 'video/mp4', size: 100 }], async () => Buffer.alloc(100)), /Local video references need a hosted URL/);
+});

@@ -129,7 +129,7 @@ function renderAssets() {
     $('asset-grid').innerHTML = `<div class="empty-library"><span class="empty-icon">${tab === 'shots' ? '≡' : '▱'}</span><div><strong>${filtering ? 'No matches' : tab === 'shots' ? 'Your shot list starts here' : folder === 'approved' ? 'Your approved assets belong here' : folder === 'archived' ? 'Nothing archived yet' : 'A home for every reference and take'}</strong><p>${filtering ? 'Try another search or clear the tag filter.' : tab === 'shots' ? 'Save a prompt to revisit its settings and references.' : folder === 'approved' ? 'Select an imported asset and move it to Approved.' : folder === 'archived' ? 'Archived assets stay available here and can be restored.' : 'Drop images, video or audio here, or use Import assets. Organize media and reuse it through elements.'}</p></div></div>`;
     return;
   }
-  $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p>${item.entitySnapshots?.length ? `<p>${item.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}</div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="${item.mime.startsWith('image/')}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.generation ? 'GENERATION' : 'ASSET'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
+  $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p>${item.entitySnapshots?.length ? `<p>${item.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}</div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="${/^(image|video)\//.test(item.mime)}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.generation ? 'GENERATION' : 'ASSET'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
 }
 function renderPreview() {
   const asset = project?.assets.find(a => a.id === selected);
@@ -153,8 +153,8 @@ function renderInspector() {
   if (!asset) return;
   $('asset-name').value = asset.name; $('asset-tags').value = asset.tags.join(', ');
   $('download-asset').href = assetUrl(asset) + '?download';
-  $('use-reference').disabled = !asset.mime.startsWith('image/');
-  $('use-reference').title = 'Create an element from this image';
+  $('use-reference').disabled = !/^(image|video)\//.test(asset.mime);
+  $('use-reference').title = 'Create an element from this asset';
   $('reuse-prompt').hidden = !asset.generation;
   $('asset-details').textContent = `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}`;
 }
@@ -164,7 +164,7 @@ function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop image for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : `<span class="media-icon">${source.mediaType === 'Audio' ? '♫' : '▶'}</span>` : '<span>+ Drop image</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><p class="hint">${alias.assetId ? escape(source.name) : 'No asset yet'}</p></article>`;
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video><span class="element-video-badge">VIDEO</span>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><p class="hint">${alias.assetId ? escape(source.name) : 'No asset yet'}</p></article>`;
   }).join('') + '<div class="element-tray-space" aria-label="Drop assets to create elements"><span>+ Drop assets here</span></div>';
   updateElementSelection();
 }
@@ -183,8 +183,8 @@ function addEmptyElement(filename) {
 function bindLocalElement(elementId, assetId) {
   const alias = project.draft.assetAliases.find(a => a.id === elementId), asset = project.assets.find(a => a.id === assetId);
   if (!alias) throw new Error('Element no longer exists.');
-  if (!asset?.mime.startsWith('image/')) throw new Error('Drop an image asset.');
-  Object.assign(alias, { assetId: asset.id, source: 'local', sourceProjectId: project.id, mediaType: 'Image', name: asset.name });
+  if (!asset || !/^(image|video)\//.test(asset.mime)) throw new Error('Drop an image or video asset.');
+  Object.assign(alias, { assetId: asset.id, source: 'local', sourceProjectId: project.id, mediaType: asset.mime.startsWith('video/') ? 'Video' : 'Image', name: asset.name });
   delete alias.elementId; updateDraft(); renderReferences();
 }
 function bindHumanElement(elementId, assetId) {
@@ -195,7 +195,7 @@ function bindHumanElement(elementId, assetId) {
 }
 function dropTrayAsset(elementId, assetId, humanId) {
   const asset = humanId ? libraryAssets.find(a => a.id === humanId) : project.assets.find(a => a.id === assetId);
-  if (!asset || (!humanId && !asset.mime.startsWith('image/'))) throw new Error('Choose an image or a Real Human asset.');
+  if (!asset || (!humanId && !/^(image|video)\//.test(asset.mime))) throw new Error('Choose an image, video or Real Human asset.');
   const id = elementId || addEmptyElement(asset.name);
   selectedElement = id;
   humanId ? bindHumanElement(id, humanId) : bindLocalElement(id, assetId);
@@ -338,7 +338,7 @@ async function start() {
     let assetId = e.dataTransfer.getData('application/x-damage-asset');
     if (!assetId) {
       const files = Array.from(e.dataTransfer.files);
-      if (files.some(f => !f.type.startsWith('image/')) || (elementId && files.length !== 1)) throw new Error('Drop images into the tray, or one image onto a tile.');
+      if (files.some(f => !/^(image|video)\//.test(f.type)) || (elementId && files.length !== 1)) throw new Error('Drop images or videos into the tray, or one asset onto a tile.');
       const ids = await importFiles(files);
       if (project.id !== projectId || activeDraft.id !== draftId) return toast('Images imported. Return to the original prompt to assign them.');
       for (const id of ids || []) dropTrayAsset(elementId, id);
