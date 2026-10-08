@@ -28,3 +28,17 @@ export function notebookDraft(draft) {
   next.entityRefs = []; next.entitySnapshots = []; next.referenceRoles = [];
   return next;
 }
+
+export function elementIdFromFilename(filename, aliases) {
+  const stem = filename.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  const base = (/^[a-z]/.test(stem) ? stem : 'element-' + stem).slice(0, 48) || 'element';
+  let id = base, n = 2;
+  while (aliases.some(a => a.id === id)) { const suffix = '-' + n++; id = base.slice(0, 48 - suffix.length) + suffix; }
+  return id;
+}
+export function removePromptElement(draft, id) {
+  const texts = [draft.prompt || '', ...(draft.sections || []).flatMap(s => [s.title, s.text])];
+  const mention = new RegExp(`(^|[^a-z0-9_@])@${id}(?![a-z0-9_-])`);
+  if (texts.some(text => mention.test(text))) throw new Error(`@${id} is used in this prompt. Remove its mentions before deleting the element.`);
+  const next = structuredClone(draft); next.assetAliases = next.assetAliases.filter(a => a.id !== id); return next;
+}

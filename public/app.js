@@ -1,8 +1,9 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
 let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets', editProject = false;
+let selectedElement = null;
 let draftBook = [], activeDraft = null, pendingHistory = null;
 const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
 sessionStorage.setItem('damage-window-id', windowId);
@@ -52,6 +53,7 @@ function newDraftRecord(draft, promptId, history = false) {
   draftBook.push(record); return record;
 }
 function loadDraft(draft) {
+  selectedElement = null;
   project.draft = notebookDraft(draft);
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
@@ -162,15 +164,21 @@ function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article class="prompt-asset simple-element" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop image for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : `<span class="media-icon">${source.mediaType === 'Audio' ? '♫' : '▶'}</span>` : '<span>+ Drop image</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><p class="hint">${alias.assetId ? escape(source.name) : 'No asset yet'}</p><div class="row"><button data-remove-alias class="text-button">Remove</button></div></article>`;
-  }).join('') || '<p class="hint">Click + to create your first element.</p>';
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop image for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : `<span class="media-icon">${source.mediaType === 'Audio' ? '♫' : '▶'}</span>` : '<span>+ Drop image</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><p class="hint">${alias.assetId ? escape(source.name) : 'No asset yet'}</p></article>`;
+  }).join('') + '<div class="element-tray-space" aria-label="Drop assets to create elements"><span>+ Drop assets here</span></div>';
+  updateElementSelection();
 }
-function addEmptyElement() {
+function updateElementSelection() {
+  if (!project?.draft.assetAliases.some(a => a.id === selectedElement)) selectedElement = null;
+  $('delete-element').disabled = !selectedElement;
+  document.querySelectorAll('[data-element-id]').forEach(tile => tile.classList.toggle('selected', tile.dataset.elementId === selectedElement));
+}
+function addEmptyElement(filename) {
   if (!project) throw new Error('Choose a project first.');
   if (project.draft.assetAliases.length >= 30) throw new Error('Use up to 30 elements per prompt.');
   let n = 1; while (project.draft.assetAliases.some(a => a.id === 'element' + n)) n++;
-  const alias = { id: 'element' + n, assetId: '', source: 'local' };
-  project.draft.assetAliases.push(alias); updateDraft(); renderReferences(); return alias.id;
+  const alias = { id: typeof filename === 'string' ? elementIdFromFilename(filename, project.draft.assetAliases) : 'element' + n, assetId: '', source: 'local' };
+  project.draft.assetAliases.push(alias); selectedElement = alias.id; updateDraft(); renderReferences(); return alias.id;
 }
 function bindLocalElement(elementId, assetId) {
   const alias = project.draft.assetAliases.find(a => a.id === elementId), asset = project.assets.find(a => a.id === assetId);
@@ -184,6 +192,13 @@ function bindHumanElement(elementId, assetId) {
   if (!alias || !asset) throw new Error('Element or Real Human asset is no longer available.');
   Object.assign(alias, { source: 'human', assetId: asset.id, name: asset.name, mediaType: asset.type }); delete alias.sourceProjectId; delete alias.elementId;
   updateDraft(); renderReferences();
+}
+function dropTrayAsset(elementId, assetId, humanId) {
+  const asset = humanId ? libraryAssets.find(a => a.id === humanId) : project.assets.find(a => a.id === assetId);
+  if (!asset || (!humanId && !asset.mime.startsWith('image/'))) throw new Error('Choose an image or a Real Human asset.');
+  const id = elementId || addEmptyElement(asset.name);
+  selectedElement = id;
+  humanId ? bindHumanElement(id, humanId) : bindLocalElement(id, assetId);
 }
 async function loadHumanTray() {
   humanLoading = true; humanError = ''; renderAssets();
@@ -242,7 +257,7 @@ async function importFiles(files) {
   } finally { if (project?.id === id) { folder = 'all'; tab = 'assets'; activeTag = ''; $('search').value = ''; } await refreshProject(id); renderPreview(); renderGenerate(); $('file-input').value = ''; $('import-assets').disabled = false; }
   return importedIds;
 }
-async function addReference(id) { const elementId = addEmptyElement(); bindLocalElement(elementId, id); }
+async function addReference(id) { dropTrayAsset(null, id); }
 function updateMentions(input, menu) {
   const match = /(?:^|[^a-z0-9_@])@([a-z0-9_-]*)$/.exec(input.value.slice(0, input.selectionStart));
   menu.hidden = !match;
@@ -290,7 +305,12 @@ async function start() {
     for (const type of ['assets', 'generations']) { $(type === 'assets' ? 'asset-management' : 'generation-management').hidden = mode !== type; $('manage-' + type).classList.toggle('active', type === mode); $('manage-' + type).setAttribute('aria-pressed', type === mode); }
   }
   for (const type of ['assets', 'generations']) $('manage-' + type).onclick = () => showManagement(type);
-  $('add-element').onclick = safe(addEmptyElement);
+  $('add-element').onclick = safe(() => addEmptyElement());
+  $('delete-element').onclick = () => {
+    if (!selectedElement) return;
+    try { project.draft = removePromptElement(project.draft, selectedElement); selectedElement = null; updateDraft(); renderReferences(); }
+    catch (error) { window.alert(error.message); }
+  };
   $('new-prompt').onclick = () => { $('new-prompt-name').value = ''; $('prompt-name-dialog').showModal(); };
   $('prompt-name-form').onsubmit = safe(async e => { e.preventDefault(); await persistDraft(); const prompt = await api(projectUrl('/prompts'), 'POST', { name: $('new-prompt-name').value }); project.prompts.push(prompt); activateDraft(newDraftRecord(blankDraft(prompt.name, prompt.id), prompt.id)); $('prompt-name-dialog').close(); });
   $('draft-list').onclick = safe(async e => { const b = e.target.closest('[data-draft]'); if (b) { await persistDraft(); activateDraft(draftBook.find(d => d.id === b.dataset.draft)); } });
@@ -299,32 +319,32 @@ async function start() {
   $('prompt-assets').onchange = safe(e => {
     if (!e.target.matches('[data-element-name]')) return;
     const alias = project.draft.assetAliases[e.target.closest('[data-alias]').dataset.alias];
-    try { project.draft = renameAlias(project.draft, alias.id, e.target.value.trim().replace(/^@/, '')); renderSections(); updateDraft(); }
+    try { project.draft = renameAlias(project.draft, alias.id, e.target.value.trim().replace(/^@/, '')); selectedElement = e.target.value.trim().replace(/^@/, ''); renderSections(); updateDraft(); }
     finally { renderReferences(); }
   });
-  $('prompt-assets').onclick = safe(async e => {
-    const box = e.target.closest('[data-alias]'); if (!box) return;
-    if (e.target.closest('[data-remove-alias]')) { project.draft.assetAliases.splice(Number(box.dataset.alias), 1); updateDraft(); renderReferences(); }
-  });
+  $('prompt-assets').onclick = e => { const tile = e.target.closest('[data-element-id]'); selectedElement = tile?.dataset.elementId || null; updateElementSelection(); };
+  $('prompt-assets').onfocusin = e => { const tile = e.target.closest('[data-element-id]'); if (tile) { selectedElement = tile.dataset.elementId; updateElementSelection(); } };
   $('asset-grid').ondragstart = e => { const card = e.target.closest('[data-asset], [data-human-asset]'); if (card?.draggable) e.dataTransfer.setData(card.dataset.humanAsset ? 'application/x-damage-human' : 'application/x-damage-asset', card.dataset.humanAsset || card.dataset.asset); };
-  const acceptsElementDrop = e => e.target.closest('[data-element-drop]') && Array.from(e.dataTransfer.types).some(t => ['Files', 'application/x-damage-asset', 'application/x-damage-human'].includes(t));
-  $('prompt-assets').ondragover = e => { if (acceptsElementDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; e.target.closest('[data-element-drop]').classList.add('dragging'); } };
-  $('prompt-assets').ondragleave = e => { e.target.closest('[data-element-drop]')?.classList.remove('dragging'); };
+  const acceptsElementDrop = e => e.target.closest('#prompt-assets') && Array.from(e.dataTransfer.types).some(t => ['Files', 'application/x-damage-asset', 'application/x-damage-human'].includes(t));
+  $('prompt-assets').ondragover = e => { if (acceptsElementDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; (e.target.closest('[data-element-id]') || $('prompt-assets')).classList.add('dragging'); } };
+  $('prompt-assets').ondragleave = e => { (e.target.closest('[data-element-id]') || $('prompt-assets')).classList.remove('dragging'); };
   $('prompt-assets').ondrop = safe(async e => {
     if (!acceptsElementDrop(e)) return;
     e.preventDefault(); e.stopPropagation();
-    const elementId = e.target.closest('[data-element-id]').dataset.elementId, projectId = project.id, draftId = activeDraft.id;
-    e.target.closest('[data-element-drop]').classList.remove('dragging');
+    const elementId = e.target.closest('[data-element-id]')?.dataset.elementId, projectId = project.id, draftId = activeDraft.id;
+    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging'));
     const humanId = e.dataTransfer.getData('application/x-damage-human');
-    if (humanId) return bindHumanElement(elementId, humanId);
+    if (humanId) return dropTrayAsset(elementId, null, humanId);
     let assetId = e.dataTransfer.getData('application/x-damage-asset');
     if (!assetId) {
       const files = Array.from(e.dataTransfer.files);
-      if (files.length !== 1 || !files[0].type.startsWith('image/')) throw new Error('Drop one image onto each element.');
-      assetId = (await importFiles(files))?.[0];
+      if (files.some(f => !f.type.startsWith('image/')) || (elementId && files.length !== 1)) throw new Error('Drop images into the tray, or one image onto a tile.');
+      const ids = await importFiles(files);
+      if (project.id !== projectId || activeDraft.id !== draftId) return toast('Images imported. Return to the original prompt to assign them.');
+      for (const id of ids || []) dropTrayAsset(elementId, id);
+      return;
     }
-    if (project.id !== projectId || activeDraft.id !== draftId) return toast('Image imported. Return to the original prompt to assign it.');
-    if (assetId) bindLocalElement(elementId, assetId);
+    dropTrayAsset(elementId, assetId);
   });
   let trayDrag = null, trayGhost = null;
   $('asset-grid').onpointerdown = e => {
@@ -339,17 +359,19 @@ async function start() {
     trayDrag.moved = true;
     if (!trayGhost) { trayGhost = document.createElement('div'); trayGhost.className = 'tray-drag-ghost'; trayGhost.textContent = trayDrag.name; document.body.append(trayGhost); }
     trayGhost.style.left = e.clientX + 12 + 'px'; trayGhost.style.top = e.clientY + 12 + 'px';
-    document.querySelectorAll('[data-element-drop]').forEach(target => target.classList.toggle('dragging', target === document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-element-drop]')));
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const dropTarget = target?.closest('[data-element-id]') || target?.closest('#prompt-assets');
+    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.toggle('dragging', t === dropTarget));
   });
   document.addEventListener('pointerup', safe(e => {
     const drag = trayDrag; trayDrag = null; trayGhost?.remove(); trayGhost = null;
-    document.querySelectorAll('[data-element-drop]').forEach(target => target.classList.remove('dragging'));
+    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging'));
     if (!drag?.moved) return;
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-element-drop]');
-    if (target && project.id === drag.projectId && activeDraft.id === drag.draftId) { const id = target.closest('[data-element-id]').dataset.elementId; drag.humanId ? bindHumanElement(id, drag.humanId) : bindLocalElement(id, drag.assetId); }
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('#prompt-assets');
+    if (target && project.id === drag.projectId && activeDraft.id === drag.draftId) { const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-element-id]')?.dataset.elementId; dropTrayAsset(id, drag.assetId, drag.humanId); }
     e.preventDefault();
   }));
-  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('[data-element-drop]').forEach(t => t.classList.remove('dragging')); });
+  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
   $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); } updateDraft(); };

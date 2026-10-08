@@ -385,3 +385,18 @@ test('empty prompt elements remain valid drafts and require an asset before gene
   const payload = await createPayload(renamed, [{ id: 'image1', mime: 'image/png', size: png.length }], async () => png);
   assert.equal(payload.content[1].type, 'image_url');
 });
+
+test('tray filenames produce unique prompt IDs and deletion protects exact mentions', async () => {
+  const { elementIdFromFilename, removePromptElement } = await import('../public/prompt-state.mjs');
+  assert.equal(elementIdFromFilename('Blue Guy.png', []), 'blue-guy');
+  assert.equal(elementIdFromFilename('Blue Guy.png', [{ id: 'blue-guy' }]), 'blue-guy-2');
+  assert.equal(elementIdFromFilename('123.png', []), 'element-123');
+  const draft = { prompt: '', assetAliases: [{ id: 'blue-guy', assetId: 'image1' }], sections: [{ title: '', text: 'Use @blue-guy.' }] };
+  assert.throws(() => removePromptElement(draft, 'blue-guy'), /used in this prompt/);
+  assert.equal(draft.assetAliases.length, 1);
+  draft.sections = [{ title: '@blue-guy', text: '' }];
+  assert.throws(() => removePromptElement(draft, 'blue-guy'), /used in this prompt/);
+  draft.sections = [{ title: '', text: 'Use @blue-guy-2 and blue-guy as plain text.' }];
+  assert.equal(removePromptElement(draft, 'blue-guy').assetAliases.length, 0);
+  assert.equal(draft.assetAliases.length, 1);
+});
