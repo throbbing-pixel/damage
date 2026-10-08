@@ -14,9 +14,10 @@ const assetUrl = a => projectUrl(`/assets/${a.id}/file`);
 function toast(message, error = false) { clearTimeout(toastTimer); $('toast').textContent = message; $('toast').classList.toggle('error', error); $('toast').hidden = false; toastTimer = setTimeout(() => $('toast').hidden = true, error ? 8000 : 4000); }
 function safe(fn) { return async event => { try { await fn(event); } catch (error) { toast(error.message, true); } }; }
 function tagsFrom(input) { return [...new Set(input.split(',').map(t => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]; }
-function chosenModel() { return config.models.find(m => m.id === $('model').value); }
+function chosenProvider() { return config.providers.find(provider => provider.id === $('provider').value); }
+function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
-  return { title: $('shot-title').value, prompt: $('prompt').value, tags: tagsFrom($('shot-tags').value), references: [...(project?.draft.references || [])], model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, prompt: $('prompt').value, tags: tagsFrom($('shot-tags').value), references: [...(project?.draft.references || [])], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
 }
 function updateDraft() {
   if (!project) return;
@@ -36,16 +37,22 @@ async function persistDraft() {
   catch (e) { $('save-state').textContent = 'NOT SAVED'; $('save-state').classList.add('error'); throw e; }
 }
 function loadDraft(draft) {
-  project.draft = structuredClone(draft);
+  project.draft = { ...structuredClone(draft), provider: draft.provider || 'modelark' };
   $('shot-title').value = draft.title; $('prompt').value = draft.prompt; $('shot-tags').value = draft.tags.join(', ');
-  $('model').value = draft.model; renderDurations(draft.duration);
+  $('provider').value = project.draft.provider; renderModels(draft.model); renderDurations(draft.duration);
   $('ratio').value = draft.ratio; $('resolution').value = draft.resolution; $('audio').checked = draft.audio; $('seed').value = draft.seed;
   $('char-count').textContent = `${draft.prompt.length.toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${draft.ratio} · ${draft.resolution}`;
   $('mentions').hidden = true; renderReferences(); renderGenerate();
 }
+function renderModels(value) {
+  const provider = chosenProvider();
+  $('model').innerHTML = (provider?.models || []).map(model => `<option value="${model.id}">${model.name}</option>`).join('');
+  if (value && provider?.models.some(model => model.id === value)) $('model').value = value;
+}
 function renderDurations(value = Number($('duration').value) || 5) {
   const model = chosenModel();
+  if (!model) return;
   $('duration').innerHTML = Array.from({ length: model.maxDuration - 3 }, (_, i) => `<option value="${i + 4}">${i + 4} seconds</option>`).join('');
   $('duration').value = Math.min(value, model.maxDuration);
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : 'Text to video · Up to 9 reference images';
@@ -72,7 +79,7 @@ function renderAssets() {
   const items = tab === 'assets' ? (project?.assets || []).filter(a => (folder === 'all' ? a.folder !== 'archived' : a.folder === folder) && (!activeTag || a.tags.includes(activeTag)) && `${a.name} ${a.tags.join(' ')}`.toLowerCase().includes(query)) : (project?.shots || []).filter(s => (!activeTag || s.tags.includes(activeTag)) && `${s.title} ${s.prompt} ${s.tags.join(' ')}`.toLowerCase().includes(query));
   if (!items.length) {
     const filtering = query || activeTag;
-    $('asset-grid').innerHTML = `<div class="empty-library"><span class="empty-icon">${tab === 'shots' ? '≡' : '▱'}</span><div><strong>${filtering ? 'No matches' : tab === 'shots' ? 'Your shot list starts here' : folder === 'approved' ? 'Your approved assets belong here' : folder === 'archived' ? 'Nothing archived yet' : 'A home for every reference and take'}</strong><p>${filtering ? 'Try another search or clear the tag filter.' : tab === 'shots' ? 'Save a prompt to revisit its settings and references.' : folder === 'approved' ? 'Select an imported asset and move it to Approved.' : folder === 'archived' ? 'Archived assets stay available here and can be restored.' : 'Import images, video or audio. Review, tag and approve as you go.'}</p></div></div>`;
+    $('asset-grid').innerHTML = `<div class="empty-library"><span class="empty-icon">${tab === 'shots' ? '≡' : '▱'}</span><div><strong>${filtering ? 'No matches' : tab === 'shots' ? 'Your shot list starts here' : folder === 'approved' ? 'Your approved assets belong here' : folder === 'archived' ? 'Nothing archived yet' : 'A home for every reference and take'}</strong><p>${filtering ? 'Try another search or clear the tag filter.' : tab === 'shots' ? 'Save a prompt to revisit its settings and references.' : folder === 'approved' ? 'Select an imported asset and move it to Approved.' : folder === 'archived' ? 'Archived assets stay available here and can be restored.' : 'Drop images, video or audio here, or use Import assets. Review, tag and approve as you go.'}</p></div></div>`;
     return;
   }
   $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p></div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.folder === 'approved' ? '✓ APPROVED' : item.folder === 'archived' ? 'ARCHIVED' : 'INBOX'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
@@ -94,6 +101,7 @@ function renderPreview() {
 function renderInspector() {
   const asset = project?.assets.find(a => a.id === selected);
   $('asset-inspector').hidden = !asset;
+  $('asset-selection-empty').hidden = Boolean(asset);
   if (!asset) return;
   $('asset-name').value = asset.name; $('asset-tags').value = asset.tags.join(', '); $('asset-folder').value = asset.folder;
   $('download-asset').href = assetUrl(asset) + '?download';
@@ -109,10 +117,10 @@ function renderReferences() {
 function renderGenerate() {
   const ready = Boolean(project?.draft.prompt.trim());
   $('generate').disabled = !project || !ready || generating;
-  $('generate').innerHTML = generating ? 'Submitting…' : config.connected ? 'Generate video <span>↗</span>' : 'Connect BytePlus <span>↗</span>';
+  $('generate').innerHTML = generating ? 'Submitting…' : !config.connected ? 'Connect a service <span>↗</span>' : !project ? 'Create a project first' : !ready ? 'Write a prompt to generate' : 'Generate video <span>↗</span>';
   $('save-shot').disabled = !ready;
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
-  for (const id of ['shot-title', 'prompt', 'shot-tags', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed']) $(id).disabled = !project;
+  for (const id of ['shot-title', 'prompt', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed']) $(id).disabled = !project;
 }
 function renderJobs() {
   $('job-count').textContent = `${project?.jobs.length || 0} TAKES`;
@@ -133,6 +141,7 @@ async function refreshProject(id = project?.id) {
 }
 function downloadJSON(value, name) { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 async function importFiles(files) {
+  if (!files?.length) return;
   if (!project) return toast('Create a project before importing assets.', true);
   const id = project.id; let imported = 0;
   $('import-assets').disabled = true;
@@ -170,16 +179,91 @@ function updateMentions() {
 }
 async function refreshJob(id, projectId = project.id) { await api(projectUrl(`/jobs/${id}/refresh`, projectId), 'POST', {}); await refreshProject(projectId); }
 
+function applyConnectionState(nextConfig) {
+  const changed = config && config.connected !== nextConfig.connected;
+  config = nextConfig;
+  $('connection-label').textContent = config.connected ? 'Connected' : 'Setup';
+  document.querySelector('.connection-dot').classList.toggle('connected', config.connected);
+  $('connection-description').textContent = config.connected ? 'Damage has a configured video service. Add or manage service connections here as the studio expands.' : 'Projects, imports and prompting work now. Configure a video service when you are ready to generate.';
+  $('provider-state').textContent = config.connected ? `${config.providers.filter(provider => provider.connected).length} connected · Ready to submit.` : 'No video service connected.';
+  $('connection-list').innerHTML = config.providers.map(provider => `<div class="setting-row"><span>${escape(provider.name)}</span><strong>${provider.connected ? 'Connected' : 'Setup required'}</strong></div>`).join('');
+  const providerIds = config.providers.map(provider => provider.id).join(',');
+  const optionIds = [...$('provider').options].map(option => option.value).join(',');
+  if (providerIds !== optionIds) {
+    const selectedProvider = project?.draft.provider || $('provider').value || config.providers[0]?.id;
+    $('provider').innerHTML = config.providers.map(provider => `<option value="${provider.id}">${provider.name}</option>`).join('');
+    if (config.providers.some(provider => provider.id === selectedProvider)) $('provider').value = selectedProvider;
+    renderModels(project?.draft.model); renderDurations(project?.draft.duration);
+  }
+  renderGenerate();
+  if (changed) toast(config.connected ? 'Video service connected.' : 'No video service is currently connected.', !config.connected);
+}
+async function refreshConnection() {
+  try { applyConnectionState(await api('/api/config')); }
+  catch (error) {
+    $('connection-label').textContent = 'Unavailable';
+    $('provider-state').textContent = 'Damage cannot reach its local server. Reload after restarting it.';
+  }
+}
+
 async function start() {
-  config = await api('/api/config'); projects = await api('/api/projects');
-  $('model').innerHTML = config.models.map(m => `<option value="${m.id}">${m.name}</option>`).join(''); renderDurations();
-  $('connection-label').textContent = config.connected ? 'Connected' : 'Setup'; document.querySelector('.connection-dot').classList.toggle('connected', config.connected);
-  $('connection-description').textContent = config.connected ? 'A key is configured on this server. BytePlus validates it when you submit a generation.' : 'Projects, imports and prompting work now. Add your key when you’re ready to generate video.';
-  $('provider-state').textContent = config.connected ? 'API key configured · Ready to submit.' : 'Set up your API key to generate.';
+  const initialConfig = await api('/api/config'); projects = await api('/api/projects');
+  applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
   $('new-project').onclick = () => openProjectDialog(); $('rename-project').onclick = () => openProjectDialog(true);
-  $('connection').onclick = () => $('connection-dialog').showModal();
+  $('connection').onclick = safe(async () => {
+    const settings = await api('/api/settings');
+    for (const [id, key] of Object.entries({ 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
+    $('credentials-status').textContent = '';
+    $('connection-dialog').showModal();
+  });
+  const dropboxFields = { 'dropbox-token': 'DROPBOX_ACCESS_TOKEN', 'dropbox-app-key': 'DROPBOX_APP_KEY', 'dropbox-app-secret': 'DROPBOX_APP_SECRET', 'dropbox-refresh-token': 'DROPBOX_REFRESH_TOKEN', 'dropbox-folder': 'DROPBOX_FOLDER' };
+  $('configure-dropbox').onclick = safe(async () => {
+    const settings = await api('/api/settings');
+    for (const [id, key] of Object.entries(dropboxFields)) $(id).value = settings[key] || (key === 'DROPBOX_FOLDER' ? '/DAMAGE' : '');
+    $('dropbox-status').textContent = ''; $('dropbox-dialog').showModal();
+  });
+  async function saveDropbox() {
+    const values = Object.fromEntries(Object.entries(dropboxFields).map(([id, key]) => [key, $(id).value]));
+    await api('/api/settings', 'POST', values);
+  }
+  $('dropbox-form').onsubmit = safe(async event => {
+    event.preventDefault(); $('save-dropbox').disabled = true;
+    try { await saveDropbox(); $('dropbox-status').textContent = 'Saved locally in .env.'; }
+    finally { $('save-dropbox').disabled = false; }
+  });
+  $('authorize-dropbox').onclick = safe(async () => {
+    $('dropbox-persistent').open = true;
+    await saveDropbox(); const result = await api('/api/dropbox/authorize', 'POST', {});
+    $('dropbox-authorization-link').href = result.url; $('dropbox-authorization').hidden = false;
+    $('dropbox-status').textContent = 'Authorize on Dropbox, then paste the code above.';
+  });
+  $('exchange-dropbox').onclick = async () => {
+    $('exchange-dropbox').disabled = true;
+    try {
+      await api('/api/dropbox/exchange', 'POST', { code: $('dropbox-authorization-code').value });
+      const settings = await api('/api/settings');
+      for (const [id, key] of Object.entries(dropboxFields)) $(id).value = settings[key] || '';
+      $('dropbox-authorization-code').value = ''; $('dropbox-authorization').hidden = true;
+      $('dropbox-status').textContent = 'Refresh token saved. Persistent access is ready.';
+    } catch (error) { $('dropbox-status').textContent = error.message; }
+    finally { $('exchange-dropbox').disabled = false; }
+  };
+  $('test-dropbox').onclick = async () => {
+    $('test-dropbox').disabled = true; $('dropbox-status').textContent = 'Saving and checking Dropbox…';
+    try { await saveDropbox(); const result = await api('/api/dropbox/check', 'POST', {}); $('dropbox-status').textContent = `Connected to ${result.name}.`; }
+    catch (error) { $('dropbox-status').textContent = error.message; }
+    finally { $('test-dropbox').disabled = false; }
+  };
+  $('credentials-form').onsubmit = safe(async event => {
+    event.preventDefault(); $('save-credentials').disabled = true;
+    try {
+      await api('/api/settings', 'POST', { ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
+      await refreshConnection(); $('credentials-status').textContent = 'Saved locally. Generation connection updated.';
+      toast('Credentials saved.');
+    } finally { $('save-credentials').disabled = false; }
+  });
   document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => $(button.dataset.close).close());
   $('project-form').onsubmit = safe(async event => {
     event.preventDefault(); const name = $('new-project-name').value.trim();
@@ -197,11 +281,35 @@ async function start() {
     if (asset) { selected = asset.dataset.asset; renderAssets(); renderPreview(); }
     if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); loadDraft(draft); updateDraft(); toast('Shot loaded into the composer.'); }
   });
+  let libraryAssets = [];
+  async function loadLibrary() {
+    $('library-status').textContent = 'Loading authorized assets…'; $('refresh-library').disabled = true;
+    try {
+      libraryAssets = await api('/api/library');
+      $('library-grid').innerHTML = libraryAssets.map(a => `<button class="asset-card" data-library="${escape(a.id)}"><div class="asset-thumb">${a.type === 'Image' ? `<img src="${escape(a.preview)}" alt="">` : '<span class="media-icon">▶</span>'}</div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
+      $('library-status').textContent = libraryAssets.length ? `${libraryAssets.length} authorized assets. Select one to preview.` : 'No active Real Human assets found in this resource project.';
+    } catch (error) { $('library-status').textContent = error.message; }
+    finally { $('refresh-library').disabled = false; }
+  }
+  $('open-library').onclick = safe(async () => { $('library-preview').innerHTML = ''; $('library-dialog').showModal(); await loadLibrary(); });
+  $('refresh-library').onclick = safe(loadLibrary);
+  $('library-grid').onclick = e => {
+    const button = e.target.closest('[data-library]'); if (!button) return;
+    const asset = libraryAssets.find(a => a.id === button.dataset.library);
+    $('library-preview').innerHTML = `${asset.type === 'Image' ? `<img src="${escape(asset.preview)}" alt="${escape(asset.name)}">` : asset.type === 'Video' ? `<video src="${escape(asset.preview)}" controls playsinline></video>` : `<audio src="${escape(asset.preview)}" controls></audio>`}<p class="hint">${escape(asset.name)}</p><label>Generation reference<input readonly value="asset://${escape(asset.id)}" aria-label="Generation reference"></label>`;
+  };
   $('import-assets').onclick = () => $('file-input').click(); $('file-input').onchange = safe(e => importFiles(e.target.files));
-  const workspace = document.querySelector('.workspace');
-  workspace.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); workspace.classList.add('dragging'); } };
-  workspace.ondragleave = e => { if (!workspace.contains(e.relatedTarget)) workspace.classList.remove('dragging'); };
-  workspace.ondrop = safe(async e => { e.preventDefault(); workspace.classList.remove('dragging'); await importFiles(e.dataTransfer.files); });
+  const dropzone = $('asset-dropzone');
+  const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+  let dragDepth = 0;
+  const clearDrop = () => { dragDepth = 0; dropzone.classList.remove('dragging'); };
+  dropzone.ondragenter = e => { if (isFileDrag(e)) { e.preventDefault(); dragDepth++; dropzone.classList.add('dragging'); } };
+  dropzone.ondragover = e => { if (isFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } };
+  dropzone.ondragleave = e => { if (isFileDrag(e) && --dragDepth <= 0) clearDrop(); };
+  dropzone.ondrop = safe(async e => { if (!isFileDrag(e)) return; e.preventDefault(); clearDrop(); await importFiles(Array.from(e.dataTransfer.files)); });
+  document.addEventListener('dragover', e => { if (isFileDrag(e)) e.preventDefault(); });
+  document.addEventListener('drop', e => { if (isFileDrag(e)) { e.preventDefault(); clearDrop(); } });
+  window.addEventListener('dragend', clearDrop);
   for (const id of ['shot-title', 'prompt', 'shot-tags', 'seed']) $(id).oninput = () => { updateDraft(); if (id === 'prompt') updateMentions(); };
   for (const id of ['duration', 'resolution', 'ratio', 'audio']) $(id).onchange = updateDraft;
   $('model').onchange = () => {
@@ -211,6 +319,16 @@ async function start() {
       return;
     }
     renderDurations(); updateDraft();
+  };
+  $('provider').onchange = () => {
+    const previous = project.draft.provider || 'modelark';
+    const provider = chosenProvider();
+    if (!provider?.connected) {
+      toast('Configure this video service before selecting it.', true);
+      $('provider').value = previous;
+      return;
+    }
+    renderModels(); renderDurations(); updateDraft();
   };
   $('prompt').onkeydown = e => { if (e.key === 'Escape') $('mentions').hidden = true; if (e.key === 'ArrowDown' && !$('mentions').hidden) { e.preventDefault(); $('mentions').querySelector('button')?.focus(); } };
   $('mentions').onmousedown = e => e.preventDefault(); $('mentions').onclick = safe(e => { const button = e.target.closest('[data-mention]'); if (button) addReference(button.dataset.mention, true); });
@@ -234,7 +352,7 @@ async function start() {
   $('use-reference').onclick = safe(() => addReference(selected));
   $('reuse-prompt').onclick = () => { const asset = project.assets.find(a => a.id === selected); loadDraft(asset.generation); updateDraft(); toast('Generation prompt loaded.'); };
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON(await api(projectUrl()), `${project.name}.json`); });
-  $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'byteplus-request.json'); toast('BytePlus request exported, including attached image data.'); });
+  $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
   $('jobs').onclick = safe(async e => { const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) { selected = result.dataset.result; folder = 'inbox'; tab = 'assets'; renderAll(); } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
@@ -243,6 +361,11 @@ async function start() {
     polling = true; const id = project.id;
     try { for (const job of jobs) await refreshJob(job.id, id); } catch (e) { toast(`Status update: ${e.message}`, true); } finally { polling = false; }
   }, 10000);
+  // A server restart can load a newly saved key while this page remains open.
+  // Recheck on focus and periodically so the UI does not remain stuck on Setup.
+  window.addEventListener('focus', refreshConnection);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshConnection(); });
+  setInterval(refreshConnection, 5000);
   window.addEventListener('beforeunload', e => { if ($('save-state').textContent === 'SAVING…' || $('save-state').textContent === 'NOT SAVED') { e.preventDefault(); e.returnValue = ''; } });
 }
 start().catch(e => toast(`Could not open the workspace: ${e.message}`, true));

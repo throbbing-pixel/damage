@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../lib/store.mjs';
@@ -36,6 +36,8 @@ test('projects isolate assets and preserve bytes through approve, archive and re
 test('request maps references in order and blocks missing, archived, cross-project and oversized inputs', async () => {
   const asset = { id: 'one', name: 'Hero', folder: 'approved', mime: 'image/png', size: png.length };
   const draft = { ...defaultDraft(), prompt: 'Track @image1 walking.', references: ['one'] };
+  const { provider: _legacyProvider, ...legacyDraft } = draft;
+  assert.equal(validateDraft(legacyDraft).provider, 'modelark');
   const payload = await createPayload(draft, [asset], async () => png);
   assert.equal(payload.content[0].text, 'Track image 1 walking.');
   assert.equal(payload.content[1].role, 'reference_image');
@@ -52,7 +54,7 @@ test('request maps references in order and blocks missing, archived, cross-proje
 });
 async function serverFixture(t, options = {}) {
   const { root } = await fixture(t);
-  const server = createServer({ dataDir: root, ...options });
+  const server = createServer({ dataDir: root, envFile: path.join(root, ".env"), ...options });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -94,7 +96,10 @@ test('generation stores task and output locally, refresh is idempotent and carri
     return Response.json({ status: 'succeeded', content: { video_url: 'https://media.example/take.mp4' } });
   };
   const { request } = await serverFixture(t, { apiKey: 'test-only-key', fetchImpl: fakeFetch });
-  const config = await (await request('/api/config')).json(); assert.equal(config.connected, true); assert.equal(JSON.stringify(config).includes('test-only-key'), false);
+  const config = await (await request('/api/config')).json();
+  assert.equal(config.connected, true); assert.equal(JSON.stringify(config).includes('test-only-key'), false);
+  assert.deepEqual(config.providers.map(provider => provider.id), ['modelark']);
+  assert.equal(config.providers[0].connected, true);
   const p = await (await request('/api/projects', 'POST', { name: 'Generation test' })).json(); const base = `/api/projects/${p.id}`;
   const job = await (await request(`${base}/jobs`, 'POST', { ...defaultDraft(), title: 'Take 01', prompt: 'A paper bird flies.', tags: ['bird'] })).json();
   assert.equal(job.status, 'queued');
@@ -110,7 +115,7 @@ test('ambiguous submission is recorded without retrying a paid request', async t
   const { request } = await serverFixture(t, { apiKey: 'test', fetchImpl: async () => { attempts++; throw new Error('Connection interrupted'); } });
   const p = await (await request('/api/projects', 'POST', { name: 'Interrupted' })).json();
   const result = await (await request(`/api/projects/${p.id}/jobs`, 'POST', { ...defaultDraft(), prompt: 'A landscape.' })).json();
-  assert.equal(result.status, 'submission_unknown'); assert.match(result.error, /Check your BytePlus console/); assert.equal(attempts, 1);
+  assert.equal(result.status, 'submission_unknown'); assert.match(result.error, /Check the provider console/); assert.equal(attempts, 1);
 });
 
 test('Damage is identifiable on a test port without sharing its fixed application port', async t => {
@@ -138,4 +143,65 @@ test('service refuses to stop another app or Damage checkout occupying a port', 
   app = 'damage';
   await assert.rejects(stop(origin), /will not stop it or switch ports/);
   assert.equal((await fetch(origin)).status, 200);
+});
+
+test('credentials load from env, save without losing other settings, and update connection', async t => {
+  const { root, request } = await serverFixture(t);
+  await writeFile(path.join(root, '.env'), '# Keep this comment\nPORT=4180\nARK_API_KEY="existing-test-key"\n');
+  const loaded = await (await request('/api/settings')).json();
+  assert.equal(loaded.ARK_API_KEY, 'existing-test-key');
+  assert.equal((await request('/api/settings', 'GET', null, { Origin: 'https://evil.example' })).status, 403);
+  const values = { ARK_API_KEY: 'updated-test-key', BYTEPLUS_ACCESS_KEY: 'test-ak', BYTEPLUS_SECRET_KEY: 'test-sk', BYTEPLUS_PROJECT_NAME: 'default' };
+  assert.equal((await request('/api/settings', 'POST', values)).status, 200);
+  const source = await readFile(path.join(root, '.env'), 'utf8');
+  assert.match(source, /# Keep this comment/); assert.match(source, /PORT=4180/);
+  const loadedSettings = await (await request('/api/settings')).json();
+  for (const [key, value] of Object.entries(values)) assert.equal(loadedSettings[key], value);
+  assert.equal((await request('/api/settings', 'POST', { DROPBOX_ACCESS_TOKEN: 'test-dropbox' })).status, 200);
+  assert.equal((await (await request('/api/settings')).json()).ARK_API_KEY, values.ARK_API_KEY);
+  assert.equal((await (await request('/api/config')).json()).connected, true);
+  assert.equal((await request('/api/settings', 'POST', { ...values, ARK_API_KEY: 'bad\nINJECTED=value' })).status, 400);
+});
+
+test('Real Human library signs requests and follows pagination', async () => {
+  const { listHumanAssets } = await import('../lib/library.mjs');
+  let calls = 0;
+  const items = await listHumanAssets({ BYTEPLUS_ACCESS_KEY: 'test-ak', BYTEPLUS_SECRET_KEY: 'test-sk', BYTEPLUS_PROJECT_NAME: 'film' }, async (url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.Filter.GroupType, 'LivenessFace'); assert.deepEqual(body.Filter.Statuses, ['Active']);
+    assert.equal(body.ProjectName, 'film'); assert.match(options.headers.Authorization, /^HMAC-SHA256 Credential=test-ak\//);
+    calls++;
+    if (calls === 1) return Response.json({ Result: { Items: [{ Id: 'one' }], NextToken: 'next' } });
+    assert.equal(body.NextToken, 'next'); return Response.json({ Result: { Items: [{ Id: 'two' }] } });
+  });
+  assert.deepEqual(items.map(a => a.Id), ['one', 'two']); assert.equal(calls, 2);
+  await assert.rejects(listHumanAssets({}), /Access Key and Secret Key/);
+});
+
+test('Dropbox check uses a saved token and renews persistent access', async () => {
+  const { checkDropbox } = await import('../lib/dropbox.mjs');
+  let calls = 0;
+  const result = await checkDropbox({ DROPBOX_APP_KEY: 'app', DROPBOX_APP_SECRET: 'secret', DROPBOX_REFRESH_TOKEN: 'refresh' }, async (url, options) => {
+    calls++;
+    if (url.endsWith('/oauth2/token')) { assert.equal(options.body.get('grant_type'), 'refresh_token'); return Response.json({ access_token: 'renewed' }); }
+    assert.equal(options.headers.Authorization, 'Bearer renewed');
+    return Response.json({ name: { display_name: 'Test account' } });
+  });
+  assert.deepEqual(result, { connected: true, name: 'Test account' }); assert.equal(calls, 2);
+  await assert.rejects(checkDropbox({}), /access token/);
+});
+
+test('Dropbox offline authorization exchanges code and preserves provider credentials', async t => {
+  const { root, request } = await serverFixture(t, { fetchImpl: async (url, options) => {
+    assert.equal(url, 'https://api.dropboxapi.com/oauth2/token');
+    assert.equal(options.body.get('grant_type'), 'authorization_code');
+    assert.equal(options.body.get('code'), 'test-code');
+    return Response.json({ access_token: 'access-test', refresh_token: 'refresh-test' });
+  } });
+  await writeFile(path.join(root, '.env'), 'ARK_API_KEY=keep-test\nDROPBOX_APP_KEY=app-test\nDROPBOX_APP_SECRET=secret-test\n');
+  const auth = await (await request('/api/dropbox/authorize', 'POST', {})).json();
+  assert.equal(new URL(auth.url).searchParams.get('token_access_type'), 'offline');
+  assert.equal((await request('/api/dropbox/exchange', 'POST', { code: 'test-code' })).status, 200);
+  const settings = await (await request('/api/settings')).json();
+  assert.equal(settings.DROPBOX_REFRESH_TOKEN, 'refresh-test'); assert.equal(settings.ARK_API_KEY, 'keep-test');
 });

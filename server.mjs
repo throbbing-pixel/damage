@@ -1,11 +1,14 @@
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
+import { parseEnv } from 'node:util';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Store } from './lib/store.mjs';
-import { assert, models, validateDraft, createPayload } from './lib/domain.mjs';
+import { listHumanAssets } from './lib/library.mjs';
+import { checkDropbox } from './lib/dropbox.mjs';
+import { assert, providers, validateDraft, createPayload } from './lib/domain.mjs';
 import { DAMAGE_HOST, DAMAGE_PORT, DAMAGE_URL, DAMAGE_INSTANCE } from './lib/identity.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -33,19 +36,93 @@ async function serveFile(req, res, file, mime, download) {
     createReadStream(file, { start, end }).pipe(res);
   } else { res.writeHead(200, headers); createReadStream(file).pipe(res); }
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', fetchImpl = fetch } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
-  async function provider(suffix = '', payload) {
-    assert(apiKey, 'Add ARK_API_KEY to .env and restart the app to connect BytePlus.', 503);
+  let library = [];
+  async function modelArkRequest(suffix = '', payload) {
+    assert(apiKey, 'Add ARK_API_KEY to .env and restart Damage to connect the current video service.', 503);
     const response = await fetchImpl(apiBase + suffix, { method: payload ? 'POST' : 'GET', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, ...(payload ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(60000) });
     const data = await response.json();
-    assert(response.ok, data.error?.message || 'BytePlus request failed.', 502);
+    assert(response.ok, data.error?.message || 'The video service request failed.', 502);
     return data;
+  }
+  const adapters = new Map([['modelark', {
+    get connected() { return Boolean(apiKey); },
+    submit: payload => modelArkRequest('', payload),
+    retrieve: taskId => modelArkRequest('/' + encodeURIComponent(taskId)),
+  }]]);
+  function adapterFor(providerId = 'modelark') {
+    const adapter = adapters.get(providerId);
+    assert(adapter, 'This project uses a video service that is not available in this version of Damage.', 400);
+    return adapter;
   }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
+    if (url.pathname === '/api/dropbox/authorize' && req.method === 'POST') {
+      const settings = parseEnv(await readFile(envFile, 'utf8'));
+      assert(settings.DROPBOX_APP_KEY && settings.DROPBOX_APP_SECRET, 'Save your Dropbox app key and app secret first.', 400);
+      const target = new URL('https://www.dropbox.com/oauth2/authorize');
+      target.search = new URLSearchParams({ client_id: settings.DROPBOX_APP_KEY, response_type: 'code', token_access_type: 'offline' }).toString();
+      return json(res, { url: target.href });
+    }
+    if (url.pathname === '/api/dropbox/exchange' && req.method === 'POST') {
+      const { code } = await jsonBody(req);
+      assert(typeof code === 'string' && code.trim() && code.length < 4096, 'Paste the authorization code from Dropbox.', 400);
+      const source = await readFile(envFile, 'utf8'), settings = parseEnv(source);
+      assert(settings.DROPBOX_APP_KEY && settings.DROPBOX_APP_SECRET, 'Save your Dropbox app key and app secret first.', 400);
+      const response = await fetchImpl('https://api.dropboxapi.com/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: code.trim(), grant_type: 'authorization_code', client_id: settings.DROPBOX_APP_KEY, client_secret: settings.DROPBOX_APP_SECRET }), signal: AbortSignal.timeout(20000) });
+      const result = await response.json();
+      assert(response.ok && result.refresh_token && result.access_token, 'Dropbox could not exchange the code. Get a fresh code and try again.', 400);
+      for (const value of [result.refresh_token, result.access_token]) assert(typeof value === 'string' && !/[\r\n"'\\\x00]/.test(value), 'Dropbox returned an invalid token.', 502);
+      const keys = ['DROPBOX_ACCESS_TOKEN', 'DROPBOX_REFRESH_TOKEN'];
+      const lines = source.split('\n').filter(line => !keys.some(key => new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`).test(line)));
+      const content = lines.join('\n').trimEnd() + `\nDROPBOX_ACCESS_TOKEN="${result.access_token}"\nDROPBOX_REFRESH_TOKEN="${result.refresh_token}"\n`;
+      const temporary = envFile + '.' + randomUUID() + '.tmp';
+      await writeFile(temporary, content, { mode: 0o600 }); await chmod(temporary, 0o600); await rename(temporary, envFile);
+      return json(res, { saved: true });
+    }
+    if (url.pathname === '/api/dropbox/check' && req.method === 'POST') return json(res, await checkDropbox(parseEnv(await readFile(envFile, 'utf8')), fetchImpl));
+    if (url.pathname === '/api/library' && req.method === 'GET') {
+      library = await listHumanAssets(parseEnv(await readFile(envFile, 'utf8')), fetchImpl);
+      return json(res, library.map(a => ({ id: a.Id, name: a.Name || a.Id, type: a.AssetType, status: a.Status, preview: `/api/library/${encodeURIComponent(a.Id)}/preview` })));
+    }
+    if (parts[0] === 'api' && parts[1] === 'library' && parts[3] === 'preview' && req.method === 'GET') {
+      const asset = library.find(a => a.Id === parts[2]); assert(asset?.URL, 'Preview unavailable. Refresh the library.', 404);
+      const target = new URL(asset.URL);
+      assert(target.protocol === 'https:' && /\.(volces\.com|byteplus\.com|bytepluses\.com)$/.test(target.hostname), 'Unsupported asset preview host.', 400);
+      const response = await fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+      assert(response.ok, 'Preview expired or unavailable. Refresh the library.', 502);
+      res.writeHead(200, { 'Content-Type': response.headers.get('content-type') || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      for await (const chunk of response.body) { if (!res.write(chunk)) await new Promise(resolve => res.once('drain', resolve)); }
+      return res.end();
+    }
+    if (url.pathname === '/api/settings') {
+      let source = '';
+      try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const saved = parseEnv(source);
+      const keys = ['ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
+      if (req.method === 'GET') {
+        assert(!req.headers.origin || req.headers.origin === `http://${req.headers.host}`, 'Same-origin requests only.', 403);
+        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
+      }
+      if (req.method === 'POST') {
+        const values = await jsonBody(req);
+        const changedKeys = keys.filter(key => Object.hasOwn(values, key));
+        assert(changedKeys.length, 'No settings provided.', 400);
+        for (const key of changedKeys) assert(typeof values[key] === 'string' && values[key].length <= 4096 && !/[\r\n"'\\\x00]/.test(values[key]), 'Invalid credential or project value.', 400);
+        const lines = source.split('\n').filter(line => !changedKeys.some(key => new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`).test(line)));
+        const content = lines.join('\n').trimEnd() + '\n' + changedKeys.map(key => `${key}="${values[key].trim()}"`).join('\n') + '\n';
+        const temporary = envFile + '.' + randomUUID() + '.tmp';
+        await writeFile(temporary, content, { mode: 0o600 }); await chmod(temporary, 0o600); await rename(temporary, envFile);
+        if (Object.hasOwn(values, 'ARK_API_KEY')) apiKey = values.ARK_API_KEY.trim();
+        return json(res, { saved: true });
+      }
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') return json(res, { app: 'damage', instance: DAMAGE_INSTANCE, pid: process.pid });
-    if (req.method === 'GET' && url.pathname === '/api/config') return json(res, { connected: Boolean(apiKey), models });
+    if (req.method === 'GET' && url.pathname === '/api/config') return json(res, {
+      connected: [...adapters.values()].some(adapter => adapter.connected),
+      providers: providers.map(provider => ({ ...provider, connected: adapterFor(provider.id).connected })),
+    });
     if (url.pathname === '/api/projects') {
       if (req.method === 'GET') return json(res, await store.list());
       if (req.method === 'POST') return json(res, await store.create((await jsonBody(req)).name), 201);
@@ -83,15 +160,16 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
         const draft = validateDraft(await jsonBody(req));
         const payload = await createPayload(draft, project.assets, a => readFile(store.assetPath(project, a)));
-        const job = { id: randomUUID(), status: 'submitting', draft, createdAt: new Date().toISOString() };
-        assert(apiKey, 'Connect BytePlus before generating.', 503);
+        const adapter = adapterFor(draft.provider);
+        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
+        assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         project.jobs.unshift(job);
         await store.save(project);
         try {
-          const result = await provider('', payload);
-          assert(typeof result.id === 'string' && result.id, 'BytePlus did not return a task ID.', 502);
+          const result = await adapter.submit(payload);
+          assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
           job.providerId = result.id; job.status = 'queued';
-        } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check your BytePlus console before submitting again.`; }
+        } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check the provider console before submitting again.`; }
         await store.save(project);
         return json(res, job, 201);
       }
@@ -99,7 +177,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const job = project.jobs.find(j => j.id === parts[4]);
         assert(job?.providerId, 'Task not found.', 404);
         if (job.assetId || ['failed', 'cancelled', 'expired'].includes(job.status)) return json(res, job);
-        const result = await provider('/' + encodeURIComponent(job.providerId));
+        const result = await adapterFor(job.provider || job.draft?.provider || 'modelark').retrieve(job.providerId);
         job.status = result.status;
         job.error = result.error?.message || '';
         if (result.status === 'succeeded' && result.content?.video_url) {

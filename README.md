@@ -26,11 +26,15 @@ Run `npm test` for storage, request validation, server identity and HTTP integra
 4. Choose model, duration, aspect ratio, resolution, audio and seed. Drafts autosave; **Save shot** creates a reusable snapshot. Shots can be reloaded from Saved shots. Tags and search filter the library.
 5. **Generate video** submits to BytePlus. Activity polls the current project's queued/running tasks every ten seconds while the app is open. Reopening a project resumes polling. Successful videos download into its Inbox with prompt/settings provenance. Review and approve the result; failed downloads can be retried with Refresh status.
 
-## BytePlus setup
+## Current video service
 
 Copy `.env.example` to `.env` and add `ARK_API_KEY` from your [BytePlus ModelArk account](https://ai.byteplus.com/ark/region:ap-southeast-1/apikey). Run `npm restart`. The key stays server-side; `.env` is ignored by Git. A configured key is not proof of account/model access; BytePlus validates it on submission. Generate spends the account's credits. Nothing is submitted automatically merely by writing a prompt or saving a shot.
 
+Damage rechecks its local connection every five seconds and whenever the tab regains focus. An already-open page will therefore change from **Setup** to **Connected** after the server restarts with a newly saved key; a manual reload is no longer required.
+
 Uses the [official ModelArk task API](https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api) and [Seedance tutorial](https://docs.byteplus.com/zh-TW/docs/modelark/video-generation-tutorial). The first version offers Seedance 2.0, 2.0 Fast and 1.5 Pro at 480p/720p. It supports text and approved image inputs. Imported audio/video are review-library assets; audio/video reference input and first/last-frame pairing are future work. Provider validation errors appear in Activity. An interrupted submission is recorded as uncertain and is never automatically resubmitted; check the provider console before creating another paid task.
+
+The UI and saved drafts use a provider ID plus a provider-owned model ID. The server exposes a provider registry and routes submit/status operations through the selected adapter. Only the `modelark` adapter is installed today. A future Higgsfield adapter can add its own credentials, models, payload builder and task lifecycle without changing projects, folders, tagging, review status or prompt history.
 
 ## Storage and boundaries
 
@@ -39,3 +43,11 @@ Everything lives under `data/projects/<project-id>/`: `project.json`, `inbox/`, 
 **Back up the full `data` directory to preserve media and metadata.** Export project manifest downloads metadata only, not media, and is not an importable backup in this version. Export BytePlus request includes base64 reference images and can be submitted separately. Imported media limit: 100 MB each. Generation image limit: 10 MB each. This is a single-user local app; multi-user synchronization, remote hosting, bulk selection, custom folders, and manifest import are not implemented.
 
 Tests use temporary directories and a mocked BytePlus adapter. Live generation requires your credentials and has not been verified against a paid account.
+
+## Credentials in Connections
+
+Open Connections to edit the generation API key, BytePlus Access Key, Secret Key, and resource project. Existing values load from the local `.env` into masked fields. Save credentials writes `.env` with owner-only permissions, preserves unrelated entries, and updates the generation connection without restarting. Use Real Human library beside Import assets to browse active authorized assets, refresh their previews, and inspect their asset:// generation references. This browser previews provider assets; attaching them to project prompts is a separate upcoming step.
+
+## Dropbox configuration
+
+Connections > Configure Dropbox opens a dedicated dialog. Save a generated access token for testing, or app key, app secret and refresh token for persistent access. Test connection saves the fields and checks the account. Settings load from `.env`; Dropbox saves preserve ModelArk settings. The media folder defaults to `/DAMAGE`, relative to the root accessible to your Dropbox app. Enable `account_info.read` for the check; future file workflows need `files.metadata.read`, `files.content.read`, and `files.content.write`. This feature configures credentials; automatic file uploads and temporary-link generation are not yet wired into the UI.
