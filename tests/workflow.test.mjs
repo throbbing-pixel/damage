@@ -406,3 +406,20 @@ test('local video mappings stay in drafts and fail clearly before an unsupported
   assert.equal(validateDraft(draft).assetAliases[0].mediaType, 'Video');
   await assert.rejects(createPayload(draft, [{ id: 'clip', mime: 'video/mp4', size: 100 }], async () => Buffer.alloc(100)), /Local video references need a hosted URL/);
 });
+
+test('pasted mentions create empty elements without changing existing bindings or matching emails', async () => {
+  const { addMissingPasteElements } = await import('../public/prompt-state.mjs');
+  const draft = { assetAliases: [{ id: 'runner', assetId: 'clip', source: 'local', mediaType: 'Video' }], sections: [{ id: 'cell', title: '', text: '' }] };
+  const result = addMissingPasteElements(draft, 'Use @runner, @blue-guy and @street. Repeat @blue-guy. mail@example.com @@ignore @Invalid');
+  assert.deepEqual(result.added, ['blue-guy', 'street']);
+  assert.deepEqual(result.skipped, ['Invalid']);
+  assert.deepEqual(result.draft.assetAliases[0], draft.assetAliases[0]);
+  assert.equal(result.draft.assetAliases[1].assetId, '');
+  assert.equal(draft.assetAliases.length, 1);
+  assert.deepEqual(addMissingPasteElements(result.draft, '@street @runner').added, []);
+  const full = { ...draft, assetAliases: Array.from({ length: 29 }, (_, i) => ({ id: 'element' + i, assetId: '' })) };
+  const limited = addMissingPasteElements(full, '@last @overflow');
+  assert.deepEqual(limited.added, ['last']);
+  assert.deepEqual(limited.skipped, ['overflow']);
+  assert.equal(limited.draft.assetAliases.length, 30);
+});

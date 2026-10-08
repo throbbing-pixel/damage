@@ -42,3 +42,14 @@ export function removePromptElement(draft, id) {
   if (texts.some(text => mention.test(text))) throw new Error(`@${id} is used in this prompt. Remove its mentions before deleting the element.`);
   const next = structuredClone(draft); next.assetAliases = next.assetAliases.filter(a => a.id !== id); return next;
 }
+
+export function addMissingPasteElements(draft, text) {
+  const next = structuredClone(draft), added = [], skipped = [];
+  const ids = new Set(Array.from(text.matchAll(/(^|[^a-zA-Z0-9_@])@([a-zA-Z][a-zA-Z0-9_-]*)/g), match => match[2]));
+  for (const id of ids) {
+    if (next.assetAliases.some(a => a.id === id)) continue;
+    if (!aliasPattern.test(id) || next.assetAliases.length >= 30) { skipped.push(id); continue; }
+    next.assetAliases.push({ id, assetId: '', source: 'local' }); added.push(id);
+  }
+  return { draft: next, added, skipped };
+}

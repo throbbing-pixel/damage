@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -374,7 +374,20 @@ async function start() {
   document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
-  $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); } updateDraft(); };
+  const pastedSectionInputs = new WeakSet();
+  $('prompt-sections').onpaste = e => { if (e.target.matches('[data-section-title], [data-section-text]')) pastedSectionInputs.add(e.target); };
+  $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); }
+    if (pastedSectionInputs.has(e.target) || e.inputType === 'insertFromPaste') {
+      pastedSectionInputs.delete(e.target);
+      const result = addMissingPasteElements(project.draft, e.target.value);
+      project.draft = result.draft;
+      if (result.added.length) renderReferences();
+      if (result.skipped.length) toast(`Could not create ${result.skipped.map(id => '@' + id).join(', ')}. IDs must be lowercase and at most 48 characters; use up to 30 elements.`, true);
+      else if (result.added.length) toast(`Created ${result.added.length} empty element${result.added.length === 1 ? '' : 's'} from pasted references.`);
+      if (e.target.hasAttribute('data-section-text')) updateMentions(e.target, box.querySelector('.section-mentions'));
+    }
+    updateDraft();
+  };
   $('prompt-sections').onkeydown = e => { if (e.key === 'Escape') e.target.closest('[data-section]')?.querySelector('.section-mentions').setAttribute('hidden', ''); };
   $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
   $('prompt-sections').onclick = e => {
