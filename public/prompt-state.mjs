@@ -44,12 +44,24 @@ export function removePromptElement(draft, id) {
 }
 
 export function addMissingPasteElements(draft, text) {
-  const next = structuredClone(draft), added = [], skipped = [];
-  const ids = new Set(Array.from(text.matchAll(/(^|[^a-zA-Z0-9_@])@([a-zA-Z][a-zA-Z0-9_-]*)/g), match => match[2]));
-  for (const id of ids) {
-    if (next.assetAliases.some(a => a.id === id)) continue;
-    if (!aliasPattern.test(id) || next.assetAliases.length >= 30) { skipped.push(id); continue; }
-    next.assetAliases.push({ id, assetId: '', source: 'local' }); added.push(id);
-  }
-  return { draft: next, added, skipped };
+  const next = structuredClone(draft), added = [], skipped = [], mapped = new Map();
+  const normalized = text.replace(/(^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_-]+)/gu, (match, prefix, raw) => {
+    let full = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'element';
+    if (!/^[a-z]/.test(full)) full = 'element-' + full;
+    if (mapped.has(full)) return prefix + '@' + mapped.get(full);
+    let id = full.slice(0, 48);
+    // Distinct long names must not collapse onto the same truncated ID.
+    if (full.length > 48) {
+      const existing = next.assetAliases.find(a => a.normalizedFrom === full);
+      if (existing) id = existing.id;
+      else { let n = 2; const base = id; while (next.assetAliases.some(a => a.id === id) || [...mapped.values()].includes(id)) { const suffix = '-' + n++; id = base.slice(0, 48 - suffix.length) + suffix; } }
+    }
+    mapped.set(full, id);
+    if (!next.assetAliases.some(a => a.id === id)) {
+      if (next.assetAliases.length >= 30) skipped.push(id);
+      else { next.assetAliases.push({ id, assetId: '', source: 'local', ...(full.length > 48 ? { normalizedFrom: full } : {}) }); added.push(id); }
+    }
+    return prefix + '@' + id;
+  });
+  return { draft: next, text: normalized, added, skipped };
 }

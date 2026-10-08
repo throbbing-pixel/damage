@@ -55,6 +55,15 @@ function newDraftRecord(draft, promptId, history = false) {
 function loadDraft(draft) {
   selectedElement = null;
   project.draft = notebookDraft(draft);
+  const skipped = new Set();
+  for (let i = 0; i < project.draft.sections.length; i++) {
+    for (const field of ['title', 'text']) {
+      const result = addMissingPasteElements(project.draft, project.draft.sections[i][field]);
+      project.draft = result.draft; project.draft.sections[i][field] = result.text;
+      result.skipped.forEach(id => skipped.add(id));
+    }
+  }
+  if (skipped.size) toast('This prompt exceeds the 30-element limit. Remove unused elements before adding more.', true);
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
@@ -380,9 +389,14 @@ async function start() {
     if (pastedSectionInputs.has(e.target) || e.inputType === 'insertFromPaste') {
       pastedSectionInputs.delete(e.target);
       const result = addMissingPasteElements(project.draft, e.target.value);
+      const cursor = e.target.selectionStart;
+      const normalizedPrefix = addMissingPasteElements(project.draft, e.target.value.slice(0, cursor)).text;
       project.draft = result.draft;
+      e.target.value = result.text;
+      e.target.setSelectionRange(normalizedPrefix.length, normalizedPrefix.length);
+      project.draft.sections[box.dataset.section][e.target.hasAttribute('data-section-title') ? 'title' : 'text'] = result.text;
       if (result.added.length) renderReferences();
-      if (result.skipped.length) toast(`Could not create ${result.skipped.map(id => '@' + id).join(', ')}. IDs must be lowercase and at most 48 characters; use up to 30 elements.`, true);
+      if (result.skipped.length) toast(`Could not create ${result.skipped.map(id => '@' + id).join(', ')}. The prompt already has 30 elements; remove unused elements to make room.`, true);
       else if (result.added.length) toast(`Created ${result.added.length} empty element${result.added.length === 1 ? '' : 's'} from pasted references.`);
       if (e.target.hasAttribute('data-section-text')) updateMentions(e.target, box.querySelector('.section-mentions'));
     }

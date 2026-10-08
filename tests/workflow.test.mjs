@@ -411,8 +411,8 @@ test('pasted mentions create empty elements without changing existing bindings o
   const { addMissingPasteElements } = await import('../public/prompt-state.mjs');
   const draft = { assetAliases: [{ id: 'runner', assetId: 'clip', source: 'local', mediaType: 'Video' }], sections: [{ id: 'cell', title: '', text: '' }] };
   const result = addMissingPasteElements(draft, 'Use @runner, @blue-guy and @street. Repeat @blue-guy. mail@example.com @@ignore @Invalid');
-  assert.deepEqual(result.added, ['blue-guy', 'street']);
-  assert.deepEqual(result.skipped, ['Invalid']);
+  assert.deepEqual(result.added, ['blue-guy', 'street', 'invalid']);
+  assert.deepEqual(result.skipped, []);
   assert.deepEqual(result.draft.assetAliases[0], draft.assetAliases[0]);
   assert.equal(result.draft.assetAliases[1].assetId, '');
   assert.equal(draft.assetAliases.length, 1);
@@ -422,4 +422,17 @@ test('pasted mentions create empty elements without changing existing bindings o
   assert.deepEqual(limited.added, ['last']);
   assert.deepEqual(limited.skipped, ['overflow']);
   assert.equal(limited.draft.assetAliases.length, 30);
+});
+
+
+test('pasted IDs normalize casing, numeric starts, accents and length while retaining mapped assets', async () => {
+  const { addMissingPasteElements, aliasPattern } = await import('../public/prompt-state.mjs');
+  const draft = { assetAliases: [{ id: 'runner', assetId: 'kept' }] };
+  const long = 'A'.repeat(60);
+  const result = addMissingPasteElements(draft, `@Runner @RUNNER @123 @Café @${long} @${long}B mail@example.com`);
+  assert.equal(result.text, `@runner @runner @element-123 @cafe @${'a'.repeat(48)} @${'a'.repeat(46)}-2 mail@example.com`);
+  assert.equal(result.draft.assetAliases[0].assetId, 'kept');
+  assert.equal(result.added.length, 4);
+  assert.ok(result.draft.assetAliases.every(a => aliasPattern.test(a.id)));
+  assert.deepEqual(addMissingPasteElements(result.draft, `@${long} @${long}B`).added, []);
 });
