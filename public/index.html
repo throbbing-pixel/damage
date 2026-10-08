@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Damage · Video Studio</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+  <header>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span><strong>DAMAGE</strong><span class="divider"></span><span class="brand-sub">VIDEO STUDIO <small>01</small></span></div>
+    <div class="header-actions"><span class="local-label"><i></i> LOCAL WORKSPACE</span><button id="connection"><span class="connection-dot"></span>BytePlus <span id="connection-label">Setup</span></button></div>
+  </header>
+  <main>
+    <aside class="library panel">
+      <div class="panel-heading"><h2>Projects</h2><button class="icon-button" id="new-project" title="New project" aria-label="New project">+</button></div>
+      <div id="projects"></div>
+      <div class="sidebar-section"><div class="eyebrow">ASSET LIBRARY</div><div id="folders"></div></div>
+      <div class="sidebar-section"><div class="eyebrow">TAGS <button id="clear-tag" class="text-button" hidden>Clear</button></div><div id="tag-list" class="tags"></div><p id="tag-empty" class="hint">Add tags to keep your assets connected.</p></div>
+      <div class="sidebar-bottom"><button id="export-project" class="quiet full">↓ Export project manifest</button><p>Saved on this computer.<br>Original imports stay untouched.</p></div>
+    </aside>
+    <section class="workspace">
+      <div class="workspace-heading"><div><div class="eyebrow">WORKSPACE / <span id="project-crumb">GETTING STARTED</span></div><h1 id="project-name">Your next scene starts here.</h1></div><button id="rename-project" class="quiet" title="Rename project" hidden>Rename</button></div>
+      <div id="preview" class="preview"><div class="preview-corners"></div><div class="preview-meta"><span id="preview-label">PREVIEW</span><span id="preview-format">16:9 · 720p</span></div><div id="preview-content"></div><div id="preview-bottom" class="preview-bottom"><span>BYTEPLUS / SEEDANCE</span><span>READY WHEN YOU ARE</span></div></div>
+      <section class="assets-panel">
+        <div class="assets-toolbar"><div class="tabs"><button id="assets-tab" class="active" aria-pressed="true">Assets <span id="asset-count">0</span></button><button id="shots-tab" aria-pressed="false">Saved shots <span id="shot-count">0</span></button></div><div class="asset-actions"><input id="search" type="search" placeholder="Search assets…" aria-label="Search assets"><button id="import-assets" class="quiet">+ Import assets</button></div></div>
+        <div id="asset-grid" class="asset-grid"></div>
+      </section>
+      <section class="prompt-panel panel">
+        <div class="panel-heading"><div class="prompt-heading"><span class="mint-dot"></span><h2>Prompt composer</h2></div><span id="save-state" class="meta" role="status">LOCAL DRAFT</span></div>
+        <input id="shot-title" class="shot-title" placeholder="Untitled shot" aria-label="Shot title" maxlength="160">
+        <div class="prompt-wrap"><textarea id="prompt" rows="4" maxlength="10000" placeholder="Describe the scene, movement, camera and sound. Type @ to bring in an approved image…" aria-label="Video prompt"></textarea><div id="mentions" class="mention-menu" hidden></div></div>
+        <div id="references" class="references"></div>
+        <div class="prompt-meta"><span id="reference-hint">@ Mention an approved image</span><span id="char-count">0 / 10,000</span></div>
+        <div class="prompt-footer"><label class="tag-field"><span>#</span><input id="shot-tags" placeholder="Shot tags, separated by commas" aria-label="Shot tags"></label><button id="save-shot">Save shot</button><button id="generate" class="primary">Generate video <span>↗</span></button></div>
+      </section>
+    </section>
+    <aside class="inspector panel">
+      <div class="panel-heading"><h2>Generation</h2><span class="eyebrow">BYTEPLUS</span></div>
+      <label>Model<select id="model"></select></label>
+      <p id="model-hint" class="hint">Text to video · Image references</p>
+      <div class="row"><label>Duration<select id="duration"></select></label><label>Resolution<select id="resolution"><option>720p</option><option>480p</option></select></label></div>
+      <label>Aspect ratio<select id="ratio"><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option><option value="4:3">4:3 · Classic</option><option value="3:4">3:4 · Portrait</option><option value="21:9">21:9 · Cinema</option></select></label>
+      <label class="switch-row"><span>Generate audio<small>Dialogue, ambience and effects</small></span><input id="audio" type="checkbox" checked></label>
+      <details class="advanced"><summary>Advanced settings</summary><label>Seed<input id="seed" type="number" value="-1" min="-1" max="4294967295"></label><p class="hint">−1 uses a new random seed.</p><button id="export-payload" class="quiet full">↓ Export BytePlus request</button></details>
+      <section id="asset-inspector" class="inspector-section" hidden><div class="panel-heading"><h2>Selected asset</h2><button id="close-asset" class="icon-button" aria-label="Deselect asset">×</button></div><label>Name<input id="asset-name" maxlength="200"></label><label>Tags<input id="asset-tags" placeholder="character, location, scene-01"></label><label>Folder<select id="asset-folder"><option value="inbox">Inbox · Needs review</option><option value="approved">Approved assets</option><option value="archived">Archived assets</option></select></label><button id="save-asset" class="full">Save asset details</button><div class="row action-row"><button id="use-reference" class="quiet">+ Reference</button><a id="download-asset" class="button quiet" download>↓ Download</a></div><button id="reuse-prompt" class="text-button" hidden>Load generation prompt ↗</button><p id="asset-details" class="hint"></p></section>
+      <section class="inspector-section"><div class="panel-heading"><h2>Activity</h2><span id="job-count" class="meta">0 TAKES</span></div><div id="jobs"><p class="hint">Generated takes arrive in Inbox for review.</p></div></section>
+      <div class="provider-note"><span class="mint-dot"></span><div>Made with BytePlus<p id="provider-state">Set up your API key to generate.</p></div></div>
+    </aside>
+  </main>
+  <input id="file-input" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav" multiple hidden>
+  <dialog id="project-dialog"><form id="project-form"><span class="eyebrow">A PLACE FOR YOUR NEXT FILM</span><h2 id="project-dialog-title">New project</h2><p>Keep prompts, references and takes together. Every project has Inbox, Approved and Archived folders.</p><label>Project name<input id="new-project-name" required maxlength="100" placeholder="e.g. Garden Vibrations" autofocus></label><div class="dialog-actions"><button type="button" data-close="project-dialog">Cancel</button><button class="primary" type="submit">Save project</button></div></form></dialog>
+  <dialog id="connection-dialog"><span class="eyebrow">PROVIDER CONNECTION</span><h2>Connect BytePlus</h2><p id="connection-description"></p><ol><li>Copy <code>.env.example</code> to <code>.env</code> in Damage’s <code>video-prompting</code> folder.</li><li>Add your ModelArk key as <code>ARK_API_KEY</code>.</li><li>Restart with <code>npm restart</code>, then reload this page.</li></ol><p>Your key stays on the local server. Generate sends the current prompt and attached images to BytePlus and uses your account credits.</p><a href="https://ai.byteplus.com/ark/region:ap-southeast-1/apikey" target="_blank" rel="noreferrer">Open BytePlus API keys ↗</a><div class="dialog-actions"><button data-close="connection-dialog">Done</button></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body></html>
