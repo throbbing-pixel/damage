@@ -23,7 +23,7 @@ Run `npm test` for storage, request validation, server identity and HTTP integra
 1. Create a project. Import images, video or audio using the import button or drag-and-drop.
 2. Select an asset to preview it, rename it, add comma-separated tags, or review it in the asset library. Previous Approved/Archived media remains available in All assets; folder controls have been removed.
 3. Create a named prompt with the + button beside Drafts. Prompts are listed beneath the selected project. Add notebook sections with optional headings; insert, delete and reorder sections as needed.
-4. Create an element in Elements, choose its asset and prompt ID, and group it as Characters, Objects or Locations. Availability can be limited to this project or shared across all projects. Use local images from any project or select an active image, video or audio asset from the Real Human library. Add elements through Prompt elements on the right. Each prompt keeps its own mapping snapshot; type `@` in any section to autocomplete its attached IDs. Editing a used element updates this prompt and renames its exact mentions across sections and headings. Other prompts keep their captured mappings until Refresh mapping is used. Entity names are ordinary text.
+4. Click + at the top of Elements on the right to create empty element1, element2, and so on. Rename the @ID inline, then drag an image from the asset tray or desktop onto its thumbnail. Desktop images are copied into this project and added to the asset library. Renaming updates exact mentions across prompt sections and headings. Elements stay with each prompt draft across refresh; reuse across projects is deferred. Select the Real Human category in the asset tray to drag authorized assets onto element thumbnails.
 5. Working drafts persist locally in browser storage and survive refreshing their prompt window. They stay dirty until used in a generation. Opening a prompt from Generations warns about unsaved changes and keeps the prior draft in Drafts, where it can be restored. New generation snapshots do not rewrite earlier history.
 6. **Generate video** opens a dialog with model, duration, aspect ratio, resolution, audio and seed settings. The dialog's Generate video button submits to BytePlus. Generations polls queued/running tasks every ten seconds while the app is open. A spinner shows active work; green/red lights flag completed/failed takes for review. Successful videos download into Inbox with the exact sections, asset aliases and settings used. Review and approve the result; failed downloads can be retried with Refresh status.
 
@@ -47,7 +47,7 @@ Tests use temporary directories and a mocked BytePlus adapter. Live generation r
 
 ## Credentials in Connections
 
-Open Connections to edit the generation API key, BytePlus Access Key, Secret Key, and resource project. Existing values load from the local `.env` into masked fields. Save credentials writes `.env` with owner-only permissions, preserves unrelated entries, and updates the generation connection without restarting. Use Real Human library beside Import assets to browse active authorized assets, refresh their previews, and inspect their asset:// generation references. Use Select from Real Human library in the Elements editor to attach authorized assets. Generation checks that the provider asset remains active before submitting its asset URI.
+Open Connections to edit the generation API key, BytePlus Access Key, Secret Key, and resource project. Existing values load from the local `.env` into masked fields. Save credentials writes `.env` with owner-only permissions, preserves unrelated entries, and updates the generation connection without restarting. Use Real Human library beside Import assets to browse active authorized assets, refresh their previews, and inspect their asset:// generation references. Select the Real Human asset category and drag an authorized asset onto an element. Generation checks that the provider asset remains active before submitting its asset URI.
 
 ## Dropbox configuration
 
@@ -55,6 +55,6 @@ Connections > Configure Dropbox opens a dedicated dialog. Save a generated acces
 
 ## Elements and existing history
 
-Elements are stored in `data/projects/elements.json`. Shared elements can use local assets from their original project without copying or moving the files. Prompt drafts and generation history capture their IDs, source project and asset identifiers; later element edits do not rewrite history.
+Elements now live in each prompt draft as asset mappings, including empty placeholders. Generations capture the IDs and assets used at submission. Earlier element library records in `data/projects/elements.json` remain preserved, but the reuse and scope controls are no longer shown.
 
 Previous entity records and saved shots remain on disk. Opening legacy history converts entity descriptions into plain named sections and its image references into prompt asset aliases without changing the original history. Existing direct prompt aliases can be promoted to an element using Create element.

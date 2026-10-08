@@ -372,3 +372,16 @@ test('Real Human elements submit authorized asset URIs and validate availability
   assert.equal((await request(base + '/payload', 'POST', draft)).status, 400);
   assert.equal((await request('/api/elements', 'POST', { name: 'Inactive', referenceId: 'inactive', group: 'characters', scope: 'shared', source: { type: 'human', assetId: 'asset-human' } })).status, 400);
 });
+
+test('empty prompt elements remain valid drafts and require an asset before generation', async () => {
+  const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', sections: [{ id: 'section1', title: '', text: 'The subject is @element1.' }], assetAliases: [{ id: 'element1', assetId: '', source: 'local' }], references: [] };
+  assert.equal(validateDraft(draft).assetAliases[0].id, 'element1');
+  assert.deepEqual(validateDraft(draft).references, []);
+  await assert.rejects(createPayload(draft, [], async () => png), /Assign an asset to each element/);
+  const { renameAlias } = await import('../public/prompt-state.mjs');
+  const renamed = renameAlias(draft, 'element1', 'blue-guy');
+  assert.equal(renamed.sections[0].text, 'The subject is @blue-guy.');
+  renamed.assetAliases[0].assetId = 'image1';
+  const payload = await createPayload(renamed, [{ id: 'image1', mime: 'image/png', size: png.length }], async () => png);
+  assert.equal(payload.content[1].type, 'image_url');
+});
