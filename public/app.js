@@ -1,8 +1,13 @@
+import { aliasPattern, renameAlias, fingerprint, notebookDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let entityItems = [], editingEntity = null, viewingEntityVersion = null;
 let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets', editProject = false;
-let saveTimer, saveQueue = Promise.resolve(), draftRevision = 0, toastTimer, polling = false, generating = false;
+let draftBook = [], activeDraft = null, pendingHistory = null;
+const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
+sessionStorage.setItem('damage-window-id', windowId);
+const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
+let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'All assets', inbox: 'Inbox', approved: 'Approved assets', archived: 'Archived assets' };
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
@@ -18,35 +23,64 @@ function tagsFrom(input) { return [...new Set(input.split(',').map(t => t.trim()
 function chosenProvider() { return config.providers.find(provider => provider.id === $('provider').value); }
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
-  return { title: $('shot-title').value, prompt: $('prompt').value, tags: tagsFrom($('shot-tags').value), references: [...(project?.draft.references || [])], entityRefs: [...(project?.draft.entityRefs || [])], referenceRoles: structuredClone(project?.draft.referenceRoles || []), sections: structuredClone(project?.draft.sections || []), provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
+  const aliases = structuredClone(project?.draft.assetAliases || []);
+  return { title: $('shot-title').value, prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, seed: Number($('seed').value) };
+}
+function storeWindowDraft() {
+  if (!project || !activeDraft) return;
+  activeDraft.draft = structuredClone(project.draft);
+  activeDraft.dirty = fingerprint(activeDraft.draft) !== activeDraft.baseline;
+  localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook));
+  localStorage.setItem(bookKey(project.id) + ':active', activeDraft.id);
+  $('save-state').textContent = activeDraft.dirty ? 'DRAFT · KEPT LOCALLY' : activeDraft.history ? 'GENERATION SNAPSHOT' : 'LOCAL DRAFT';
 }
 function updateDraft() {
   if (!project) return;
-  project.draft = readDraft();
-  draftRevision++;
-  $('save-state').textContent = 'SAVING…'; $('save-state').classList.remove('error');
-  clearTimeout(saveTimer); saveTimer = setTimeout(() => persistDraft().catch(e => toast(e.message, true)), 500);
-  $('char-count').textContent = `${$('prompt').value.length.toLocaleString()} / 10,000`;
+  project.draft = readDraft(); draftRevision++;
+  try { storeWindowDraft(); } catch (e) { $('save-state').textContent = 'NOT SAVED'; toast('Could not keep this draft locally. Export it before closing this window.', true); }
+  $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
-  renderReferences(); renderGenerate();
+  renderGenerate(); renderDraftList();
 }
-async function persistDraft() {
-  clearTimeout(saveTimer); if (!project) return;
-  const id = project.id, draft = structuredClone(project.draft), revision = draftRevision;
-  try { sessionStorage.setItem('damage-window-draft:' + id, JSON.stringify(draft)); $('save-state').textContent = 'WINDOW DRAFT'; $('save-state').classList.remove('error'); }
-  catch (e) { $('save-state').textContent = 'NOT SAVED'; $('save-state').classList.add('error'); throw e; }
+async function persistDraft() { clearTimeout(saveTimer); storeWindowDraft(); }
+function blankDraft(title, promptId) {
+  return { ...project.draft, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
+}
+function newDraftRecord(draft, promptId, history = false) {
+  const value = notebookDraft(draft); value.promptId = promptId;
+  const record = { id: crypto.randomUUID(), promptId, draft: value, baseline: fingerprint(value), dirty: false, history, createdAt: new Date().toISOString() };
+  draftBook.push(record); return record;
 }
 function loadDraft(draft) {
-  project.draft = { ...structuredClone(draft), provider: draft.provider || 'modelark' };
-  project.draft.referenceRoles ||= (draft.entitySnapshots || []).map(v => ({ ...v, entityId: v.id, assetIds: v.assetIds || [] }));
-  project.draft.sections ||= [];
+  project.draft = notebookDraft(draft);
   renderSections();
-  $('shot-title').value = draft.title; $('prompt').value = draft.prompt; $('shot-tags').value = draft.tags.join(', ');
-  $('provider').value = project.draft.provider; renderModels(draft.model); renderDurations(draft.duration);
-  $('ratio').value = draft.ratio; $('resolution').value = draft.resolution; $('audio').checked = draft.audio; $('seed').value = draft.seed;
-  $('char-count').textContent = `${draft.prompt.length.toLocaleString()} / 10,000`;
-  $('preview-format').textContent = `${draft.ratio} · ${draft.resolution}`;
-  $('mentions').hidden = true; renderReferences(); renderGenerate(); renderEntityContext();
+  $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
+  $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
+  $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed;
+  $('preview-format').textContent = `${project.draft.ratio} · ${project.draft.resolution}`;
+  renderReferences(); renderGenerate(); renderDraftList();
+  $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
+}
+function activateDraft(record) { activeDraft = record; loadDraft(record.draft); storeWindowDraft(); renderSidebar(); }
+function renderDraftList() {
+  $('draft-list').innerHTML = draftBook.map(d => `<button class="draft-button ${d.id === activeDraft?.id ? 'active' : ''}" data-draft="${d.id}"><strong>${escape(d.draft.title || 'Untitled prompt')}</strong><small>${d.dirty ? '● Draft' : d.history ? 'Generation snapshot' : 'New prompt'}</small></button>`).join('') || '<p class="hint">Your drafts stay here when you open history.</p>';
+  $('new-prompt').disabled = !project;
+}
+async function selectPrompt(id) {
+  await persistDraft();
+  let record = [...draftBook].reverse().find(d => d.promptId === id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === id);
+  const prompt = project.prompts.find(p => p.id === id);
+  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(job ? job.draft : blankDraft(prompt.name, id), id, Boolean(job)); }
+  activateDraft(record);
+}
+async function requestHistory(draft) {
+  await persistDraft();
+  pendingHistory = structuredClone(draft);
+  if (activeDraft?.dirty) $('history-dialog').showModal(); else openHistory();
+}
+function openHistory() {
+  const record = newDraftRecord(pendingHistory, pendingHistory.promptId || activeDraft?.promptId || null, true);
+  pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast('Generation snapshot opened. Previous drafts remain on the left.');
 }
 function renderModels(value) {
   const provider = chosenProvider();
@@ -61,7 +95,7 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : 'Text to video · Up to 9 reference images';
 }
 function renderSidebar() {
-  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-project="${p.id}" ${p.id === project?.id ? 'aria-current="true"' : ''}><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-project="${p.id}" ${p.id === project?.id ? 'aria-current="true"' : ''}><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   const assets = project?.assets || [];
   $('folders').innerHTML = Object.entries(folderNames).map(([key, name], i) => `<button class="folder-button ${folder === key ? 'active' : ''}" data-folder="${key}" aria-pressed="${folder === key}"><span class="folder-icon">${['▦', '▱', '✓', '⌑'][i]}</span>${name}<span class="count">${key === 'all' ? assets.filter(a => a.folder !== 'archived').length : assets.filter(a => a.folder === key).length}</span></button>`).join('');
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
@@ -89,6 +123,7 @@ function renderAssets() {
 }
 function renderPreview() {
   const asset = project?.assets.find(a => a.id === selected);
+  $('preview').hidden = !asset;
   $('preview').classList.toggle('has-media', Boolean(asset));
   $('preview-label').textContent = asset ? asset.name : 'PREVIEW';
   if (!asset) {
@@ -114,36 +149,46 @@ function renderInspector() {
   $('asset-details').textContent = `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}${asset.folder !== 'approved' && asset.mime.startsWith('image/') ? ' · Approve this image to use it as a reference.' : ''}`;
 }
 function renderReferences() {
-  $('references').innerHTML = (project?.draft.references || []).map((id, i) => { const a = project.assets.find(a => a.id === id); return `<span class="reference-chip">@image${i + 1} · ${escape(a?.name || 'Missing image')}${a?.folder !== 'approved' ? ' (not approved)' : ''}<button data-remove-ref="${id}" aria-label="Remove reference ${escape(a?.name || '')}">×</button></span>`; }).join('');
-  $('reference-hint').textContent = chosenModel()?.references === 1 ? '@ Approved image → first frame' : '@ Mention an approved image';
+  const approved = (project?.assets || []).filter(a => a.folder === 'approved' && a.mime.startsWith('image/'));
+  $('add-prompt-asset').innerHTML = '<option value="">Choose an image…</option>' + approved.map(a => `<option value="${a.id}">${escape(a.name)}</option>`).join('');
+  $('attach-prompt-asset').disabled = !project || !approved.length;
+  $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
+    const asset = project.assets.find(a => a.id === alias.assetId);
+    return `<article class="prompt-asset" data-alias="${i}">${asset?.mime.startsWith('image/') ? `<img src="${assetUrl(asset)}" alt="${escape(asset.name)}">` : ''}<label>Prompt ID<div class="alias-input"><span>@</span><input data-alias-id value="${escape(alias.id)}" maxlength="48" aria-label="Prompt ID ${escape(alias.id)}"></div></label><button data-rename-alias class="quiet">Rename ID</button><label>Asset<select data-alias-asset aria-label="Asset for ${escape(alias.id)}">${asset && !approved.some(a => a.id === asset.id) ? `<option value="${asset.id}">${escape(asset.name)} · not approved</option>` : ''}${!asset ? `<option value="${alias.assetId}">Missing asset</option>` : ''}${approved.map(a => `<option value="${a.id}" ${a.id === alias.assetId ? 'selected' : ''}>${escape(a.name)}</option>`).join('')}</select></label><button data-remove-alias class="text-button">Detach</button></article>`;
+  }).join('') || '<p class="hint">Attach an image and give it a name such as @blue-guy.</p>';
 }
 function renderGenerate() {
-  const ready = Boolean(project && (project.draft.prompt.trim() || project.draft.sections?.some(s => s.text.trim()) || project.draft.referenceRoles?.some(r => r.snippet.trim())));
+  const ready = Boolean(project?.draft.sections?.some(s => s.text.trim()));
   $('generate').disabled = !project || !ready || generating;
-  $('generate').innerHTML = generating ? 'Submitting…' : !config.connected ? 'Connect a service <span>↗</span>' : !project ? 'Create a project first' : !ready ? 'Write a prompt to generate' : 'Generate video <span>↗</span>';
-  $('save-shot').disabled = !ready;
+  $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
+  $('submit-generation').disabled = !ready || generating || !config.connected;
+  $('submit-generation').textContent = generating ? 'Submitting…' : 'Generate video';
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
-  for (const id of ['shot-title', 'prompt', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed']) $(id).disabled = !project;
+  for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
 }
 function renderJobs() {
   const jobs = project?.jobs || [];
   const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project?.id) || '{}');
   $('generation-indicators').innerHTML = `${generating || jobs.some(j => ['queued', 'running', 'submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j => ['succeeded', 'completed'].includes(j.status) && reviewed[j.id] !== j.status) ? '<i class="review-dot success" title="Completed takes to review"></i>' : ''}${jobs.some(j => ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(j.status) && reviewed[j.id] !== j.status) ? '<i class="review-dot failure" title="Errors to review"></i>' : ''}`;
   $('job-count').textContent = `${project?.jobs.length || 0} TAKES`;
-  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)}</p>${j.draft.entitySnapshots?.length ? `<p>${j.draft.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}${!['queued', 'running', 'submitting'].includes(j.status) && reviewed[j.id] !== j.status ? `<button data-review="${j.id}">Mark reviewed</button>` : ''}${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
+  $('jobs').innerHTML = project?.jobs.length ? project.jobs.map(j => `<div class="job ${j.error ? 'error' : ''}"><strong>${escape(j.draft.title || 'Untitled take')}</strong><p><span class="job-status">${escape(j.status.replaceAll('_', ' '))}</span> · ${j.draft.duration}s · ${escape(j.draft.ratio)}</p>${j.draft.entitySnapshots?.length ? `<p>${j.draft.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}${!['queued', 'running', 'submitting'].includes(j.status) && reviewed[j.id] !== j.status ? `<button data-review="${j.id}">Mark reviewed</button>` : ''}${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}<button data-history="${j.id}">Open prompt</button>${j.assetId ? `<button data-result="${j.assetId}">View take ↗</button>` : j.providerId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>`).join('') : '<p class="hint">Generated takes arrive in Inbox for review.</p>';
 }
-function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderEntityList(); renderEntityContext(); }
+function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderEntityList(); renderDraftList(); renderReferences(); }
 async function selectProject(id) {
   if (project) await persistDraft();
-  project = await api(projectUrl('', id)); selected = null; activeTag = ''; folder = 'all'; $('search').value = '';
-  localStorage.setItem('damage-project', id); loadDraft(JSON.parse(sessionStorage.getItem('damage-window-draft:' + id) || 'null') || project.draft); $('save-state').textContent = 'WINDOW DRAFT'; renderAll();
+  project = await api(projectUrl('', id)); project.prompts ||= []; selected = null; activeTag = ''; folder = 'all'; $('search').value = '';
+  if (!project.prompts.length) { const prompt = await api(projectUrl('/prompts'), 'POST', { name: 'Untitled prompt' }); project.prompts.push(prompt); }
+  draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
+  const latest = project.jobs.find(j => j.draft.promptId === project.prompts[0].id);
+  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(project.prompts[0].name, project.prompts[0].id), project.prompts[0].id, Boolean(latest));
+  localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
 }
 function openProjectDialog(rename = false) { editProject = rename; $('project-dialog-title').textContent = rename ? 'Rename project' : 'New project'; $('new-project-name').value = rename ? project.name : ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
 async function refreshProject(id = project?.id) {
   if (!id) return;
   const fresh = await api(projectUrl('', id));
   projects = projects.map(p => p.id === id ? fresh : p);
-  if (project?.id === id) { const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); if (!$('mentions').hidden) updateMentions(); }
+  if (project?.id === id) { const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); }
 }
 function downloadJSON(value, name) { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 async function importFiles(files) {
@@ -162,27 +207,20 @@ async function importFiles(files) {
     toast(`${imported} asset${imported === 1 ? '' : 's'} imported to Inbox.`);
   } finally { if (project?.id === id) { folder = 'inbox'; tab = 'assets'; activeTag = ''; $('search').value = ''; } await refreshProject(id); renderPreview(); renderGenerate(); $('file-input').value = ''; }
 }
-function addReference(id, mention = false) {
+function addReference(id) {
   const asset = project.assets.find(a => a.id === id);
   if (!asset || asset.folder !== 'approved' || !asset.mime.startsWith('image/')) throw new Error('Choose an approved image.');
-  if (!project.draft.references.includes(id)) {
-    if (project.draft.references.length >= chosenModel().references) throw new Error(`This model supports ${chosenModel().references} image reference(s). Remove one first.`);
-    project.draft.references.push(id);
-  }
-  if (mention) {
-    const input = $('prompt'), end = input.selectionStart, before = input.value.slice(0, end), start = before.lastIndexOf('@');
-    const text = `@image${project.draft.references.indexOf(id) + 1} `;
-    input.setRangeText(text, start >= 0 ? start : end, end, 'end'); input.focus();
-  }
-  $('mentions').hidden = true; updateDraft(); toast('Image attached to this shot.');
+  const aliases = project.draft.assetAliases;
+  let name = asset.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (!/^[a-z]/.test(name)) name = 'image-' + name;
+  const base = name || 'image'; let n = 2;
+  while (aliases.some(a => a.id === name)) name = base + '-' + n++;
+  aliases.push({ id: name, assetId: id }); updateDraft(); renderReferences(); toast(`Attached @${name}.`);
 }
-function updateMentions() {
-  const input = $('prompt'), before = input.value.slice(0, input.selectionStart), match = /(?:^|\s)@([^\n@\[\]()]{0,60})$/.exec(before);
-  if (!match || !project) { $('mentions').hidden = true; return; }
-  const assets = project.assets.filter(a => a.folder === 'approved' && a.mime.startsWith('image/') && a.name.toLowerCase().includes(match[1].toLowerCase()));
-  const entities = [...new Set([...(project.draft.referenceRoles || []).map(r => r.referenceId), ...availableEntities().map(e => e.referenceId)])].filter(id => id.includes(match[1].toLowerCase()));
-  $('mentions').innerHTML = entities.map(id => `<button data-entity-mention="${escape(id)}">@${escape(id)}</button>`).join('') + (assets.length ? assets.map(a => `<button data-mention="${a.id}">▧ ${escape(a.name)}</button>`).join('') : entities.length ? '' : '<p>No matching references. Define entities in Reference Roles.</p>');
-  $('mentions').hidden = false;
+function updateMentions(input, menu) {
+  const match = /(?:^|[^a-z0-9_@])@([a-z0-9_-]*)$/.exec(input.value.slice(0, input.selectionStart));
+  menu.hidden = !match;
+  menu.innerHTML = match ? project.draft.assetAliases.filter(a => a.id.startsWith(match[1])).map(a => `<button data-section-mention="${escape(a.id)}">@${escape(a.id)}</button>`).join('') || '<p class="hint">Attach an asset on the right to use its @ID.</p>' : '';
 }
 async function refreshJob(id, projectId = project.id) { await api(projectUrl(`/jobs/${id}/refresh`, projectId), 'POST', {}); await refreshProject(projectId); }
 
@@ -213,54 +251,23 @@ async function refreshConnection() {
   }
 }
 
-function availableEntities() { return entityItems.filter(e => e.scope === 'general' || e.projectId === project?.id); }
-function addRole(referenceId, versionNumber) {
-  if (!project) return;
-  referenceId = referenceId.replace(/^@/, '').trim().toLowerCase();
-  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(referenceId) || /^image\d+$/.test(referenceId)) throw new Error('Use an entity ID such as @runner.');
-  const entity = availableEntities().find(e => e.referenceId === referenceId);
-  const version = entity?.versions.find(v => v.version === (versionNumber || entity.lastUsedVersion || entity.version));
-  const role = version ? { ...structuredClone(version), entityId: entity.id, assetIds: version.assetIds || [] } : { referenceId, name: referenceId, snippet: '', scope: 'project', assetIds: [] };
-  if (role.assetIds.some(id => !project.assets.some(a => a.id === id && a.folder === 'approved'))) throw new Error('This version references assets outside this project.');
-  for (const id of role.assetIds) addReference(id);
-  const roles = project.draft.referenceRoles ||= [];
-  const existing = roles.findIndex(r => r.referenceId === referenceId);
-  if (existing < 0) roles.push(role); else if (versionNumber) roles[existing] = role;
-  renderEntityContext(); updateDraft(); $('role-id').value = ''; $('role-options').innerHTML = '';
-}
-function renderEntityContext() {
-  $('entity-context').hidden = false;
-  $('entity-context').innerHTML = (project?.draft.referenceRoles || []).map((r, i) => {
-    const entity = entityItems.find(e => e.id === r.entityId);
-    const base = entity?.versions.find(v => v.version === r.version);
-    const dirty = !base || ['snippet', 'name', 'scope'].some(k => base[k] !== r[k]) || JSON.stringify(base.assetIds || []) !== JSON.stringify(r.assetIds);
-    return `<article class="role-card" data-role="${i}"><div class="panel-heading"><strong>@${escape(r.referenceId)}</strong><span class="meta">${dirty ? 'DRAFT · saved when used' : 'v' + r.version}</span><button data-role-action="clear">Clear</button><button data-role-action="remove">×</button></div><div class="row"><label>Name<input data-role-field="name" maxlength="100" value="${escape(r.name)}"></label><label>Scope<select data-role-field="scope"><option value="project" ${r.scope === 'project' ? 'selected' : ''}>This project</option><option value="general" ${r.scope === 'general' ? 'selected' : ''}>General use</option></select></label></div><textarea data-role-field="snippet" maxlength="5000" rows="4" placeholder="Define this entity. Drop approved images here…">${escape(r.snippet)}</textarea>${entity ? `<div class="row"><select data-role-history aria-label="History for ${escape(r.referenceId)}"><option value="">History…</option>${[...entity.versions].reverse().map(v => `<option value="${v.version}">Version ${v.version}</option>`).join('')}</select><button data-role-action="favorite">${entity.favorite ? '★' : '☆'} Favorite</button></div>` : ''}</article>`;
-  }).join('');
-}
 function renderSections() {
-  $('prompt-sections').innerHTML = (project?.draft.sections || []).map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><input data-section-title value="${escape(s.title)}" maxlength="80" aria-label="Section title"><button data-remove-section>×</button></div><textarea data-section-text rows="3" maxlength="10000" placeholder="Type @ to reference an entity…">${escape(s.text)}</textarea><div class="section-mentions" hidden></div></section>`).join('');
+  const sections = project?.draft.sections || [];
+  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><textarea data-section-text rows="5" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea><div class="section-mentions" hidden></div><button data-insert-section class="text-button">+ Insert section below</button></section>`).join('');
 }
 function renderEntityList() {
   const filter = $('entity-filter').value;
-  const items = availableEntities().filter(e => filter === 'general' ? e.scope === 'general' : filter === 'project' ? e.projectId === project?.id : filter === 'favorites' ? e.favorite : true);
-  $('entity-list').innerHTML = items.map(e => `<button class="project-button" data-entity="${e.id}"><span><strong>${e.favorite ? '★ ' : ''}@${escape(e.referenceId)}</strong><small>${escape(e.name)} · v${e.lastUsedVersion || e.version}</small></span></button>`).join('') || '<p class="hint">Define entities in Reference Roles. They enter the library when used.</p>';
+  const items = entityItems.filter(e => (e.scope === 'general' || e.projectId === project?.id) && (filter === 'general' ? e.scope === 'general' : filter === 'project' ? e.projectId === project?.id : filter === 'favorites' ? e.favorite : true));
+  $('entity-list').innerHTML = items.map(e => `<button class="project-button" data-entity="${e.id}"><span><strong>${e.favorite ? '★ ' : ''}${escape(e.name)}</strong><small>${escape(e.referenceId)} · v${e.version}</small></span></button>`).join('') || '<p class="hint">Existing entities will appear here.</p>';
 }
 function loadEntity(id, versionNumber) {
-  const entity = entityItems.find(e => e.id === id);
-  editingEntity = entity?.id || null; viewingEntityVersion = versionNumber || entity?.lastUsedVersion || entity?.version;
+  const entity = entityItems.find(e => e.id === id); editingEntity = entity?.id || null; viewingEntityVersion = versionNumber || entity?.version;
   const version = entity?.versions.find(v => v.version === viewingEntityVersion);
-  $('entity-detail-title').textContent = version ? '@' + version.referenceId : 'Select an entity';
-  $('entity-detail-snippet').textContent = version?.snippet || '';
+  $('entity-detail-title').textContent = version?.name || 'Select an entity'; $('entity-detail-snippet').textContent = version?.snippet || '';
   $('entity-version').innerHTML = entity ? [...entity.versions].reverse().map(v => `<option value="${v.version}">Version ${v.version}</option>`).join('') : '';
   if (version) $('entity-version').value = version.version;
-  $('entity-version-info').textContent = version ? `${version.scope === 'general' ? 'General use' : 'Project'} · Recorded ${new Date(version.createdAt).toLocaleString()}` : '';
-  $('use-entity').disabled = !entity || !project; $('favorite-entity').disabled = !entity;
-  $('favorite-entity').textContent = entity?.favorite ? '★ Favorite' : '☆ Favorite'; renderEntityList();
-}
-async function toggleFavorite(id) {
-  const entity = entityItems.find(e => e.id === id);
-  await api('/api/entities/' + id, 'PATCH', { favorite: !entity.favorite });
-  entityItems = await api('/api/entities'); renderEntityList(); renderEntityContext(); loadEntity(editingEntity, viewingEntityVersion);
+  $('entity-version-info').textContent = version ? new Date(version.createdAt).toLocaleString() : '';
+  $('favorite-entity').disabled = !entity; $('favorite-entity').textContent = entity?.favorite ? '★ Favorite' : '☆ Favorite';
 }
 async function start() {
   const initialConfig = await api('/api/config'); projects = await api('/api/projects'); entityItems = await api('/api/entities');
@@ -272,34 +279,40 @@ async function start() {
     renderEntityList();
   }
   for (const type of ['assets', 'entities', 'generations']) $('manage-' + type).onclick = () => showManagement(type);
-  $('new-entity').onclick = () => { $('role-id').focus(); $('role-id').scrollIntoView({ block: 'center' }); };
   $('entity-filter').onchange = renderEntityList;
-  $('entity-list').onclick = e => { const button = e.target.closest('[data-entity]'); if (button) loadEntity(button.dataset.entity); };
+  $('entity-list').onclick = e => { const b = e.target.closest('[data-entity]'); if (b) loadEntity(b.dataset.entity); };
   $('entity-version').onchange = () => loadEntity(editingEntity, Number($('entity-version').value));
-  $('use-entity').onclick = safe(() => { const e = entityItems.find(e => e.id === editingEntity); addRole(e.referenceId, viewingEntityVersion); $('role-id').scrollIntoView({ block: 'center' }); });
-  $('favorite-entity').onclick = safe(() => toggleFavorite(editingEntity));
-  $('role-id').onfocus = safe(async () => { entityItems = await api('/api/entities'); renderEntityList(); });
-  $('role-id').oninput = () => {
-    const query = $('role-id').value.replace(/^@/, '').toLowerCase();
-    const items = availableEntities().filter(e => e.referenceId.includes(query));
-    $('role-options').innerHTML = items.map(e => `<button data-role-pick="${escape(e.referenceId)}">${e.favorite ? '★ ' : ''}@${escape(e.referenceId)} · latest use v${e.lastUsedVersion || e.version}</button>`).join('') + (/^[a-z][a-z0-9_-]{0,47}$/.test(query) && !items.some(e => e.referenceId === query) ? `<button data-role-pick="${escape(query)}">+ Define @${escape(query)}</button>` : '');
-  };
-  $('role-id').onkeydown = safe(e => { if (e.key === 'Enter') { e.preventDefault(); addRole($('role-id').value); } });
-  $('role-options').onclick = safe(e => { const b = e.target.closest('[data-role-pick]'); if (b) addRole(b.dataset.rolePick); });
-  $('entity-context').oninput = e => { const card = e.target.closest('[data-role]'); if (!card || !e.target.dataset.roleField) return; project.draft.referenceRoles[card.dataset.role][e.target.dataset.roleField] = e.target.value; card.querySelector('.meta').textContent = 'DRAFT · saved when used'; updateDraft(); };
-  $('entity-context').onchange = safe(e => { const card = e.target.closest('[data-role]'); if (card && e.target.hasAttribute('data-role-history') && e.target.value) addRole(project.draft.referenceRoles[card.dataset.role].referenceId, Number(e.target.value)); });
-  $('entity-context').onclick = safe(e => { const b = e.target.closest('[data-role-action]'); if (!b) return; const i = Number(b.closest('[data-role]').dataset.role), r = project.draft.referenceRoles[i]; if (b.dataset.roleAction === 'favorite') return toggleFavorite(r.entityId); if (b.dataset.roleAction === 'clear') { r.snippet = ''; r.assetIds = []; } else { project.draft.referenceRoles.splice(i, 1); project.draft.entityRefs = (project.draft.entityRefs || []).filter(ref => ref.id !== r.entityId); project.draft.entitySnapshots = (project.draft.entitySnapshots || []).filter(ref => ref.id !== r.entityId); } renderEntityContext(); updateDraft(); });
+  $('favorite-entity').onclick = safe(async () => { const entity = entityItems.find(e => e.id === editingEntity); await api('/api/entities/' + entity.id, 'PATCH', { favorite: !entity.favorite }); entityItems = await api('/api/entities'); renderEntityList(); loadEntity(editingEntity, viewingEntityVersion); });
+  $('new-prompt').onclick = () => { $('new-prompt-name').value = ''; $('prompt-name-dialog').showModal(); };
+  $('prompt-name-form').onsubmit = safe(async e => { e.preventDefault(); await persistDraft(); const prompt = await api(projectUrl('/prompts'), 'POST', { name: $('new-prompt-name').value }); project.prompts.push(prompt); activateDraft(newDraftRecord(blankDraft(prompt.name, prompt.id), prompt.id)); $('prompt-name-dialog').close(); });
+  $('draft-list').onclick = safe(async e => { const b = e.target.closest('[data-draft]'); if (b) { await persistDraft(); activateDraft(draftBook.find(d => d.id === b.dataset.draft)); } });
+  $('cancel-history').onclick = () => { pendingHistory = null; $('history-dialog').close(); };
+  $('open-history').onclick = openHistory;
+  $('attach-prompt-asset').onclick = safe(() => addReference($('add-prompt-asset').value));
+  $('prompt-assets').onchange = safe(e => {
+    const box = e.target.closest('[data-alias]'); if (!box) return; const alias = project.draft.assetAliases[box.dataset.alias];
+    if (e.target.hasAttribute('data-alias-id')) {
+      try { project.draft = renameAlias(project.draft, alias.id, e.target.value.trim().replace(/^@/, '')); renderSections(); }
+      catch (error) { renderReferences(); throw error; }
+    } else if (e.target.hasAttribute('data-alias-asset')) alias.assetId = e.target.value;
+    updateDraft(); renderReferences();
+  });
+  $('prompt-assets').onclick = safe(e => { const rename = e.target.closest('[data-rename-alias]'); if (rename) { const box = rename.closest('[data-alias]'), alias = project.draft.assetAliases[box.dataset.alias]; project.draft = renameAlias(project.draft, alias.id, box.querySelector('[data-alias-id]').value.trim().replace(/^@/, '')); renderSections(); updateDraft(); renderReferences(); return; } const b = e.target.closest('[data-remove-alias]'); if (!b) return; project.draft.assetAliases.splice(Number(b.closest('[data-alias]').dataset.alias), 1); updateDraft(); renderReferences(); });
   $('asset-grid').ondragstart = e => { const card = e.target.closest('[data-asset]'); if (card?.draggable) e.dataTransfer.setData('application/x-damage-asset', card.dataset.asset); };
-  $('entity-context').ondragover = e => { if (Array.from(e.dataTransfer.types).includes('application/x-damage-asset')) e.preventDefault(); };
-  $('entity-context').ondrop = safe(e => { const card = e.target.closest('[data-role]'), id = e.dataTransfer.getData('application/x-damage-asset'); if (!card || !id) return; e.preventDefault(); const i = Number(card.dataset.role); addReference(id); const r = project.draft.referenceRoles[i], a = project.assets.find(a => a.id === id); if (!r.assetIds.includes(id)) r.assetIds.push(id); r.snippet += (r.snippet ? ' ' : '') + `@[${a.name}](${id})`; renderEntityContext(); updateDraft(); });
-  function addSection(title) { if (!project || !title?.trim()) return; project.draft.sections.push({ id: crypto.randomUUID(), title: title.trim(), text: '' }); renderSections(); updateDraft(); }
-  $('add-camera').onclick = () => addSection('CAMERA AND TIMELINE'); $('add-sound').onclick = () => addSection('SOUND'); $('add-section').onclick = () => addSection('CUSTOM SECTION');
-  $('prompt-sections').oninput = e => {
-    const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section];
-    if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; const match = /@([a-z0-9_-]*)$/.exec(e.target.value.slice(0, e.target.selectionStart)); const menu = box.querySelector('.section-mentions'); menu.hidden = !match; menu.innerHTML = match ? [...new Set([...(project.draft.referenceRoles || []).map(r => r.referenceId), ...availableEntities().map(r => r.referenceId)])].filter(id => id.startsWith(match[1])).map(id => `<button data-section-mention="${escape(id)}">@${escape(id)}</button>`).join('') : ''; }
-    updateDraft();
+  $('prompt-asset-panel').ondragover = e => { if (Array.from(e.dataTransfer.types).includes('application/x-damage-asset')) e.preventDefault(); };
+  $('prompt-asset-panel').ondrop = safe(e => { const id = e.dataTransfer.getData('application/x-damage-asset'); if (id) { e.preventDefault(); addReference(id); } });
+  function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
+  $('add-section').onclick = () => addSection();
+  $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); } updateDraft(); };
+  $('prompt-sections').onkeydown = e => { if (e.key === 'Escape') e.target.closest('[data-section]')?.querySelector('.section-mentions').setAttribute('hidden', ''); };
+  $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
+  $('prompt-sections').onclick = e => {
+    const box = e.target.closest('[data-section]'); if (!box) return; const i = Number(box.dataset.section), sections = project.draft.sections;
+    if (e.target.closest('[data-remove-section]')) { sections.splice(i, 1); renderSections(); updateDraft(); }
+    const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); }
+    if (e.target.closest('[data-insert-section]')) addSection(i);
+    const b = e.target.closest('[data-section-mention]'); if (b) { const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@'); input.setRangeText('@' + b.dataset.sectionMention + ' ', start, end, 'end'); sections[i].text = input.value; box.querySelector('.section-mentions').hidden = true; input.focus(); updateDraft(); }
   };
-  $('prompt-sections').onclick = safe(e => { const box = e.target.closest('[data-section]'); if (!box) return; if (e.target.closest('[data-remove-section]')) { project.draft.sections.splice(Number(box.dataset.section), 1); renderSections(); updateDraft(); } const b = e.target.closest('[data-section-mention]'); if (b) { const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@'); input.setRangeText('@' + b.dataset.sectionMention + ' ', start, end, 'end'); project.draft.sections[box.dataset.section].text = input.value; addRole(b.dataset.sectionMention); box.querySelector('.section-mentions').hidden = true; input.focus(); updateDraft(); } });
   loadEntity(null);
   $('new-project').onclick = () => openProjectDialog(); $('rename-project').onclick = () => openProjectDialog(true);
   $('connection').onclick = safe(async () => {
@@ -361,7 +374,7 @@ async function start() {
     else { const created = await api('/api/projects', 'POST', { name }); projects = await api('/api/projects'); await selectProject(created.id); }
     $('project-dialog').close(); toast(editProject ? 'Project renamed.' : 'Project created. Start with a reference or a prompt.');
   });
-  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) await selectProject(button.dataset.project); });
+  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) await selectProject(button.dataset.project); const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
   $('folders').onclick = e => { const button = e.target.closest('[data-folder]'); if (button) { folder = button.dataset.folder; tab = 'assets'; renderSidebar(); renderAssets(); } };
   $('tag-list').onclick = e => { const button = e.target.closest('[data-tag]'); if (button) { activeTag = activeTag === button.dataset.tag ? '' : button.dataset.tag; renderSidebar(); renderAssets(); } };
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };
@@ -369,7 +382,7 @@ async function start() {
   $('asset-grid').onclick = safe(async e => {
     const asset = e.target.closest('[data-asset]'), shot = e.target.closest('[data-shot]');
     if (asset) { selected = asset.dataset.asset; renderAssets(); renderPreview(); }
-    if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); loadDraft(draft); updateDraft(); toast('Shot loaded into the composer.'); }
+    if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); await requestHistory(draft); }
   });
   let libraryAssets = [];
   async function loadLibrary() {
@@ -400,7 +413,8 @@ async function start() {
   document.addEventListener('dragover', e => { if (isFileDrag(e)) e.preventDefault(); });
   document.addEventListener('drop', e => { if (isFileDrag(e)) { e.preventDefault(); clearDrop(); } });
   window.addEventListener('dragend', clearDrop);
-  for (const id of ['shot-title', 'prompt', 'shot-tags', 'seed']) $(id).oninput = () => { updateDraft(); if (id === 'prompt') updateMentions(); };
+  for (const id of ['shot-title', 'shot-tags', 'seed']) $(id).oninput = updateDraft;
+  $('shot-title').onchange = safe(async () => { if (!activeDraft?.promptId || !$('shot-title').value.trim()) return; const prompt = await api(projectUrl('/prompts/' + activeDraft.promptId), 'PATCH', { name: $('shot-title').value }); Object.assign(project.prompts.find(p => p.id === prompt.id), prompt); renderSidebar(); });
   for (const id of ['duration', 'resolution', 'ratio', 'audio']) $(id).onchange = updateDraft;
   $('model').onchange = () => {
     if (project.draft.references.length > chosenModel().references) {
@@ -420,36 +434,20 @@ async function start() {
     }
     renderModels(); renderDurations(); updateDraft();
   };
-  $('prompt').onkeydown = e => { if (e.key === 'Escape') $('mentions').hidden = true; if (e.key === 'ArrowDown' && !$('mentions').hidden) { e.preventDefault(); $('mentions').querySelector('button')?.focus(); } };
-  $('mentions').onmousedown = e => e.preventDefault(); $('mentions').onclick = safe(e => { const button = e.target.closest('[data-mention]'); if (button) addReference(button.dataset.mention, true); const entity = e.target.closest('[data-entity-mention]'); if (entity) { const input = $('prompt'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@'); input.setRangeText('@' + entity.dataset.entityMention + ' ', start, end, 'end'); addRole(entity.dataset.entityMention); $('mentions').hidden = true; input.focus(); updateDraft(); } });
-  $('references').onclick = e => {
-    const button = e.target.closest('[data-remove-ref]'); if (!button) return;
-    const id = button.dataset.removeRef, removed = project.draft.references.indexOf(id) + 1;
-    const name = project.assets.find(a => a.id === id)?.name || 'the image';
-    project.draft.references = project.draft.references.filter(r => r !== id);
-    $('prompt').value = $('prompt').value.replace(/@image(\d+)\b/gi, (all, n) => Number(n) === removed ? name : Number(n) > removed ? `@image${Number(n) - 1}` : all).replace(/@\[([^\]]+)\]\(([a-f0-9-]+)\)/g, (all, label, ref) => ref === id ? label : all);
-    for (const role of project.draft.referenceRoles || []) { role.assetIds = role.assetIds.filter(ref => ref !== id); role.snippet = role.snippet.replace(/@\[([^\]]+)\]\(([a-f0-9-]+)\)/g, (all, label, ref) => ref === id ? label : all); }
-    renderEntityContext(); updateDraft();
-  };
-  $('save-shot').onclick = safe(async () => {
-    await persistDraft(); const id = project.id, revision = draftRevision;
-    const saved = await api(projectUrl('/shots', id), 'POST', readDraft()); entityItems = await api('/api/entities');
-    if (project?.id === id && draftRevision === revision) { loadDraft(saved.draft); await persistDraft(); }
-    await refreshProject(id); tab = 'shots'; $('search').value = ''; activeTag = ''; renderSidebar(); renderAssets(); renderEntityList(); toast('Shot saved with its prompt, tags and settings.');
-  });
-  $('generate').onclick = safe(async () => {
+  $('generate').onclick = () => { renderGenerate(); $('generation-dialog').showModal(); };
+  $('submit-generation').onclick = safe(async () => {
     if (!config.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();
-    try { await persistDraft(); const id = project.id, revision = draftRevision; const job = await api(projectUrl('/jobs', id), 'POST', readDraft()); entityItems = await api('/api/entities'); if (project.id === id && draftRevision === revision) { loadDraft(job.draft); await persistDraft(); } await refreshProject(id); toast(job.error || 'Generation submitted. The take will arrive in Inbox.', Boolean(job.error)); }
+    try { await persistDraft(); const id = project.id, revision = draftRevision, record = activeDraft; const job = await api(projectUrl('/jobs', id), 'POST', readDraft()); if (project.id === id && activeDraft === record && draftRevision === revision) { activeDraft.history = true; activeDraft.baseline = fingerprint(notebookDraft(job.draft)); loadDraft(job.draft); await persistDraft(); } $('generation-dialog').close(); await refreshProject(id); toast(job.error || 'Generation submitted. The take will arrive in Inbox.', Boolean(job.error)); }
     finally { generating = false; renderGenerate(); renderJobs(); }
   });
   $('save-asset').onclick = safe(async () => { const asset = await api(projectUrl(`/assets/${selected}`), 'PATCH', { name: $('asset-name').value, tags: tagsFrom($('asset-tags').value), folder: $('asset-folder').value }); folder = asset.folder; activeTag = ''; $('search').value = ''; await refreshProject(); renderPreview(); renderReferences(); toast(`Asset saved to ${folderNames[asset.folder]}.`); });
   $('close-asset').onclick = () => { selected = null; renderAssets(); renderPreview(); };
   $('use-reference').onclick = safe(() => addReference(selected));
-  $('reuse-prompt').onclick = () => { const asset = project.assets.find(a => a.id === selected); loadDraft(asset.generation); updateDraft(); toast('Generation prompt loaded.'); };
+  $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON({ ...await api(projectUrl()), draft: structuredClone(project.draft) }, `${project.name}.json`); });
   $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
-  $('jobs').onclick = safe(async e => { const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) { selected = result.dataset.result; folder = 'inbox'; tab = 'assets'; renderAll(); } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
+  $('jobs').onclick = safe(async e => { const history = e.target.closest('[data-history]'); if (history) await requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft); const review = e.target.closest('[data-review]'); if (review) { const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project.id) || '{}'); reviewed[review.dataset.review] = project.jobs.find(j => j.id === review.dataset.review).status; localStorage.setItem('damage-reviewed:' + project.id, JSON.stringify(reviewed)); renderJobs(); } const result = e.target.closest('[data-result]'), refresh = e.target.closest('[data-refresh]'); if (result) { selected = result.dataset.result; folder = 'inbox'; tab = 'assets'; renderAll(); } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
     const jobs = project.jobs.filter(j => j.providerId && !j.assetId && ['queued', 'running'].includes(j.status));

@@ -278,3 +278,59 @@ test('preview and failed generation never publish dirty entities; concurrent sho
   assert.match(payload.content[0].text, /image 1 \(reference.png\)/);
   assert.equal((await (await request('/api/entities')).json())[0].versions.length, 2);
 });
+
+test('asset aliases are prompt-local and renaming updates exact mentions across notebook cells', async () => {
+  const { renameAlias, fingerprint } = await import('../public/prompt-state.mjs');
+  const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', assetAliases: [{ id: 'blue-guy', assetId: 'one' }], sections: [{ id: 'a', title: 'Subject @blue-guy', text: 'The subject is @blue-guy. Keep @blue-guy-extra and person@blue-guy unchanged.' }, { id: 'b', title: '', text: '@blue-guy moves.' }] };
+  const renamed = renameAlias(draft, 'blue-guy', 'subject');
+  assert.equal(renamed.sections[0].title, 'Subject @subject');
+  assert.equal(renamed.sections[0].text, 'The subject is @subject. Keep @blue-guy-extra and person@blue-guy unchanged.');
+  assert.equal(draft.assetAliases[0].id, 'blue-guy');
+  assert.notEqual(fingerprint(draft), fingerprint(renamed));
+  assert.throws(() => renameAlias(draft, 'blue-guy', 'bad id'), /lowercase/);
+  assert.throws(() => renameAlias({ ...draft, assetAliases: [...draft.assetAliases, { id: 'subject', assetId: 'two' }] }, 'blue-guy', 'subject'), /already attached/);
+  const clean = { ...draft, sections: [{ id: 'a', title: '', text: 'The subject is @blue-guy.' }] };
+  const assets = ['one', 'two'].map(id => ({ id, name: id + '.png', folder: 'approved', mime: 'image/png', size: png.length }));
+  const first = await createPayload(clean, assets, async asset => Buffer.from(asset.id));
+  const swapped = { ...clean, assetAliases: [{ id: 'blue-guy', assetId: 'two' }] };
+  const second = await createPayload(swapped, assets, async asset => Buffer.from(asset.id));
+  assert.equal(first.content[0].text, 'The subject is image 1.');
+  assert.equal(first.content[0].text, second.content[0].text);
+  assert.notEqual(first.content[1].image_url.url, second.content[1].image_url.url);
+  await assert.rejects(createPayload({ ...clean, sections: [{ id: 'a', title: '', text: 'Use @unbound.' }] }, assets, async () => png), /Attach an asset for @unbound/);
+});
+
+test('named prompts keep separate mappings and generations capture immutable notebook snapshots', async t => {
+  const { request, origin } = await serverFixture(t, { apiKey: 'test-key', fetchImpl: async () => new Response(JSON.stringify({ id: 'fake-task' }), { status: 200 }) });
+  const module = await request('/prompt-state.mjs'); assert.equal(module.status, 200); assert.match(module.headers.get('content-type'), /javascript/);
+  const p = await (await request('/api/projects', 'POST', { name: 'Notebook' })).json(), base = `/api/projects/${p.id}`;
+  const first = await (await request(base + '/prompts', 'POST', { name: 'Opening scene' })).json();
+  const second = await (await request(base + '/prompts', 'POST', { name: 'Closing scene' })).json();
+  const assets = [];
+  for (const name of ['blue.png', 'red.png']) {
+    const asset = await (await fetch(origin + base + '/assets?name=' + name, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'image/png' }, body: png })).json();
+    await request(base + '/assets/' + asset.id, 'PATCH', { folder: 'approved' }); assets.push(asset);
+  }
+  const draft = { ...defaultDraft(), title: first.name, promptId: first.id, referenceMode: 'asset-aliases', assetAliases: [{ id: 'blue-guy', assetId: assets[0].id }], sections: [{ id: 'one', title: '', text: 'The subject is @blue-guy.' }, { id: 'two', title: 'Camera', text: 'Track the subject.' }] };
+  const job = await (await request(base + '/jobs', 'POST', draft)).json();
+  assert.equal(job.draft.promptId, first.id); assert.equal(job.draft.assetAliases[0].assetId, assets[0].id);
+  const next = { ...draft, promptId: second.id, title: second.name, assetAliases: [{ id: 'blue-guy', assetId: assets[1].id }], sections: [...draft.sections].reverse() };
+  const other = await (await request(base + '/jobs', 'POST', next)).json();
+  const saved = await (await request(base)).json();
+  assert.equal(saved.jobs.find(j => j.id === job.id).draft.assetAliases[0].assetId, assets[0].id);
+  assert.equal(other.draft.sections[0].title, 'Camera'); assert.equal(saved.prompts.length, 2);
+  await request(base + '/prompts/' + first.id, 'PATCH', { name: 'Renamed opening' });
+  assert.equal((await (await request(base)).json()).prompts[0].name, 'Renamed opening');
+  assert.equal((await (await request(base)).json()).jobs.find(j => j.id === job.id).draft.title, 'Opening scene');
+});
+
+test('legacy history opens as notebook sections without treating entity names as asset aliases', async () => {
+  const { notebookDraft } = await import('../public/prompt-state.mjs');
+  const source = { ...defaultDraft(), prompt: '@runner follows @image1.', references: ['image-file'], entitySnapshots: [{ referenceId: 'runner', name: 'Runner', snippet: 'Purple jumper.' }] };
+  const migrated = notebookDraft(source);
+  assert.equal(migrated.referenceMode, 'asset-aliases');
+  assert.equal(migrated.sections[0].title, 'Runner');
+  assert.equal(migrated.sections[1].text, 'Runner follows @image1.');
+  assert.deepEqual(migrated.assetAliases, [{ id: 'image1', assetId: 'image-file' }]);
+  assert.equal(source.prompt, '@runner follows @image1.');
+});

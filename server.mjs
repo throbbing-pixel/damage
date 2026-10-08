@@ -14,7 +14,7 @@ import { DAMAGE_HOST, DAMAGE_PORT, DAMAGE_URL, DAMAGE_INSTANCE } from './lib/ide
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const apiBase = 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks';
-const mimeTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const mimeTypes = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 async function body(req, limit = 2 * 1024 * 1024) {
   const parts = []; let size = 0;
   for await (const part of req) { size += part.length; assert(size <= limit, 'Upload is too large.', 413); parts.push(part); }
@@ -148,6 +148,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, await store.save(project));
       }
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
+      if (parts[3] === 'prompts') {
+        project.prompts ||= [];
+        if (req.method === 'POST' && parts.length === 4) {
+          const { name } = await jsonBody(req);
+          assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
+          const prompt = { id: randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
+          project.prompts.push(prompt); await store.save(project); return json(res, prompt, 201);
+        }
+        if (req.method === 'PATCH' && parts[4]) {
+          const prompt = project.prompts.find(p => p.id === parts[4]); assert(prompt, 'Named prompt not found.', 404);
+          const { name } = await jsonBody(req); assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
+          prompt.name = name.trim(); await store.save(project); return json(res, prompt);
+        }
+      }
       if (parts[3] === 'shots' && req.method === 'POST') {
         let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
         await createPayload(draft, project.assets, a => readFile(store.assetPath(project, a)));
@@ -211,7 +225,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/style.css'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

@@ -1,0 +1,30 @@
+export const aliasPattern = /^[a-z][a-z0-9_-]{0,47}$/;
+export function replaceAlias(text, from, to) {
+  return text.replace(new RegExp(`(^|[^a-z0-9_@])@${from}(?![a-z0-9_-])`, 'g'), (_, prefix) => prefix + '@' + to);
+}
+export function renameAlias(draft, from, to) {
+  if (!aliasPattern.test(to)) throw new Error('Use lowercase letters, numbers, hyphens or underscores, starting with a letter.');
+  if (draft.assetAliases.some(a => a.id === to && a.id !== from)) throw new Error('That ID is already attached to this prompt.');
+  const next = structuredClone(draft), alias = next.assetAliases.find(a => a.id === from);
+  if (!alias) throw new Error('Asset alias not found.');
+  alias.id = to;
+  next.prompt = replaceAlias(next.prompt || '', from, to);
+  next.sections = next.sections.map(s => ({ ...s, title: replaceAlias(s.title, from, to), text: replaceAlias(s.text, from, to) }));
+  return next;
+}
+export function fingerprint(draft) {
+  const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed } = draft;
+  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed });
+}
+export function notebookDraft(draft) {
+  const next = structuredClone(draft);
+  if (next.referenceMode !== 'asset-aliases') {
+    const entities = next.referenceRoles?.length ? next.referenceRoles : next.entitySnapshots || [];
+    const plainNames = text => entities.reduce((text, e) => replaceAlias(text, e.referenceId, e.name || e.referenceId).replaceAll('@' + (e.name || e.referenceId), e.name || e.referenceId), text);
+    next.sections = [...entities.map(e => ({ id: crypto.randomUUID(), title: e.name || e.referenceId, text: plainNames(e.snippet) })), ...(next.prompt ? [{ id: crypto.randomUUID(), title: '', text: plainNames(next.prompt) }] : []), ...(next.sections || []).map(s => ({ ...s, text: plainNames(s.text) }))];
+    next.assetAliases = (next.references || []).map((assetId, i) => ({ id: 'image' + (i + 1), assetId }));
+  }
+  next.referenceMode = 'asset-aliases'; next.prompt = ''; next.sections ||= []; next.assetAliases ||= [];
+  next.entityRefs = []; next.entitySnapshots = []; next.referenceRoles = [];
+  return next;
+}
