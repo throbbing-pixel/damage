@@ -228,3 +228,53 @@ test('entity snippets are scoped, versioned and pinned in saved shot payloads', 
   const general = await (await request('/api/entities', 'POST', { referenceId: 'garden', name: 'Garden', snippet: 'A lush garden.', scope: 'general' })).json();
   assert.equal((await request(`/api/projects/${other.id}/payload`, 'POST', { ...defaultDraft(), prompt: '@garden at dusk.', entityRefs: [{ id: general.id, version: 1 }] })).status, 200);
 });
+
+test('dirty reference roles commit only when used and preserve independent window versions', async t => {
+  const { root, store } = await fixture(t);
+  const { EntityStore } = await import('../lib/entities.mjs');
+  const entities = new EntityStore(root), project = await store.create('Role test');
+  const role = { referenceId: 'runner', name: 'Runner', snippet: 'Purple jumper.', scope: 'project', assetIds: [] };
+  const dirty = validateDraft({ ...defaultDraft(), prompt: '@runner runs.', referenceRoles: [role], sections: [{ id: 'camera', title: 'CAMERA AND TIMELINE', text: 'Follow @runner.' }] });
+  const preview = await entities.prepare(dirty, project);
+  assert.equal((await entities.list()).length, 0);
+  assert.match((await createPayload(preview, [], async () => png)).content[0].text, /REFERENCE ROLES\nrunner: Purple jumper\./);
+  const first = await entities.prepare(preview, project, true);
+  assert.equal(first.entityRefs[0].version, 1);
+  const unchanged = await entities.prepare(await entities.prepare(first, project), project, true);
+  assert.equal(unchanged.entityRefs[0].version, 1);
+  const windowA = structuredClone(first), windowB = structuredClone(first);
+  windowA.referenceRoles[0].snippet = 'Green jumper.';
+  windowB.referenceRoles[0].snippet = 'Red jumper.';
+  const second = await entities.prepare(await entities.prepare(windowA, project), project, true);
+  const third = await entities.prepare(await entities.prepare(windowB, project), project, true);
+  assert.equal(second.entityRefs[0].version, 2); assert.equal(third.entityRefs[0].version, 3);
+  assert.equal(first.entitySnapshots[0].snippet, 'Purple jumper.');
+  await entities.favorite(first.entityRefs[0].id, true);
+  assert.equal((await entities.list())[0].versions.length, 3);
+  assert.equal((await entities.list())[0].favorite, true);
+  assert.equal((await entities.prepare(first, project, true)).entityRefs[0].version, 1);
+});
+
+test('preview and failed generation never publish dirty entities; concurrent shot saves retain both uses', async t => {
+  const { request, origin } = await serverFixture(t, { apiKey: '' });
+  const p = await (await request('/api/projects', 'POST', { name: 'Window isolation' })).json();
+  const base = `/api/projects/${p.id}`;
+  const role = { referenceId: 'runner', name: 'Runner', snippet: 'Purple jumper.', scope: 'project', assetIds: [] };
+  const draft = { ...defaultDraft(), prompt: '@runner runs.', referenceRoles: [role] };
+  assert.equal((await request(base + '/payload', 'POST', draft)).status, 200);
+  assert.deepEqual(await (await request('/api/entities')).json(), []);
+  assert.equal((await request(base + '/jobs', 'POST', draft)).status, 503);
+  assert.deepEqual(await (await request('/api/entities')).json(), []);
+  const results = await Promise.all(['Green coat.', 'Red coat.'].map(snippet => request(base + '/shots', 'POST', { ...draft, referenceRoles: [{ ...role, snippet }] })));
+  assert.ok(results.every(r => r.status === 200));
+  const saved = await (await request(base)).json();
+  assert.equal(saved.shots.length, 2);
+  assert.deepEqual(saved.shots.map(s => s.entitySnapshots[0].version).sort(), [1, 2]);
+  const asset = await (await fetch(origin + base + '/assets?name=reference.png', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'image/png' }, body: png })).json();
+  const assetDraft = { ...draft, references: [asset.id], referenceRoles: [{ ...role, snippet: `Use @[reference.png](${asset.id})`, assetIds: [asset.id] }] };
+  assert.equal((await request(base + '/payload', 'POST', assetDraft)).status, 400);
+  await request(base + '/assets/' + asset.id, 'PATCH', { folder: 'approved' });
+  const payload = await (await request(base + '/payload', 'POST', assetDraft)).json();
+  assert.match(payload.content[0].text, /image 1 \(reference.png\)/);
+  assert.equal((await (await request('/api/entities')).json())[0].versions.length, 2);
+});

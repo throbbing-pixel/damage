@@ -61,6 +61,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'api' && parts[1] === 'entities') {
+      if (req.method === 'PATCH' && parts[2]) return json(res, await entities.favorite(parts[2], (await jsonBody(req)).favorite));
       if (req.method === 'GET') return json(res, await entities.list());
       if (req.method === 'POST') {
         const value = await jsonBody(req);
@@ -148,8 +149,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
       if (parts[3] === 'shots' && req.method === 'POST') {
-        const draft = await entities.resolve(validateDraft(await jsonBody(req)), project.id);
-        assert(draft.prompt.trim(), 'Write a prompt before saving a shot.');
+        let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
+        await createPayload(draft, project.assets, a => readFile(store.assetPath(project, a)));
+        draft = await entities.prepare(draft, project, true);
+        project.draft = draft;
         project.shots.unshift({ ...draft, id: randomUUID(), createdAt: new Date().toISOString() });
         return json(res, await store.save(project));
       }
@@ -164,15 +167,16 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (req.method === 'PATCH') return json(res, await store.updateAsset(project, asset.id, await jsonBody(req)));
       }
       if (parts[3] === 'payload' && req.method === 'POST') {
-        const payload = await createPayload(await entities.resolve(validateDraft(await jsonBody(req)), project.id), project.assets, a => readFile(store.assetPath(project, a)));
+        const payload = await createPayload(await entities.prepare(validateDraft(await jsonBody(req)), project), project.assets, a => readFile(store.assetPath(project, a)));
         return json(res, payload);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
-        const draft = await entities.resolve(validateDraft(await jsonBody(req)), project.id);
+        let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
         const payload = await createPayload(draft, project.assets, a => readFile(store.assetPath(project, a)));
         const adapter = adapterFor(draft.provider);
         const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
+        draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
         try {
