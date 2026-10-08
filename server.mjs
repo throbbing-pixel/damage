@@ -9,6 +9,7 @@ import { Store } from './lib/store.mjs';
 import { ElementStore } from './lib/elements.mjs';
 import { EntityStore } from './lib/entities.mjs';
 import { listHumanAssets } from './lib/library.mjs';
+import { VideoHosting } from './lib/video-hosting.mjs';
 import { checkDropbox } from './lib/dropbox.mjs';
 import { assert, providers, validateDraft, createPayload } from './lib/domain.mjs';
 import { DAMAGE_HOST, DAMAGE_PORT, DAMAGE_URL, DAMAGE_INSTANCE } from './lib/identity.mjs';
@@ -40,6 +41,7 @@ async function serveFile(req, res, file, mime, download) {
 }
 export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
+  const hosting = new VideoHosting(dataDir, fetchImpl);
   const entities = new EntityStore(dataDir);
   const elements = new ElementStore(dataDir);
   let library = [];
@@ -58,8 +60,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     assert(asset && ['Image', 'Video', 'Audio'].includes(asset.AssetType), 'Choose an active Real Human asset.');
     return { type: 'human', assetId: asset.Id, name: asset.Name || asset.Id, mediaType: asset.AssetType };
   }
-  async function payloadFor(draft, project) {
-    const assets = [...project.assets];
+  async function payloadFor(draft, project, hostVideos = true) {
+    const assets = project.assets.map(asset => ({ ...asset }));
     let humans;
     for (const alias of draft.assetAliases || []) {
       if (alias.source === 'human') {
@@ -73,7 +75,24 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (!assets.some(a => a.id === asset.id)) assets.push({ ...asset, sourceProjectId: owner.id });
       }
     }
-    return createPayload(draft, assets, async a => readFile(store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a)));
+    const readAsset = async a => readFile(store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
+    const videos = assets.filter(a => draft.references.includes(a.id) && a.mime.startsWith('video/') && !a.uri);
+    // Validate the entire request before uploading any media.
+    for (const asset of videos) {
+      assert(asset.mime === 'video/mp4', 'BytePlus video references must be MP4. Convert this video to MP4 and import it again.');
+      asset.uri = 'https://pending.invalid/video';
+    }
+    const payload = await createPayload(draft, assets, readAsset);
+    if (hostVideos && videos.length) {
+      let source = ''; try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const settings = parseEnv(source);
+      const videoContent = payload.content.filter(item => item.type === 'video_url');
+      const selectedVideos = draft.references.map(id => assets.find(a => a.id === id)).filter(a => a.mime.startsWith('video/'));
+      for (const asset of videos) {
+        videoContent[selectedVideos.indexOf(asset)].video_url.url = await hosting.url(settings, asset.sourceProjectId || project.id, asset, () => readAsset(asset));
+      }
+    }
+    return payload;
   }
   async function modelArkRequest(suffix = '', payload) {
     assert(apiKey, 'Add ARK_API_KEY to .env and restart Damage to connect the current video service.', 503);
@@ -208,7 +227,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'shots' && req.method === 'POST') {
         let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
-        await payloadFor(draft, project);
+        await payloadFor(draft, project, false);
         draft = await entities.prepare(draft, project, true);
         project.draft = draft;
         project.shots.unshift({ ...draft, id: randomUUID(), createdAt: new Date().toISOString() });
@@ -230,10 +249,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
         let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
-        const payload = await payloadFor(draft, project);
         const adapter = adapterFor(draft.provider);
-        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
+        const payload = await payloadFor(draft, project);
+        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
