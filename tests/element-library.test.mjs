@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, reorderPromptSections, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -272,4 +272,13 @@ test('reference group linking changes only owned reference snippets', () => {
   assert.equal(linked.assetAliases.every(a => a.detachedReference === false), true);
   assert.equal(linked.sections.find(s => s.id === 'free').elementLinked, undefined);
   assert.equal(draft.sections.every(s => s.elementLinked === undefined), true);
+});
+
+test('dragging a section group preserves member order and ownership', () => {
+  const sections = [{ id: 'ref-a', elementBindingId: 'a' }, { id: 'camera' }, { id: 'ref-b', elementBindingId: 'b' }, { id: 'action' }];
+  const moved = reorderPromptSections(sections, ['ref-b', 'ref-a'], 'action', true);
+  assert.deepEqual(moved.map(s => s.id), ['camera', 'action', 'ref-a', 'ref-b']);
+  assert.equal(moved[2], sections[0]);
+  assert.deepEqual(reorderPromptSections(sections, ['ref-a', 'ref-b'], 'ref-a'), sections);
+  assert.deepEqual(sections.map(s => s.id), ['ref-a', 'camera', 'ref-b', 'action']);
 });

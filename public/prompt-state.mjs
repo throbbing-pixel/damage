@@ -215,3 +215,11 @@ export function toggleReferenceRoleLinks(draft, linked) {
   }
   return next;
 }
+
+export function reorderPromptSections(sections, fromIds, targetId, after = false) {
+  const ids = new Set(fromIds), moving = sections.filter(s => ids.has(s.id));
+  if (!moving.length || ids.has(targetId) || !sections.some(s => s.id === targetId)) return [...sections];
+  const next = sections.filter(s => !ids.has(s.id));
+  next.splice(next.findIndex(s => s.id === targetId) + Number(after), 0, ...moving);
+  return next;
+}
