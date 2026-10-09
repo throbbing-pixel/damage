@@ -431,8 +431,25 @@ async function selectLibraryElement(id, event = {}) {
   if (first && (editorElement?.id !== first || !elementEditorOpen)) await openElementEditor(first);
   else if (!first) await closeElementEditor();
 }
+let promptElementsProcessing = false;
+async function processPromptElements(count, action) {
+  if (promptElementsProcessing) throw new Error('Elements are still being added. Wait for the spinner to finish.');
+  promptElementsProcessing = true;
+  $('prompt-elements-progress').hidden = false;
+  $('prompt-elements-progress-text').textContent = count === 1 ? 'Adding element…' : `Adding ${count} elements…`;
+  $('prompt-asset-panel').setAttribute('aria-busy', 'true');
+  try { return await action(); }
+  finally {
+    promptElementsProcessing = false;
+    $('prompt-elements-progress').hidden = true;
+    $('prompt-asset-panel').setAttribute('aria-busy', 'false');
+  }
+}
 async function useLibraryElements(ids, targetId) {
   if (ids.length === 1) return useLibraryElement(ids[0], targetId);
+  return processPromptElements(ids.length, () => attachLibraryElements(ids));
+}
+async function attachLibraryElements(ids) {
   await flushElementSave();
   const owner = project.id, draftId = activeDraft.id;
   const elements = await Promise.all(ids.map(id => api('/api/element-library/' + id)));
@@ -485,6 +502,9 @@ async function flushElementSave() {
   if (elementSavedRevision !== elementEditRevision) await flushElementSave();
 }
 async function useLibraryElement(id, targetId, versionId) {
+  return processPromptElements(1, () => attachSingleLibraryElement(id, targetId, versionId));
+}
+async function attachSingleLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');
   await flushElementSave();
   const projectId = project.id, draftId = activeDraft.id;
