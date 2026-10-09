@@ -520,7 +520,7 @@ let sectionDrag = null;
 function setupSectionDrag() {
   const clearDrag = () => document.querySelectorAll('.section-dragging').forEach(s => s.classList.remove('section-dragging'));
   $('prompt-sections').addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('input,textarea,button,a,.section-mentions') || !project || !activeDraft) return;
+    if (e.button !== 0 || e.target.closest('input,textarea,button,a,.section-mentions,.section-divider-insert') || !project || !activeDraft) return;
     const row = e.target.closest('[data-section-id], [data-reference-group]'); if (!row) return;
     const ids = row.hasAttribute('data-reference-group') ? project.draft.sections.filter(isReferenceRoleSection).map(s => s.id) : [row.dataset.sectionId];
     if (!ids.length) return;
@@ -567,19 +567,20 @@ const foldIcon = folded => `<svg viewBox="0 0 24 24" width="18" height="18" fill
 function renderSections() {
   const sections = project?.draft.sections || [], refs = sections.filter(isReferenceRoleSection);
   const syncStatus = (bindings, linked) => `<span class="owned-sync-status" data-linked="${Boolean(linked)}" data-sync-bindings="${escape(bindings.join(','))}">${linked ? bindings.some(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending) ? 'Saving…' : 'Synced' : ''}</span>`;
+  const dividerInsert = id => `<div class="section-divider-insert"><button data-insert-after="${escape(id)}" aria-label="Add section here">Add section here</button></div>`;
   const renderItem = (s, i) => {
     const owner = sectionOwner(s), sourceId = owner?.elementReferenceId || reusableElements.find(e => e.id === owner?.elementId)?.referenceId;
     const reference = isReferenceRoleSection(s), folded = !reference && foldedSections.has(s.id), linked = owner && owner.elementLinked !== false && s.elementLinked !== false;
     const body = `<div class="section-content" ${folded ? 'hidden' : ''}><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="2" maxlength="${reference ? 5000 : 10000}" aria-label="Text for section ${i + 1}" placeholder="${reference ? 'Add a reference role…' : 'Write your prompt. Type @ for a prompt asset…'}">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div></div>`;
     if (reference) return `<section class="prompt-section reference-role-item" data-section="${i}" data-section-id="${escape(s.id)}"><input data-section-title hidden value="${escape(s.title)}"><div class="reference-snippet-row">${body}<button class="reference-close" data-remove-section aria-label="Delete reference item ${i + 1}" title="Remove reference role">×</button></div></section>`;
     const details = owner ? `<div class="section-owner"><span class="section-owner-name" title="Owned by @${escape(owner.id)}">Owned by <strong>@${escape(owner.id)}</strong></span><button data-toggle-section-link class="section-link-toggle ${linked ? 'linked' : ''}" aria-pressed="${Boolean(linked)}" aria-label="${linked ? 'Unlink' : 'Link'} section ${i + 1} owned by @${escape(owner.id)}">${linked ? 'Linked' : 'Unlinked'}</button>${sourceId && sourceId !== owner.id ? `<span class="source-id" title="AKA @${escape(sourceId)}">AKA @${escape(sourceId)}</span>` : ''}${syncStatus([owner.bindingId], linked)}</div>` : '';
-    return `<section class="prompt-section ${folded ? 'folded' : ''}" data-section="${i}" data-section-id="${escape(s.id)}"><div class="panel-heading" title="Drag background to reorder"><button class="section-fold" data-fold-section aria-expanded="${!folded}" aria-label="${folded ? 'Expand' : 'Collapse'} section ${i + 1}">${foldIcon(folded)}</button><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div>${details}<div class="section-header-actions"><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div></div>${body}</section>`;
+    return `<section class="prompt-section ${folded ? 'folded' : ''}" data-section="${i}" data-section-id="${escape(s.id)}"><div class="panel-heading" title="Drag background to reorder"><button class="section-fold" data-fold-section aria-expanded="${!folded}" aria-label="${folded ? 'Expand' : 'Collapse'} section ${i + 1}">${foldIcon(folded)}</button><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div>${details}<div class="section-header-actions"><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div></div>${body}${dividerInsert(s.id)}</section>`;
   };
   const folded = foldedReferenceGroups.has(activeDraft?.id);
   const ownedRefs = refs.filter(s => sectionOwner(s));
   const linkedRefs = ownedRefs.filter(s => sectionOwner(s).elementLinked !== false && s.elementLinked !== false);
   const refsLinked = ownedRefs.length > 0 && linkedRefs.length === ownedRefs.length;
-  const group = `<div class="reference-roles-group" data-reference-group><div class="reference-group-heading" title="Drag background to reorder"><button class="section-fold" data-fold-reference-group aria-expanded="${!folded}" aria-label="${folded ? 'Expand' : 'Collapse'} Reference Roles">${foldIcon(folded)}</button><h3>REFERENCE ROLES</h3><button class="reference-add" data-add-reference-role aria-label="Add reference role" title="Add reference role">+</button><div class="section-owner reference-group-details"><button data-toggle-reference-links class="section-link-toggle ${refsLinked ? 'linked' : ''}" aria-pressed="${refsLinked}" aria-label="${refsLinked ? 'Unlink' : 'Link'} Reference Roles" ${ownedRefs.length ? '' : 'disabled'}>${refsLinked ? 'Linked' : 'Unlinked'}</button>${syncStatus(linkedRefs.map(s => s.elementBindingId), linkedRefs.length > 0)}</div><span class="reference-item-count">${refs.length}</span></div><div class="reference-group-items" ${folded ? 'hidden' : ''}>${refs.map(s => renderItem(s, sections.indexOf(s))).join('') || '<p class="hint">Add reference items using +.</p>'}</div></div>`;
+  const group = `<div class="reference-roles-group" data-reference-group><div class="reference-group-heading" title="Drag background to reorder"><button class="section-fold" data-fold-reference-group aria-expanded="${!folded}" aria-label="${folded ? 'Expand' : 'Collapse'} Reference Roles">${foldIcon(folded)}</button><h3>REFERENCE ROLES</h3><button class="reference-add" data-add-reference-role aria-label="Add reference role" title="Add reference role">+</button><div class="section-owner reference-group-details"><button data-toggle-reference-links class="section-link-toggle ${refsLinked ? 'linked' : ''}" aria-pressed="${refsLinked}" aria-label="${refsLinked ? 'Unlink' : 'Link'} Reference Roles" ${ownedRefs.length ? '' : 'disabled'}>${refsLinked ? 'Linked' : 'Unlinked'}</button>${syncStatus(linkedRefs.map(s => s.elementBindingId), linkedRefs.length > 0)}</div><span class="reference-item-count">${refs.length}</span></div><div class="reference-group-items" ${folded ? 'hidden' : ''}>${refs.map(s => renderItem(s, sections.indexOf(s))).join('') || '<p class="hint">Add reference items using +.</p>'}</div>${refs.length ? dividerInsert(refs[0].id) : ''}</div>`;
   let grouped = false;
   $('prompt-sections').innerHTML = (refs.length ? '' : group) + sections.map((s, i) => { if (!isReferenceRoleSection(s)) return renderItem(s, i); if (grouped) return ''; grouped = true; return group; }).join('');
   document.querySelectorAll('[data-section-text]').forEach(fitSectionText);
@@ -970,7 +971,12 @@ async function start() {
   }));
   document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging')); });
   setupSectionDrag();
-  function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
+  function addSection(after = project.draft.sections.length - 1) {
+    if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true);
+    const section = { id: crypto.randomUUID(), title: '', text: '' };
+    project.draft.sections.splice(after + 1, 0, section); renderSections(); updateDraft();
+    [...document.querySelectorAll('[data-section-id]')].find(b => b.dataset.sectionId === section.id).querySelector('textarea').focus();
+  }
   $('add-section').onclick = () => addSection();
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
   document.addEventListener('focusin', updatePromptReferenceFocus);
@@ -1019,6 +1025,12 @@ async function start() {
   };
   $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
   $('prompt-sections').onclick = safe(async e => {
+    const insert = e.target.closest('[data-insert-after]');
+    if (insert) {
+      const after = project.draft.sections.findIndex(s => s.id === insert.dataset.insertAfter);
+      if (after >= 0) addSection(after);
+      return;
+    }
     if (e.target.closest('[data-fold-reference-group]')) { const id = activeDraft.id; foldedReferenceGroups.has(id) ? foldedReferenceGroups.delete(id) : foldedReferenceGroups.add(id); renderSections(); return; }
     if (e.target.closest('[data-toggle-reference-links]')) {
       const refs = project.draft.sections.filter(s => isReferenceRoleSection(s) && sectionOwner(s));

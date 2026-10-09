@@ -14,12 +14,16 @@
     <section class="workspace panel">
       <div class="management-tabs workspace-tabs" role="tablist" aria-label="Workspace views"><button id="manage-composer" class="active" role="tab" aria-selected="true" aria-controls="prompt-composer">Prompt Composer</button><button id="manage-assets" role="tab" aria-selected="false" aria-controls="asset-management" tabindex="-1">Assets</button><button id="manage-generations" role="tab" aria-selected="false" aria-controls="generation-management" tabindex="-1">Generations <span id="generation-indicators"></span></button></div>
       <section id="prompt-composer" class="prompt-panel panel" role="tabpanel" aria-labelledby="manage-composer">
-        <div class="prompt-status"><span id="save-state" class="meta" role="status">LOCAL DRAFT</span></div>
-        <input id="shot-title" class="shot-title" placeholder="Prompt name" aria-label="Prompt name" maxlength="160">
-        <div id="prompt-sections"></div><button id="add-section" class="quiet">+ Add section</button>
-        <p class="hint">Sections run in order. Type @ to refer to an attached asset; use entity names as ordinary text.</p>
-        <div class="prompt-meta"><span id="reference-hint">@ Mention a prompt asset</span><span id="char-count">0 / 10,000</span></div>
-        <div class="prompt-footer"><label class="tag-field"><span>#</span><input id="shot-tags" placeholder="Shot tags, separated by commas" aria-label="Shot tags"></label><button id="generate" class="primary">Generate video <span>↗</span></button></div>
+        <div class="prompt-toolbar">
+          <div class="prompt-status"><span id="save-state" class="meta" role="status">LOCAL DRAFT</span></div>
+          <div class="prompt-title-row"><input id="shot-title" class="shot-title" placeholder="Prompt name" aria-label="Prompt name" maxlength="160"><div class="prompt-toolbar-actions"><button id="add-section" class="quiet">+ Add section</button><button id="generate" class="primary">Generate video <span>↗</span></button></div></div>
+        </div>
+        <div id="prompt-scroll-area" class="prompt-scroll-area">
+          <div id="prompt-sections"></div>
+          <p class="hint">Sections run in order. Type @ to refer to an attached asset; use entity names as ordinary text.</p>
+          <div class="prompt-meta"><span id="reference-hint">@ Mention a prompt asset</span><span id="char-count">0 / 10,000</span></div>
+          <div class="prompt-footer"><label class="tag-field"><span>#</span><input id="shot-tags" placeholder="Shot tags, separated by commas" aria-label="Shot tags"></label></div>
+        </div>
       </section>
       <section id="asset-management" class="asset-management panel" role="tabpanel" aria-labelledby="manage-assets" hidden>
       <section class="assets-panel" id="asset-dropzone" aria-label="Assets — drop media files to import">

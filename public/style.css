@@ -118,3 +118,18 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .section-header-actions{display:flex;gap:7px;flex-shrink:0;margin-left:auto}.prompt-section .panel-heading>.section-fold,.prompt-section .cell-number{flex-shrink:0}
 .reference-group-heading h3,.reference-group-heading .reference-add,.reference-item-count{flex-shrink:0}
 .reference-heading .reference-highlight{white-space:nowrap;text-overflow:ellipsis}
+
+/* Keep prompt actions above the independently scrolling notebook. */
+.workspace #prompt-composer{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden}
+.prompt-toolbar{flex-shrink:0;padding:14px 18px 12px;border-bottom:1px solid var(--line)}
+.prompt-title-row{display:flex;align-items:center;gap:12px}.prompt-title-row .shot-title{flex:1;min-width:0;margin:0;text-overflow:ellipsis}
+.prompt-toolbar-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}.prompt-toolbar #add-section{margin:0}
+.prompt-scroll-area{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 18px;scrollbar-width:thin;scrollbar-color:#3a5055 transparent}
+.reference-roles-group{position:relative}
+.section-divider-insert{position:absolute;left:0;right:0;bottom:-5px;height:10px;z-index:5;cursor:default}
+.section-divider-insert button{position:absolute;left:18px;top:8px;font-size:11px;padding:8px 12px;background:#263b3f;border-color:#84ebc966;box-shadow:0 5px 16px #0004;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .15s,transform .15s}
+.section-divider-insert:hover button,.section-divider-insert:focus-within button{opacity:1;transform:translateY(0);pointer-events:auto}
+.section-dragging .section-divider-insert{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.section-divider-insert button{transition:none}}
+@media(max-width:600px){.prompt-toolbar{padding:12px 14px}.prompt-title-row{flex-wrap:wrap}.prompt-toolbar-actions{margin-left:auto}.prompt-scroll-area{max-height:65dvh}}
+.section-divider-insert:hover,.section-divider-insert:focus-within{height:44px;bottom:-39px}
