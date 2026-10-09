@@ -103,3 +103,11 @@ export function attachLibraryElement(draft, element, targetId, { updatePrompts =
   next.references = [...new Set(next.assetAliases.filter(a => a.assetId).map(a => a.assetId))];
   return next;
 }
+
+export function referenceIdAt(text, position) {
+  for (const match of text.matchAll(/(^|[^a-zA-Z0-9_@])@([a-zA-Z0-9_][a-zA-Z0-9_-]*)/g)) {
+    const start = match.index + match[1].length, end = start + match[2].length + 1;
+    if (position >= start && position <= end) return match[2];
+  }
+  return null;
+}

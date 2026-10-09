@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -163,4 +163,18 @@ test('Real Human element backups retain exact media while prompts use its author
   const draft = attachLibraryElement({ ...defaultDraft(), referenceMode: 'asset-aliases', sections: [], assetAliases: [] }, e);
   const payload = await (await request(`/api/projects/${p.id}/payload`, draft)).json(); assert.equal(payload.content[1].image_url.url, 'asset://human-id');
   active = false; assert.equal((await request(`/api/projects/${p.id}/payload`, draft)).status, 400);
+});
+
+test('reference under the text cursor respects full IDs, punctuation and email boundaries', () => {
+  const text = 'Follow @blue-guy, past @street-scene. Email ray@example.com.';
+  for (const id of ['blue-guy', 'street-scene']) {
+    const start = text.indexOf('@' + id);
+    assert.equal(referenceIdAt(text, start), id);
+    assert.equal(referenceIdAt(text, start + 3), id);
+    assert.equal(referenceIdAt(text, start + id.length + 1), id);
+    assert.equal(referenceIdAt(text, start + id.length + 2), null);
+  }
+  assert.equal(referenceIdAt(text, text.indexOf('@example') + 2), null);
+  assert.equal(referenceIdAt(text, 0), null);
+  assert.equal(referenceIdAt('@unknown-id', 6), 'unknown-id');
 });

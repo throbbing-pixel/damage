@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -231,6 +231,26 @@ function highlightedReferenceIds() {
   if (selectedElement) return new Set([selectedElement]);
   return new Set((project?.draft.assetAliases || []).filter(a => selectedHumanAsset ? a.source === 'human' && a.assetId === selectedHumanAsset : selected && a.source !== 'human' && (!a.sourceProjectId || a.sourceProjectId === project.id) && a.assetId === selected).map(a => a.id));
 }
+let hoveredReferenceId = null, referencePointerFrame = null, referencePointer = null;
+function updatePromptReferenceFocus() {
+  const input = document.activeElement;
+  const cursorId = input?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? referenceIdAt(input.value, input.selectionStart) : null;
+  const id = hoveredReferenceId || cursorId;
+  document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => tile.classList.toggle('reference-active', tile.dataset.elementId === id));
+}
+function hoverPromptReference(event) {
+  referencePointer = { editor: event.target.closest('.reference-editor'), x: event.clientX, y: event.clientY };
+  if (referencePointerFrame !== null) return;
+  referencePointerFrame = requestAnimationFrame(() => {
+    referencePointerFrame = null;
+    const { editor, x, y } = referencePointer;
+    hoveredReferenceId = null;
+    for (const token of editor?.querySelectorAll('.reference-highlight mark, .reference-mention, .reference-missing') || []) {
+      if ([...token.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) { hoveredReferenceId = token.textContent.slice(1); break; }
+    }
+    updatePromptReferenceFocus();
+  });
+}
 function renderReferenceHighlights() {
   const ids = highlightedReferenceIds();
   const knownIds = new Set((project?.draft.assetAliases || []).map(alias => alias.id));
@@ -253,6 +273,8 @@ function renderReferenceHighlights() {
     mirror.style.height = input.offsetHeight + 'px';
     mirror.scrollTop = input.scrollTop; mirror.scrollLeft = input.scrollLeft;
   });
+  hoveredReferenceId = null;
+  updatePromptReferenceFocus();
 }
 function addEmptyElement(filename) {
   if (!project) throw new Error('Choose a project first.');
@@ -726,6 +748,11 @@ async function start() {
   document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
+  document.addEventListener('selectionchange', updatePromptReferenceFocus);
+  document.addEventListener('focusin', updatePromptReferenceFocus);
+  document.addEventListener('focusout', () => requestAnimationFrame(updatePromptReferenceFocus));
+  $('prompt-sections').addEventListener('pointermove', hoverPromptReference);
+  $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; updatePromptReferenceFocus(); });
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
   const pastedSectionInputs = new WeakSet();
   $('prompt-sections').onpaste = e => { if (e.target.matches('[data-section-title], [data-section-text]')) pastedSectionInputs.add(e.target); };

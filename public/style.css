@@ -79,3 +79,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .reference-highlight .reference-mention { color: var(--mint); }
 
 .reference-highlight .reference-missing { color: #ff838b; }
+
+.element-tray .simple-element.reference-active { border-color: var(--mint); background: #24463b; box-shadow: 0 0 0 2px #84ebc980; }
