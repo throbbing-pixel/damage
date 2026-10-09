@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, toggleOwnedSection, composeNotebookSections } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -199,7 +199,7 @@ test('owned edits map local aliases to canonical element IDs and preserve frozen
   assert.equal(synced.assetAliases[0].elementVersionId, saved.versionId);
   const unlinked = unlinkOwnedElement(synced, alias.bindingId);
   assert.equal(unlinked.assetAliases[0].elementLinked, false);
-  assert.ok(unlinked.sections.every(s => !s.elementBindingId));
+  assert.ok(unlinked.sections.filter(s => s.elementBindingId).every(s => s.elementLinked === false));
   assert.deepEqual(syncOwnedElement(unlinked, element, alias.bindingId), unlinked);
 });
 test('legacy references split conservatively, owned deletion and reordering retain stable identities', () => {
@@ -213,7 +213,7 @@ test('legacy references split conservatively, owned deletion and reordering reta
   assert.deepEqual(reordered.map(s => s.id), [migrated.sections[0].id, 'roles', 'camera']);
   const changed = { ...draft, sections: [{ ...draft.sections[0], text: 'Manually rewritten reference notes.' }] };
   assert.equal(migrateOwnedSections(changed).sections.length, 1);
-  const element = { referenceId: 'runner', versionId: 'version', configId: 'config' };
+  const element = { referenceId: 'runner', versionId: 'version', configId: 'config', sections: [] };
   const removed = { ...migrated, sections: migrated.sections.filter(s => s.id !== 'camera') };
   assert.deepEqual(ownedElementPatch(removed, removed.assetAliases[0], element).sections, []);
 });
@@ -229,4 +229,31 @@ test('generation checkpoints reject stale configs even when working version IDs 
   await assert.rejects(library.snapshots(draft), /changed in another window/);
   const synced = syncOwnedElement(draft, edited, draft.assetAliases[0].bindingId);
   assert.equal((await library.snapshots(synced)).elementSnapshots[0].snippet, '@runner has changed.');
+});
+
+test('individual link toggles retain ownership and protect unlinked element content', () => {
+  const element = { id: 'element', configId: 'config', versionId: 'version', version: 1, referenceId: 'runner', name: 'Runner', snippet: '@runner supplies appearance.', sections: [{ id: 'action', title: 'ACTION', text: '@runner runs.' }] };
+  const attached = attachLibraryElement({ assetAliases: [{ id: 'subject', assetId: '' }], sections: [] }, element, 'subject');
+  const reference = attached.sections.find(s => s.elementSectionKind === 'reference');
+  const unlinked = toggleOwnedSection(attached, reference.id, false);
+  unlinked.sections.find(s => s.id === reference.id).text = '@subject supplies a prompt-only costume.';
+  const alias = unlinked.assetAliases[0];
+  assert.equal(alias.elementLinked, true);
+  assert.equal(unlinked.sections[0].elementBindingId, alias.bindingId);
+  assert.equal(ownedElementPatch(unlinked, alias, element).snippet, undefined);
+  const changed = { ...element, snippet: '@runner supplies a source costume.', sections: [{ id: 'action', title: 'ACTION', text: '@runner walks.' }] };
+  const synced = syncOwnedElement(unlinked, changed, alias.bindingId);
+  assert.equal(synced.sections.find(s => s.id === reference.id).text, '@subject supplies a prompt-only costume.');
+  assert.equal(synced.sections.find(s => s.elementSectionId === 'action').text, '@subject walks.');
+  const relinked = toggleOwnedSection(synced, reference.id, true);
+  assert.equal(ownedElementPatch(relinked, relinked.assetAliases[0], changed).snippet, '@runner supplies a prompt-only costume.');
+  const action = synced.sections.find(s => s.elementSectionId === 'action');
+  const actionDetached = toggleOwnedSection(synced, action.id, false);
+  actionDetached.sections = actionDetached.sections.filter(s => s.id !== action.id);
+  assert.deepEqual(ownedElementPatch(actionDetached, actionDetached.assetAliases[0], changed).sections, changed.sections);
+});
+test('reference items compile under one header without blank lines or repeated headers', () => {
+  const sections = [{ id: 'intro', title: '', text: 'Make a film.' }, { id: 'one', title: 'REFERENCE ROLES', text: '@one supplies face.' }, { id: 'camera', title: 'CAMERA', text: 'Track @one.' }, { id: 'two', title: 'REFERENCE ROLES', text: '@two supplies clothes.', elementSectionKind: 'reference' }];
+  assert.deepEqual(composeNotebookSections(sections), ['Make a film.', 'REFERENCE ROLES\n@one supplies face.\n@two supplies clothes.', 'CAMERA\nTrack @one.']);
+  assert.deepEqual(composeNotebookSections([{ title: 'REFERENCE ROLES', text: '' }]), []);
 });

@@ -96,7 +96,7 @@ export function attachLibraryElement(draft, element, targetId, { updatePrompts =
     next.sections.push(...element.sections.map(s => ({ id: crypto.randomUUID(), title: textFor(s.title), text: textFor(s.text), elementBindingId: alias.bindingId, elementSectionId: s.id })));
     if (next.sections.length > 20) throw new Error('This element would exceed the 20-section prompt limit. Remove sections first.');
     alias.injectedSnippet = snippet;
-    alias.elementLinked = true;
+    alias.elementLinked = true; delete alias.detachedReference; delete alias.detachedSectionIds;
   }
   if (!updatePrompts) alias.elementLinked = false;
   Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, source: 'element', elementId: element.id, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
@@ -138,8 +138,8 @@ export function ownedElementPatch(draft, alias, element) {
   const reference = sections.find(s => s.elementSectionKind === 'reference');
   return {
     baseVersionId: element.versionId, baseConfigId: element.configId,
-    ...(reference ? { snippet: canonical(reference.text) } : alias.referenceSectionId && !draft.sections.some(s => s.id === alias.referenceSectionId) ? { snippet: '' } : {}),
-    sections: sections.filter(s => s.elementSectionKind !== 'reference').map(s => ({ id: s.elementSectionId || s.id, title: canonical(s.title), text: canonical(s.text) }))
+    ...(reference && reference.elementLinked !== false ? { snippet: canonical(reference.text) } : !alias.detachedReference && alias.referenceSectionId && !draft.sections.some(s => s.id === alias.referenceSectionId) ? { snippet: '' } : {}),
+    sections: [...sections.filter(s => s.elementSectionKind !== 'reference' && s.elementLinked !== false).map(s => ({ id: s.elementSectionId || s.id, title: canonical(s.title), text: canonical(s.text) })), ...element.sections.filter(s => (alias.detachedSectionIds || []).includes(s.id))]
   };
 }
 export function syncOwnedElement(draft, element, bindingId) {
@@ -150,17 +150,17 @@ export function syncOwnedElement(draft, element, bindingId) {
   const reference = owned.find(s => s.elementSectionKind === 'reference');
   const templates = new Map(element.sections.map(s => [s.id, s]));
   next.sections = next.sections.flatMap(s => {
-    if (s.elementBindingId !== bindingId) return [s];
+    if (s.elementBindingId !== bindingId || s.elementLinked === false) return [s];
     if (s.elementSectionKind === 'reference') return [{ ...s, text: local(element.snippet) }];
     const template = templates.get(s.elementSectionId || s.id);
     return template ? [{ ...s, title: local(template.title), text: local(template.text) }] : [];
   });
-  if (!reference && element.snippet && !next.sections.some(s => s.id === alias.referenceSectionId)) {
+  if (!reference && !alias.detachedReference && element.snippet && !next.sections.some(s => s.id === alias.referenceSectionId)) {
     const s = { id: crypto.randomUUID(), title: 'REFERENCE ROLES', text: local(element.snippet), elementBindingId: bindingId, elementSectionKind: 'reference' };
     next.sections.unshift(s); alias.referenceSectionId = s.id;
   }
   const existing = new Set(owned.map(s => s.elementSectionId || s.id));
-  for (const s of element.sections) if (!existing.has(s.id)) next.sections.push({ id: crypto.randomUUID(), title: local(s.title), text: local(s.text), elementBindingId: bindingId, elementSectionId: s.id });
+  for (const s of element.sections) if (!existing.has(s.id) && !(alias.detachedSectionIds || []).includes(s.id)) next.sections.push({ id: crypto.randomUUID(), title: local(s.title), text: local(s.text), elementBindingId: bindingId, elementSectionId: s.id });
   if (next.sections.length > 20) throw new Error('Linked element updates would exceed the 20-section limit. Unlink or remove sections first.');
   Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
   alias.injectedSnippet = local(element.snippet); delete alias.elementSyncPending;
@@ -170,7 +170,7 @@ export function syncOwnedElement(draft, element, bindingId) {
 export function unlinkOwnedElement(draft, bindingId) {
   const next = structuredClone(draft), alias = next.assetAliases.find(a => a.bindingId === bindingId);
   if (alias) { alias.elementLinked = false; delete alias.elementSyncPending; }
-  for (const s of next.sections) if (s.elementBindingId === bindingId) { delete s.elementBindingId; delete s.elementSectionId; delete s.elementSectionKind; }
+  for (const s of next.sections) if (s.elementBindingId === bindingId) { s.elementLinked = false; if (s.elementSectionKind === 'reference') alias.detachedReference = true; else alias.detachedSectionIds = [...new Set([...(alias.detachedSectionIds || []), s.elementSectionId || s.id])]; }
   return next;
 }
 export function reorderPromptSection(sections, fromId, targetId, after = false) {
@@ -178,5 +178,32 @@ export function reorderPromptSection(sections, fromId, targetId, after = false) 
   if (from < 0 || fromId === targetId || !next.some(s => s.id === targetId)) return next;
   const [section] = next.splice(from, 1);
   next.splice(next.findIndex(s => s.id === targetId) + Number(after), 0, section);
+  return next;
+}
+
+export function isReferenceRoleSection(section) { return section.elementSectionKind === 'reference' || section.title.trim().toUpperCase() === 'REFERENCE ROLES'; }
+export function composeNotebookSections(sections) {
+  const refs = sections.filter(isReferenceRoleSection).filter(s => s.text.trim());
+  let grouped = false;
+  return sections.flatMap(s => {
+    if (isReferenceRoleSection(s)) {
+      if (grouped) return []; grouped = true;
+      return refs.length ? ['REFERENCE ROLES\n' + refs.map(s => s.text).join('\n')] : [];
+    }
+    return s.text.trim() ? [s.title.trim() ? `${s.title}\n${s.text}` : s.text] : [];
+  });
+}
+export function toggleOwnedSection(draft, sectionId, linked) {
+  const next = structuredClone(draft), section = next.sections.find(s => s.id === sectionId);
+  const alias = section && next.assetAliases.find(a => a.bindingId === section.elementBindingId);
+  if (!alias) return next;
+  section.elementLinked = linked;
+  if (section.elementSectionKind === 'reference') alias.detachedReference = !linked;
+  else {
+    const ids = new Set(alias.detachedSectionIds || []), id = section.elementSectionId || section.id;
+    linked ? ids.delete(id) : ids.add(id); alias.detachedSectionIds = [...ids];
+  }
+  alias.elementLinked = next.sections.some(s => s.elementBindingId === alias.bindingId && s.elementLinked !== false);
+  if (!alias.elementLinked) delete alias.elementSyncPending;
   return next;
 }
