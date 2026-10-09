@@ -325,6 +325,22 @@ test('asset aliases are prompt-local and renaming updates exact mentions across 
   await assert.rejects(createPayload({ ...clean, sections: [{ id: 'a', title: '', text: 'Use @unbound.' }] }, assets, async () => png), /Attach an asset for @unbound/);
 });
 
+test('deleting a named prompt retains generation snapshots and other prompts', async t => {
+  const { request, root } = await serverFixture(t);
+  const project = await (await request('/api/projects', 'POST', { name: 'Prompt deletion' })).json();
+  const base = '/api/projects/' + project.id;
+  const first = await (await request(base + '/prompts', 'POST', { name: 'First' })).json();
+  const second = await (await request(base + '/prompts', 'POST', { name: 'Second' })).json();
+  const store = new Store(root), saved = await store.get(project.id);
+  saved.jobs.push({ id: 'existing-generation', draft: { ...defaultDraft(), title: 'Original', promptId: first.id } });
+  await store.save(saved);
+  assert.equal((await request(base + '/prompts/' + first.id, 'DELETE')).status, 200);
+  const result = await (await request(base)).json();
+  assert.ok(result.prompts.find(p => p.id === first.id).deletedAt);
+  assert.equal(result.prompts.find(p => p.id === second.id).deletedAt, undefined);
+  assert.equal(result.jobs[0].draft.title, 'Original');
+  assert.equal(result.jobs[0].draft.promptId, first.id);
+});
 test('named prompts keep separate mappings and generations capture immutable notebook snapshots', async t => {
   const { request, origin } = await serverFixture(t, { apiKey: 'test-key', fetchImpl: async () => new Response(JSON.stringify({ id: 'fake-task' }), { status: 200 }) });
   const module = await request('/prompt-state.mjs'); assert.equal(module.status, 200); assert.match(module.headers.get('content-type'), /javascript/);

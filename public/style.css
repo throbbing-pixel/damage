@@ -84,3 +84,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .reference-highlight .reference-mention.reference-engaged { color: #a6e8cd; background: #367c632b; border-radius: 3px; box-shadow: 0 0 0 1px #87e9bc33; }
 
 .asset-filter-options{display:flex;flex-wrap:wrap;gap:14px;width:100%;padding-top:10px}.asset-filter-options label{display:flex;flex-direction:row;margin:0;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.asset-filter-options input{width:auto}.assets-toolbar{flex-wrap:wrap}
+
+.prompt-list-row{display:flex;align-items:center;gap:3px}.prompt-list-row .draft-button{flex:1;min-width:0;margin:3px 0}.prompt-list-row .draft-button.dirty strong{font-style:italic}.prompt-list-row .delete-prompt{flex:none;padding:6px;background:transparent;border-color:transparent;color:var(--muted)}.prompt-list-row .delete-prompt:hover{color:#ff838b;border-color:#ff838b66}

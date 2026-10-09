@@ -77,7 +77,16 @@ function loadDraft(draft) {
 }
 function activateDraft(record) { showWorkspace('composer'); activeDraft = record; loadDraft(record.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
-  $('draft-list').innerHTML = draftBook.map(d => `<button class="draft-button ${d.id === activeDraft?.id ? 'active' : ''}" data-draft="${d.id}"><strong>${escape(d.draft.title || 'Untitled prompt')}</strong><small>${d.dirty ? '● Draft' : d.history ? 'Generation snapshot' : 'New prompt'}</small></button>`).join('') || '<p class="hint">Your drafts stay here when you open history.</p>';
+  const prompts = (project?.prompts || []).filter(p => !p.deletedAt);
+  const rows = [];
+  for (const prompt of prompts) {
+    const records = draftBook.filter(d => d.promptId === prompt.id);
+    const primary = records.find(d => d.id === activeDraft?.id) || [...records].reverse().find(d => d.dirty) || records.at(-1);
+    rows.push({ prompt, record: primary });
+    for (const record of records) if (record !== primary && record.dirty) rows.push({ prompt, record });
+  }
+  for (const record of draftBook) if ((record.dirty || record.history) && (!record.promptId || !project?.prompts.some(p => p.id === record.promptId))) rows.push({ record });
+  $('draft-list').innerHTML = rows.map(({ prompt, record }) => `<div class="prompt-list-row"><button class="draft-button ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}"><strong>${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}</strong></button>${prompt ? `<button class="icon-button delete-prompt" data-delete-prompt="${prompt.id}" aria-label="Delete prompt ${escape(prompt.name)}" title="Delete prompt"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button>` : ''}</div>`).join('') || '<p class="hint">Create a prompt to start composing.</p>';
   $('new-prompt').disabled = !project;
 }
 async function selectPrompt(id) {
@@ -112,7 +121,8 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
-  if (document.activeElement?.id !== 'project-name') $('projects').innerHTML = projects.length ? projects.map(p => `${p.id === project?.id ? `<div class="project-button active"><span class="project-symbol">◇</span><input id="project-name" class="project-title" aria-label="Project name" maxlength="100" value="${escape(p.name)}"></div>` : `<button class="project-button" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`}${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  if (document.activeElement?.id !== 'project-name') $('projects').innerHTML = projects.length ? projects.map(p => p.id === project?.id ? `<div class="project-button active"><span class="project-symbol">◇</span><input id="project-name" class="project-title" aria-label="Project name" maxlength="100" value="${escape(p.name)}"></div>` : `<button class="project-button" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  renderDraftList();
   const assets = project?.assets || [];
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
   $('tag-list').innerHTML = tags.map(t => `<button class="tag ${activeTag === t ? 'active' : ''}" data-tag="${escape(t)}" aria-pressed="${activeTag === t}">#${escape(t)}</button>`).join('');
@@ -325,10 +335,11 @@ function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJ
 async function selectProject(id) {
   if (project) await persistDraft();
   project = await api(projectUrl('', id)); project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
-  if (!project.prompts.length) { const prompt = await api(projectUrl('/prompts'), 'POST', { name: 'Untitled prompt' }); project.prompts.push(prompt); }
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
-  const latest = project.jobs.find(j => j.draft.promptId === project.prompts[0].id);
-  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(project.prompts[0].name, project.prompts[0].id), project.prompts[0].id, Boolean(latest));
+  const firstPrompt = project.prompts.find(p => !p.deletedAt);
+  draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
+  const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
+  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
@@ -696,7 +707,33 @@ async function start() {
   };
   $('new-prompt').onclick = () => { $('new-prompt-name').value = ''; $('prompt-name-dialog').showModal(); };
   $('prompt-name-form').onsubmit = safe(async e => { e.preventDefault(); await persistDraft(); const prompt = await api(projectUrl('/prompts'), 'POST', { name: $('new-prompt-name').value }); project.prompts.push(prompt); activateDraft(newDraftRecord(blankDraft(prompt.name, prompt.id), prompt.id)); $('prompt-name-dialog').close(); });
-  $('draft-list').onclick = safe(async e => { const b = e.target.closest('[data-draft]'); if (b) { await persistDraft(); activateDraft(draftBook.find(d => d.id === b.dataset.draft)); } });
+  $('draft-list').onclick = safe(async e => {
+    const deletion = e.target.closest('[data-delete-prompt]');
+    if (deletion) {
+      const owner = project.id, id = deletion.dataset.deletePrompt;
+      const prompt = project.prompts.find(p => p.id === id);
+      $('delete-prompt-description').textContent = `Delete “${prompt.name}”?${draftBook.some(d => d.promptId === id && d.dirty) ? ' It has edited drafts.' : ''}`;
+      const dialog = $('delete-prompt-dialog');
+      const result = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+      dialog.showModal();
+      if (await result !== 'delete' || project.id !== owner) return;
+      await persistDraft();
+      const deleted = await api(projectUrl('/prompts/' + id), 'DELETE');
+      Object.assign(prompt, deleted);
+      draftBook = draftBook.filter(d => d.promptId !== id);
+      if (activeDraft?.promptId === id) {
+        const next = project.prompts.find(p => !p.deletedAt);
+        if (next) { activeDraft = null; await selectPrompt(next.id); }
+        else {
+          activateDraft(newDraftRecord(blankDraft('Untitled prompt', null), null));
+        }
+      }
+      storeWindowDraft(); renderDraftList(); return;
+    }
+    const b = e.target.closest('[data-draft]');
+    if (b) { await persistDraft(); activateDraft(draftBook.find(d => d.id === b.dataset.draft)); }
+    const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt);
+  });
   $('cancel-history').onclick = () => { pendingHistory = null; $('history-dialog').close(); };
   $('open-history').onclick = openHistory;
   const renamePromptElement = safe(e => {

@@ -289,6 +289,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const prompt = { id: randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
           project.prompts.push(prompt); await store.save(project); return json(res, prompt, 201);
         }
+        if (req.method === 'DELETE' && parts[4]) {
+          const prompt = project.prompts.find(p => p.id === parts[4]); assert(prompt, 'Named prompt not found.', 404);
+          prompt.deletedAt ||= new Date().toISOString();
+          await store.save(project); return json(res, prompt);
+        }
         if (req.method === 'PATCH' && parts[4]) {
           const prompt = project.prompts.find(p => p.id === parts[4]); assert(prompt, 'Named prompt not found.', 404);
           const { name } = await jsonBody(req); assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
