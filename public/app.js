@@ -233,14 +233,16 @@ function highlightedReferenceIds() {
 }
 function renderReferenceHighlights() {
   const ids = highlightedReferenceIds();
+  const knownIds = new Set((project?.draft.assetAliases || []).map(alias => alias.id));
   document.querySelectorAll('.reference-editor').forEach(editor => {
     const input = editor.querySelector('input, textarea'), mirror = editor.querySelector('.reference-highlight');
     let matched = false;
-    mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-z][a-z0-9_-]*)/g).map(part => {
-      const mention = /^(.*)@([a-z][a-z0-9_-]*)$/s.exec(part);
+    mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-zA-Z0-9_][a-zA-Z0-9_-]*)/g).map(part => {
+      const mention = /^(.*)@([a-zA-Z0-9_][a-zA-Z0-9_-]*)$/s.exec(part);
       if (!mention) return escape(part);
       matched = true;
       const reference = `@${escape(mention[2])}`;
+      if (!knownIds.has(mention[2])) return escape(mention[1]) + `<span class="reference-missing">${reference}</span>`;
       return escape(mention[1]) + (ids.has(mention[2]) ? `<mark>${reference}</mark>` : `<span class="reference-mention">${reference}</span>`);
     }).join('') + (input.tagName === 'TEXTAREA' ? '\n' : '');
     editor.classList.toggle('has-highlight', matched);
