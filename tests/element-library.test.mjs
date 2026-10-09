@@ -13,7 +13,8 @@ const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplie
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
 test('stable element IDs preserve previous config and media; copies take only the selected version with new IDs', async t => {
   const { library } = await fixture(t);
-  const first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png, source: { type: 'local' } });
+  let first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png, source: { type: 'local' } });
+  first = await library.checkpoint(first.id);
   const second = await library.save({ ...value, name: 'Renamed', referenceId: 'subject' }, first.id, { name: 'two.png', mime: 'image/png', bytes: Buffer.from('different-media'), source: { type: 'local' } });
   assert.match(second.snippet, /@subject/); assert.match(second.sections[0].text, /@subject/);
   await assert.rejects(library.save({ hidden: true, baseVersionId: first.versionId }, first.id), /another window/);
@@ -28,6 +29,31 @@ test('stable element IDs preserve previous config and media; copies take only th
   assert.deepEqual(await readFile((await library.assetPath(copy.id, copy.versionId)).file), png);
   const currentCopy = await library.copy(first.id); assert.equal(currentCopy.referenceId, 'subject'); assert.equal((await library.versions(currentCopy.id)).length, 1);
   await assert.rejects(library.get('../escape'), /Invalid element/);
+});
+test('autosaves coalesce into one dirty version and only dirty uses create immutable archives', async t => {
+  const { library } = await fixture(t);
+  const first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
+  const changed = await library.save({ snippet: 'Working edit', baseConfigId: first.configId }, first.id);
+  assert.equal(changed.versionId, first.versionId); assert.equal(changed.version, 1); assert.equal(changed.dirty, true);
+  assert.equal((await library.versions(first.id)).length, 1);
+  await assert.rejects(library.save({ name: 'Stale', baseConfigId: first.configId }, first.id), /another window/);
+  const frozen = await library.checkpoint(first.id, changed.versionId, changed.configId);
+  assert.equal(frozen.dirty, false);
+  const archive = path.join(library.dir(first.id), 'archive', frozen.versionId, 'config.json');
+  const archiveBytes = await readFile(archive, 'utf8');
+  assert.deepEqual(await library.checkpoint(first.id), frozen);
+  assert.equal(await readFile(archive, 'utf8'), archiveBytes);
+  assert.deepEqual(await library.save({ name: frozen.name }, first.id), frozen);
+  const next = await library.save({ snippet: 'Second working edit' }, first.id, { name: 'two.png', mime: 'image/png', bytes: Buffer.from('replacement') });
+  assert.notEqual(next.versionId, frozen.versionId); assert.equal(next.version, 2);
+  const again = await library.save({ snippet: 'Third working edit' }, first.id);
+  assert.equal(again.versionId, next.versionId); assert.equal((await library.versions(first.id)).length, 2);
+  assert.deepEqual(await library.get(first.id, frozen.versionId), frozen);
+  assert.deepEqual(await readFile((await library.assetPath(first.id, frozen.versionId)).file), png);
+  await library.checkpoint(first.id);
+  assert.equal((await readdir(path.join(library.dir(first.id), 'archive'))).length, 2);
+  await library.checkpoint(first.id);
+  assert.equal((await readdir(path.join(library.dir(first.id), 'archive'))).length, 2);
 });
 test('prompt aliases remain independent and attaching again updates snippets/sections without duplication or mutation', async t => {
   const { library } = await fixture(t), element = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
@@ -68,6 +94,7 @@ test('asset-only replacement preserves prompt content and later prompt replaceme
 });
 test('Dropbox backup retries retain local versions and publish the current config after archive assets', async t => {
   const { library } = await fixture(t), first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
+  await library.checkpoint(first.id);
   const second = await library.save({ hidden: true }, first.id);
   const uploaded = new Map(), calls = []; let fail = true;
   const fetchMock = async (url, options) => {

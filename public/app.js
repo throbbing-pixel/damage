@@ -414,13 +414,47 @@ const libraryPreview = e => e.asset ? `/api/element-library/${e.id}/asset?versio
 function renderElementLibrary() {
   const query = $('search').value.toLowerCase(), showHidden = $('show-hidden-elements').checked;
   const elements = reusableElements.filter(e => (showHidden || !e.hidden) && `${e.name} ${e.referenceId}`.toLowerCase().includes(query));
-  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${editorElement?.id === e.id && elementEditorOpen ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}<span class="badge">v${e.version}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}<div class="row"><button data-edit-library="${e.id}" class="quiet">Edit</button><button data-use-library="${e.id}" class="quiet" ${!project ? 'disabled' : ''}>+ Prompt</button></div></div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
+  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${editorElement?.id === e.id && elementEditorOpen ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}<span class="badge">v${e.version}${e.dirty ? ' · DRAFT' : ''}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}<div class="row"><button data-edit-library="${e.id}" class="quiet">Edit</button><button data-use-library="${e.id}" class="quiet" ${!project ? 'disabled' : ''}>+ Prompt</button></div></div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
 }
 async function refreshElementLibrary() { reusableElements = await api('/api/element-library'); renderAssets(); }
+let elementSaveTimer, elementSavePromise = null, elementEditRevision = 0, elementSavedRevision = 0;
+function scheduleElementSave() {
+  if (!editorElement || $('element-title').disabled) return;
+  elementEditRevision++;
+  $('element-editor-status').textContent = 'Saving working draft…';
+  clearTimeout(elementSaveTimer);
+  elementSaveTimer = setTimeout(() => flushElementSave().catch(error => { $('element-editor-status').textContent = 'Not saved: ' + error.message; }), 500);
+}
+async function flushElementSave() {
+  clearTimeout(elementSaveTimer);
+  if (elementSavePromise) await elementSavePromise;
+  if (elementSavedRevision === elementEditRevision || !editorElement) return;
+  const revision = elementEditRevision, id = editorElement.id, source = editorSource;
+  const value = { baseVersionId: editorElement.versionId, baseConfigId: editorElement.configId, name: $('element-title').value, referenceId: $('element-default-id').value.trim().replace(/^@/, ''), snippet: $('element-snippet').value, sections: structuredClone(editorSections), hidden: $('element-hidden').checked, ...(source !== undefined ? { source } : {}) };
+  elementSavePromise = (async () => {
+    const saved = await api('/api/element-library/' + id, 'PATCH', value);
+    editorElement = saved; elementSavedRevision = revision;
+    if (editorSource === source) editorSource = undefined;
+    reusableElements = await api('/api/element-library');
+    editorVersions = await api(`/api/element-library/${id}/versions`);
+    renderElementLibrary();
+    if (revision === elementEditRevision) {
+      // Reflect ID remapping without interrupting active text edits.
+      if ($('element-snippet').value !== saved.snippet) $('element-snippet').value = saved.snippet;
+      if (JSON.stringify(editorSections.map(s => [s.title, s.text])) !== JSON.stringify(saved.sections.map(s => [s.title, s.text]))) { editorSections = structuredClone(saved.sections); renderEditorSections(); } else editorSections = structuredClone(saved.sections);
+      $('element-version-choice').innerHTML = editorVersions.map((v, i) => `<option value="${v.versionId}">v${v.version} · ${i === 0 ? v.dirty ? 'Working draft' : 'Used' : 'Archived'}</option>`).join('');
+      $('element-stable-id').textContent = `Element UUID: ${saved.id}\nConfig UUID: ${saved.configId}\nVersion UUID: ${saved.versionId}\nAsset UUID: ${saved.asset?.id || 'No asset'}`;
+      $('element-editor-status').textContent = saved.backup.state === 'synced' ? 'Working draft autosaved and backed up. Archived when used in a prompt.' : 'Working draft autosaved locally. Dropbox backup pending.';
+    }
+  })();
+  try { await elementSavePromise; } finally { elementSavePromise = null; }
+  if (elementSavedRevision !== elementEditRevision) await flushElementSave();
+}
 async function useLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');
+  await flushElementSave();
   const projectId = project.id, draftId = activeDraft.id;
-  const e = await api(`/api/element-library/${id}${versionId ? '?version=' + versionId : ''}`);
+  let e = await api(`/api/element-library/${id}${versionId ? '?version=' + versionId : ''}`);
   let updatePrompts = true;
   if (targetId) {
     $('replace-element-description').textContent = `Replace @${targetId} with ${e.name}? Its prompt ID stays @${targetId}. Imported prompt references will use that ID.`;
@@ -434,7 +468,12 @@ async function useLibraryElement(id, targetId, versionId) {
     updatePrompts = choice === 'prompts';
   }
   if (project?.id !== projectId || activeDraft?.id !== draftId) throw new Error('The active prompt changed. Drop the element again.');
+  attachLibraryElement(project.draft, e, targetId, { updatePrompts }); // Validate limits before freezing the working version.
+  e = await api(`/api/element-library/${id}/use`, 'POST', { versionId: e.versionId, configId: e.configId });
+  if (project?.id !== projectId || activeDraft?.id !== draftId) throw new Error('The active prompt changed. Drop the element again.');
   project.draft = attachLibraryElement(project.draft, e, targetId, { updatePrompts });
+  if (editorElement?.id === e.id && editorElement.versionId === e.versionId) { editorVersions = await api(`/api/element-library/${e.id}/versions`); fillElementEditor(e); }
+  await refreshElementLibrary();
   selectedElement = targetId || project.draft.assetAliases.at(-1).id;
   renderSections(); updateDraft(); renderReferences();
   toast(`${e.name} v${e.version} attached as @${selectedElement}.`);
@@ -449,12 +488,13 @@ function renderEditorAssets() {
   $('element-editor-asset').innerHTML = !url ? '<span>Drop an asset here, import a file, or select one below</span>' : mime?.startsWith('image/') ? `<img src="${escape(url)}" alt="Element asset">` : mime?.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
 }
 function fillElementEditor(element) {
+  elementEditRevision = elementSavedRevision = 0;
   editorElement = element; editorSource = undefined; editorSections = structuredClone(element?.sections || []);
   const archived = Boolean(element && editorVersions[0]?.versionId !== element.versionId);
   $('element-editor-heading').textContent = archived ? 'Archived element version' : 'Selected element';
   $('element-title').value = element?.name || ''; $('element-default-id').value = element?.referenceId || ''; $('element-snippet').value = element?.snippet || ''; $('element-hidden').checked = Boolean(element?.hidden);
   $('element-stable-id').textContent = element ? `Element UUID: ${element.id}\nConfig UUID: ${element.configId}\nVersion UUID: ${element.versionId}\nAsset UUID: ${element.asset?.id || 'No asset'}` : 'Stable element, config, version and asset IDs are created when saved.';
-  $('element-version-choice').innerHTML = editorVersions.length ? editorVersions.map((v, i) => `<option value="${v.versionId}" ${v.versionId === element?.versionId ? 'selected' : ''}>v${v.version} · ${new Date(v.updatedAt).toLocaleString()}${i === 0 ? ' · Current' : ' · Archived'}</option>`).join('') : '<option>New element</option>';
+  $('element-version-choice').innerHTML = editorVersions.length ? editorVersions.map((v, i) => `<option value="${v.versionId}" ${v.versionId === element?.versionId ? 'selected' : ''}>v${v.version} · ${new Date(v.updatedAt).toLocaleString()}${i === 0 ? v.dirty ? ' · Working draft' : ' · Used' : ' · Archived'}</option>`).join('') : '<option>New element</option>';
   const backup = reusableElements.find(e => e.id === element?.id)?.backup;
   $('element-backup-status').textContent = element ? backup?.state === 'synced' ? `Dropbox backup synced · ${backup.path}` : `Local copy saved · Dropbox backup pending${backup?.error ? ': ' + backup.error : ''}` : 'Saved locally first, then backed up to the configured Dropbox folder.';
   renderEditorSections(); renderEditorAssets();
@@ -462,21 +502,22 @@ function fillElementEditor(element) {
   $('element-editor-sections').querySelectorAll('input,textarea,button').forEach(input => input.disabled = archived);
   $('element-save').hidden = archived;
   $('element-copy').disabled = !element; $('element-use').disabled = !element || !project; $('element-retry-backup').disabled = !element; $('element-version-choice').disabled = !element;
-  $('element-editor-status').textContent = archived ? 'Archived versions are immutable. Copy this version to create a new element.' : '';
+  $('element-editor-status').textContent = archived ? 'Archived versions are immutable. Copy this version to create a new element.' : element?.dirty ? 'Working draft autosaved. Archived when used in a prompt.' : 'Used version preserved. New edits autosave into a working draft.';
 }
 async function openElementEditor(id, versionId) {
+  await flushElementSave();
   editorVersions = id ? await api(`/api/element-library/${id}/versions`) : [];
   fillElementEditor(id ? editorVersions.find(v => v.versionId === versionId) || editorVersions[0] : null);
   elementEditorOpen = true; $('element-editor').hidden = false; showWorkspace('assets'); renderPreview(); renderElementLibrary();
 }
 function showElementCategory() { folder = 'elements'; tab = 'assets'; $('search').value = ''; showWorkspace('assets'); renderAssets(); }
-function closeElementEditor() { elementEditorOpen = false; $('element-editor').hidden = true; renderPreview(); renderElementLibrary(); }
+async function closeElementEditor() { await flushElementSave(); elementEditorOpen = false; $('element-editor').hidden = true; renderPreview(); renderElementLibrary(); }
 function setEditorSource(assetId, humanId) {
   if (!elementEditorOpen || $('element-save').hidden) throw new Error('Choose a current element version to replace its asset.');
   const asset = humanId ? libraryAssets.find(a => a.id === humanId) : project?.assets.find(a => a.id === assetId);
   if (!asset) throw new Error('Asset is no longer available.');
   editorSource = { type: humanId ? 'human' : 'local', assetId: asset.id, ...(humanId ? {} : { projectId: project.id }), mediaType: humanId ? asset.type : asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image' };
-  renderEditorAssets(); $('element-editor-status').textContent = 'Asset changed. Save element to create a new version.';
+  renderEditorAssets(); scheduleElementSave();
 }
 function setupElementLibrary() {
  $('show-hidden-elements').onchange = renderAssets;
@@ -495,41 +536,35 @@ function setupElementLibrary() {
     const card = e.target.closest('[data-library-element]'); if (card) await openElementEditor(card.dataset.libraryElement);
   });
   $('element-library-grid').ondragstart = e => { const card = e.target.closest('[data-library-element]'); if (card) e.dataTransfer.setData('application/x-damage-element', card.dataset.libraryElement); };
+  $('element-editor-form').addEventListener('input', e => { if (e.target.matches('#element-title, #element-default-id, #element-snippet, [data-template-title], [data-template-text]')) scheduleElementSave(); });
+  $('element-hidden').addEventListener('change', scheduleElementSave);
   $('element-editor-sections').oninput = e => { const row = e.target.closest('[data-template-section]'); if (row) editorSections[row.dataset.templateSection][e.target.matches('[data-template-title]') ? 'title' : 'text'] = e.target.value; };
-  $('element-editor-sections').onclick = e => { const remove = e.target.closest('[data-template-remove]'); if (remove) { editorSections.splice(Number(remove.dataset.templateRemove), 1); renderEditorSections(); } };
-  $('element-add-section').onclick = () => { if (editorSections.length >= 19) return toast('Use up to 19 element sections.', true); editorSections.push({ id: crypto.randomUUID(), title: '', text: '' }); renderEditorSections(); };
+  $('element-editor-sections').onclick = e => { const remove = e.target.closest('[data-template-remove]'); if (remove) { editorSections.splice(Number(remove.dataset.templateRemove), 1); renderEditorSections(); scheduleElementSave(); } };
+  $('element-add-section').onclick = () => { if (editorSections.length >= 19) return toast('Use up to 19 element sections.', true); editorSections.push({ id: crypto.randomUUID(), title: '', text: '' }); renderEditorSections(); scheduleElementSave(); };
   $('element-title').oninput = () => { if (!editorElement) $('element-default-id').value = elementIdFromFilename($('element-title').value, []); };
   $('element-asset-choice').onchange = () => {
     const [type, id] = $('element-asset-choice').value.split(':'); if (!id) { editorSource = undefined; return renderEditorAssets(); }
     const a = type === 'human' ? libraryAssets.find(a => a.id === id) : project.assets.find(a => a.id === id);
-    editorSource = { type, assetId: id, ...(type === 'local' ? { projectId: project.id } : {}), mediaType: type === 'human' ? a.type : a.mime.startsWith('video/') ? 'Video' : a.mime.startsWith('audio/') ? 'Audio' : 'Image' }; renderEditorAssets();
+    editorSource = { type, assetId: id, ...(type === 'local' ? { projectId: project.id } : {}), mediaType: type === 'human' ? a.type : a.mime.startsWith('video/') ? 'Video' : a.mime.startsWith('audio/') ? 'Audio' : 'Image' }; renderEditorAssets(); scheduleElementSave();
   };
   $('element-load-humans').onclick = safe(async () => { await loadHumanTray(); renderEditorAssets(); });
-  $('element-clear-asset').onclick = () => { editorSource = null; renderEditorAssets(); };
+  $('element-clear-asset').onclick = () => { editorSource = null; renderEditorAssets(); scheduleElementSave(); };
   async function uploadEditorAsset(file) {
     if (!project) throw new Error('Choose a project to import this asset.');
     const response = await fetch(projectUrl('/assets') + '?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
     const asset = await response.json(); if (!response.ok) throw new Error(asset.error);
-    await refreshProject(); editorSource = { type: 'local', projectId: project.id, assetId: asset.id, mediaType: asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image' }; renderEditorAssets();
+    await refreshProject(); editorSource = { type: 'local', projectId: project.id, assetId: asset.id, mediaType: asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image' }; renderEditorAssets(); scheduleElementSave();
   }
   $('element-upload').onclick = () => $('element-upload-input').click();
   $('element-upload-input').onchange = safe(async e => { if (e.target.files[0]) await uploadEditorAsset(e.target.files[0]); e.target.value = ''; });
   $('element-editor-asset').ondragover = e => { if (!$('element-save').hidden) { e.preventDefault(); $('element-editor-asset').classList.add('dragging'); } };
   $('element-editor-asset').ondragleave = () => $('element-editor-asset').classList.remove('dragging');
   $('element-editor-asset').ondrop = safe(async e => { e.preventDefault(); e.stopPropagation(); $('element-editor-asset').classList.remove('dragging'); if ($('element-save').hidden) return; const assetId = e.dataTransfer.getData('application/x-damage-asset'), humanId = e.dataTransfer.getData('application/x-damage-human'); if (assetId || humanId) return setEditorSource(assetId, humanId); if (e.dataTransfer.files.length !== 1) throw new Error('Drop one asset onto the element.'); await uploadEditorAsset(e.dataTransfer.files[0]); });
-  $('element-editor-form').onsubmit = safe(async e => {
-    e.preventDefault(); $('element-save').disabled = true; $('element-editor-status').textContent = 'Saving locally and backing up to Dropbox…';
-    try {
-      const value = { baseVersionId: editorElement?.versionId, name: $('element-title').value, referenceId: $('element-default-id').value.trim().replace(/^@/, ''), snippet: $('element-snippet').value, sections: editorSections, hidden: $('element-hidden').checked, ...(editorSource !== undefined ? { source: editorSource } : {}) };
-      const saved = await api('/api/element-library' + (editorElement ? '/' + editorElement.id : ''), editorElement ? 'PATCH' : 'POST', value);
-      await refreshElementLibrary(); editorVersions = await api(`/api/element-library/${saved.id}/versions`); fillElementEditor(saved); $('element-editor-status').textContent = saved.backup.state === 'synced' ? 'Saved and backed up to Dropbox.' : 'Saved locally. Dropbox backup is pending; use Retry backup.';
-    } catch (error) { $('element-editor-status').textContent = error.message; throw error; }
-    finally { $('element-save').disabled = false; }
-  });
-  $('element-version-choice').onchange = () => fillElementEditor(editorVersions.find(v => v.versionId === $('element-version-choice').value));
-  $('element-copy').onclick = safe(async () => { $('element-copy').disabled = true; try { const copy = await api(`/api/element-library/${editorElement.id}/copy`, 'POST', { versionId: editorElement.versionId }); await refreshElementLibrary(); await openElementEditor(copy.id); } finally { $('element-copy').disabled = false; } });
-  $('element-retry-backup').onclick = safe(async () => { $('element-retry-backup').disabled = true; try { await api(`/api/element-library/${editorElement.id}/backup`, 'POST', {}); await refreshElementLibrary(); fillElementEditor(editorElement); } finally { $('element-retry-backup').disabled = false; } });
-  $('element-use').onclick = safe(async () => { await useLibraryElement(editorElement.id, null, editorElement.versionId); showWorkspace('composer'); });
+  $('element-editor-form').onsubmit = safe(async e => { e.preventDefault(); await flushElementSave(); });
+  $('element-version-choice').onchange = safe(async () => { const versionId = $('element-version-choice').value; await flushElementSave(); fillElementEditor(editorVersions.find(v => v.versionId === versionId)); });
+  $('element-copy').onclick = safe(async () => { $('element-copy').disabled = true; try { await flushElementSave(); const copy = await api(`/api/element-library/${editorElement.id}/copy`, 'POST', { versionId: editorElement.versionId }); await refreshElementLibrary(); await openElementEditor(copy.id); } finally { $('element-copy').disabled = false; } });
+  $('element-retry-backup').onclick = safe(async () => { $('element-retry-backup').disabled = true; try { await flushElementSave(); await api(`/api/element-library/${editorElement.id}/backup`, 'POST', {}); await refreshElementLibrary(); fillElementEditor(editorElement); } finally { $('element-retry-backup').disabled = false; } });
+  $('element-use').onclick = safe(async () => { await flushElementSave(); await useLibraryElement(editorElement.id, null, editorElement.versionId); showWorkspace('composer'); });
   $('prompt-assets').ondblclick = safe(async e => { const tile = e.target.closest('[data-alias]'); const alias = tile && project.draft.assetAliases[tile.dataset.alias]; if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
 }
 
@@ -737,7 +772,7 @@ async function start() {
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }
   });
-  document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.dataset.close === 'element-editor' ? closeElementEditor() : $(button.dataset.close).close());
+  document.querySelectorAll('[data-close]').forEach(button => button.onclick = safe(() => button.dataset.close === 'element-editor' ? closeElementEditor() : $(button.dataset.close).close()));
   $('project-form').onsubmit = safe(async event => {
     event.preventDefault(); const name = $('new-project-name').value.trim();
     const created = await api('/api/projects', 'POST', { name }); projects = await api('/api/projects'); await selectProject(created.id);

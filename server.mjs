@@ -160,6 +160,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         }
         return json(res, await elementLibrary.get(id, url.searchParams.get('version')));
       }
+      if (req.method === 'POST' && parts[3] === 'use') { const value = await jsonBody(req); return json(res, await backupElement(await elementLibrary.checkpoint(id, value.versionId, value.configId))); }
       if (req.method === 'POST' && parts[3] === 'backup') return json(res, await backupElement(await elementLibrary.get(id), true));
       if (req.method === 'POST' && parts[3] === 'copy') return json(res, await backupElement(await elementLibrary.copy(id, (await jsonBody(req)).versionId)), 201);
       if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
