@@ -139,3 +139,9 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .section-add-bar{margin:0 -18px 14px}.section-add-bar #add-section{display:flex;width:100%;height:34px;margin:0;padding:8px 12px;border:0;border-bottom:1px solid #84ebc944;border-radius:0;background:#263b3f;font-size:11px;box-shadow:0 7px 9px -6px #0007;transition:none}
 .section-add-bar #add-section:hover{background:#2b3c41}
 #prompt-sections>.prompt-section:last-child,#prompt-sections>.reference-roles-group:last-child{margin-bottom:0}
+
+/* Owned text reads as element content until the editor receives focus. */
+.prompt-section .reference-body.inline-owned-text{background:transparent}
+.prompt-section .inline-owned-text textarea[data-section-text]{border-color:transparent;cursor:text}
+.prompt-section .reference-body.inline-owned-text:focus-within{background:#101a20}
+.prompt-section .inline-owned-text textarea[data-section-text]:focus{border-color:var(--line)}
