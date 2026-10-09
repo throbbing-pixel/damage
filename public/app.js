@@ -2,7 +2,7 @@ import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFil
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
-let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets';
+let projects = [], project = null, config, folder = 'elements', selected = null, activeTag = '', tab = 'assets';
 let workspaceMode = 'composer';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
@@ -332,7 +332,7 @@ function renderJobs() {
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); renderElementLibrary(); }
 async function selectProject(id) {
   if (project) await persistDraft();
-  project = await api(projectUrl('', id)); project.prompts ||= []; selected = null; activeTag = ''; folder = 'all'; $('search').value = '';
+  project = await api(projectUrl('', id)); project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
   if (!project.prompts.length) { const prompt = await api(projectUrl('/prompts'), 'POST', { name: 'Untitled prompt' }); project.prompts.push(prompt); }
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
   const latest = project.jobs.find(j => j.draft.promptId === project.prompts[0].id);
