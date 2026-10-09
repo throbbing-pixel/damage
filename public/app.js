@@ -215,13 +215,15 @@ function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video><span class="element-video-badge">VIDEO</span>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label>${alias.source === 'element' ? `<small class="prompt-element-version">${escape(alias.elementTitle)} · v${alias.elementVersion} <button data-inspect-element title="View pinned element version">↗</button></small>` : ''}</article>`;
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video><span class="element-video-badge">VIDEO</span>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
   updateElementSelection();
 }
 function updateElementSelection() {
   if (!project?.draft.assetAliases.some(a => a.id === selectedElement)) selectedElement = null;
   $('delete-element').disabled = !selectedElement;
+  const alias = project?.draft.assetAliases.find(a => a.id === selectedElement);
+  $('edit-prompt-element').disabled = alias?.source !== 'element';
   document.querySelectorAll('[data-element-id]').forEach(tile => tile.classList.toggle('selected', tile.dataset.elementId === selectedElement));
   renderReferenceHighlights();
 }
@@ -639,6 +641,7 @@ async function start() {
     };
   }
   $('add-element').onclick = safe(() => addEmptyElement());
+  $('edit-prompt-element').onclick = safe(async () => { const alias = project?.draft.assetAliases.find(a => a.id === selectedElement); if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
   $('delete-element').onclick = () => {
     if (!selectedElement) return;
     try { project.draft = removePromptElement(project.draft, selectedElement); selectedElement = null; updateDraft(); renderReferences(); }
@@ -658,7 +661,7 @@ async function start() {
   });
   $('prompt-assets').addEventListener('change', renamePromptElement);
   $('prompt-assets').addEventListener('focusout', renamePromptElement);
-  $('prompt-assets').onclick = safe(async e => { if (e.target.closest('[data-inspect-element]')) { const tile = e.target.closest('[data-alias]'), alias = project.draft.assetAliases[tile.dataset.alias]; return openElementEditor(alias.elementId, alias.elementVersionId); } const tile = e.target.closest('[data-element-id]'); selectedElement = tile?.dataset.elementId || null; updateElementSelection(); });
+  $('prompt-assets').onclick = safe(async e => { const tile = e.target.closest('[data-element-id]'); selectedElement = tile?.dataset.elementId || null; updateElementSelection(); });
   $('prompt-assets').onfocusin = e => { const tile = e.target.closest('[data-element-id]'); if (tile) { selectedElement = tile.dataset.elementId; updateElementSelection(); } };
   $('asset-grid').ondragstart = e => { const card = e.target.closest('[data-asset], [data-human-asset]'); if (card?.draggable) e.dataTransfer.setData(card.dataset.humanAsset ? 'application/x-damage-human' : 'application/x-damage-asset', card.dataset.humanAsset || card.dataset.asset); };
   const acceptsElementDrop = e => e.target.closest('#prompt-assets, #element-drop-bucket') && Array.from(e.dataTransfer.types).some(t => ['Files', 'application/x-damage-asset', 'application/x-damage-human', 'application/x-damage-element', 'application/x-damage-elements'].includes(t));

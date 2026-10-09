@@ -91,7 +91,7 @@ export function attachLibraryElement(draft, element, targetId, { updatePrompts =
     if (snippet) {
       let roles = next.sections.find(s => s.title.trim().toUpperCase() === 'REFERENCE ROLES');
       if (!roles) { roles = { id: crypto.randomUUID(), title: 'REFERENCE ROLES', text: '' }; next.sections.unshift(roles); }
-      roles.text = [roles.text.trim(), snippet].filter(Boolean).join('\n\n');
+      roles.text = [roles.text.trim(), snippet].filter(Boolean).join('\n');
       alias.referenceSectionId = roles.id;
     }
     next.sections.push(...element.sections.map(s => ({ id: crypto.randomUUID(), title: textFor(s.title), text: textFor(s.text), elementBindingId: alias.bindingId, elementSectionId: s.id })));

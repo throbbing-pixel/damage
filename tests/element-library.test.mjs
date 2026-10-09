@@ -83,6 +83,8 @@ test('asset-only replacement preserves prompt content and later prompt replaceme
   assert.equal(assetOnly.assetAliases[0].elementId, incoming.id);
   assert.equal(assetOnly.assetAliases[0].assetId, incoming.asset.id);
   assert.equal(assetOnly.assetAliases[0].id, 'subject');
+  const combined = attachLibraryElement(attached, incoming);
+  assert.equal(combined.sections[0].text, '@subject supplies appearance.\n@blue-guy replaces appearance.');
   const full = attachLibraryElement(assetOnly, incoming, 'subject');
   assert.equal(full.sections.length, attached.sections.length);
   assert.match(full.sections[0].text, /@subject replaces appearance/);
