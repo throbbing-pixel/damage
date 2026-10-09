@@ -984,23 +984,32 @@ async function start() {
     [...document.querySelectorAll('[data-section-id]')].find(b => b.dataset.sectionId === section.id).querySelector('textarea').focus();
   }
   $('add-section').onclick = () => addSection();
+  const selectSectionOwner = row => {
+    const section = row && project?.draft.sections[Number(row.dataset.section)];
+    selectedElement = sectionOwner(section)?.id || null;
+    selected = null; selectedHumanAsset = null; updateElementSelection();
+  };
+  $('prompt-sections').addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button,a,.section-mentions,.section-divider-insert')) return;
+    const row = e.target.closest('[data-section]'); if (!row) return;
+    const active = document.activeElement;
+    const editingRow = active?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? active.closest('[data-section]') : null;
+    if (editingRow && editingRow !== row) {
+      e.preventDefault(); active.blur();
+      selectSectionOwner(row); updatePromptReferenceFocus();
+    }
+  }, true);
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
   document.addEventListener('focusin', e => {
     const input = e.target.closest('#prompt-sections [data-section-text], #prompt-sections [data-section-title]');
-    const section = input && project?.draft.sections[Number(input.closest('[data-section]').dataset.section)];
-    const owner = section && sectionOwner(section);
-    if (owner) { selectedElement = owner.id; selected = null; selectedHumanAsset = null; updateElementSelection(); }
+    if (input) selectSectionOwner(input.closest('[data-section]'));
     updatePromptReferenceFocus();
   });
   document.addEventListener('focusout', () => requestAnimationFrame(updatePromptReferenceFocus));
   $('prompt-sections').addEventListener('click', e => {
-    const input = e.target.closest('[data-section-text], [data-section-title]');
-    if (!input) return;
-    const section = project.draft.sections[Number(input.closest('[data-section]').dataset.section)];
-    const id = sectionOwner(section)?.id || referenceIdAt(input.value, input.selectionStart);
-    if (!project.draft.assetAliases.some(alias => alias.id === id)) return;
-    selectedElement = id; selected = null; selectedHumanAsset = null;
-    updateElementSelection();
+    if (e.target.closest('button,a,.section-mentions,.section-divider-insert')) return;
+    const row = e.target.closest('[data-section]');
+    if (row) selectSectionOwner(row);
   });
   $('prompt-sections').addEventListener('pointermove', hoverPromptReference);
   $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; updatePromptReferenceFocus(); });
