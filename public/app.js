@@ -236,7 +236,8 @@ function updatePromptReferenceFocus() {
   const input = document.activeElement;
   const cursorId = input?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? referenceIdAt(input.value, input.selectionStart) : null;
   const id = hoveredReferenceId || cursorId;
-  document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => tile.classList.toggle('reference-active', tile.dataset.elementId === id));
+  document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => tile.classList.toggle('reference-active', tile.dataset.elementId === id && tile.dataset.elementId !== selectedElement));
+  document.querySelectorAll('.reference-highlight mark, .reference-highlight .reference-mention').forEach(token => token.classList.toggle('reference-engaged', token.textContent === '@' + id));
 }
 function hoverPromptReference(event) {
   referencePointer = { editor: event.target.closest('.reference-editor'), x: event.clientX, y: event.clientY };
@@ -751,6 +752,14 @@ async function start() {
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
   document.addEventListener('focusin', updatePromptReferenceFocus);
   document.addEventListener('focusout', () => requestAnimationFrame(updatePromptReferenceFocus));
+  $('prompt-sections').addEventListener('click', e => {
+    const input = e.target.closest('[data-section-text], [data-section-title]');
+    if (!input) return;
+    const id = referenceIdAt(input.value, input.selectionStart);
+    if (!project.draft.assetAliases.some(alias => alias.id === id)) return;
+    selectedElement = id; selected = null; selectedHumanAsset = null;
+    updateElementSelection();
+  });
   $('prompt-sections').addEventListener('pointermove', hoverPromptReference);
   $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; updatePromptReferenceFocus(); });
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
