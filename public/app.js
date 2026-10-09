@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSection, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -518,36 +518,47 @@ function updateOwnedSyncStatuses() {
 }
 let sectionDrag = null;
 function setupSectionDrag() {
-  const clearDrag = () => document.querySelectorAll('.section-drop-before,.section-drop-after,.section-dragging').forEach(s => s.classList.remove('section-drop-before', 'section-drop-after', 'section-dragging'));
+  const clearDrag = () => document.querySelectorAll('.section-dragging').forEach(s => s.classList.remove('section-dragging'));
   $('prompt-sections').addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.target.closest('input,textarea,button,a,.section-mentions') || !project || !activeDraft) return;
     const row = e.target.closest('[data-section-id], [data-reference-group]'); if (!row) return;
     const ids = row.hasAttribute('data-reference-group') ? project.draft.sections.filter(isReferenceRoleSection).map(s => s.id) : [row.dataset.sectionId];
     if (!ids.length) return;
-    sectionDrag = { ids, row, projectId: project.id, draftId: activeDraft.id, x: e.clientX, y: e.clientY, moved: false };
+    sectionDrag = { ids, row, sections: [...project.draft.sections], projectId: project.id, draftId: activeDraft.id, x: e.clientX, y: e.clientY, lastY: e.clientY, moved: false, changed: false };
     e.preventDefault();
   });
   document.addEventListener('pointermove', e => {
-    if (!sectionDrag) return;
-    if (!sectionDrag.moved && Math.hypot(e.clientX - sectionDrag.x, e.clientY - sectionDrag.y) < 5) return;
-    sectionDrag.moved = true; e.preventDefault();
-    clearDrag(); sectionDrag.row.classList.add('section-dragging');
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.prompt-section:not(.reference-role-item), [data-reference-group]');
-    if (!target || target === sectionDrag.row || sectionDrag.row.contains(target)) { sectionDrag.target = null; return; }
-    sectionDrag.after = e.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
-    const refs = project.draft.sections.filter(isReferenceRoleSection);
-    sectionDrag.target = target.hasAttribute('data-reference-group') ? refs.at(sectionDrag.after ? -1 : 0)?.id : target.dataset.sectionId;
-    if (!sectionDrag.target || sectionDrag.ids.includes(sectionDrag.target)) { sectionDrag.target = null; return; }
-    target.classList.add(sectionDrag.after ? 'section-drop-after' : 'section-drop-before');
+    const drag = sectionDrag; if (!drag) return;
+    if (project?.id !== drag.projectId || activeDraft?.id !== drag.draftId || !drag.row.isConnected) { sectionDrag = null; clearDrag(); return; }
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    const direction = Math.sign(e.clientY - drag.lastY); drag.lastY = e.clientY;
+    drag.moved = true; e.preventDefault(); drag.row.classList.add('section-dragging');
+    const selector = drag.row.classList.contains('reference-role-item') ? '.reference-role-item' : '.prompt-section:not(.reference-role-item), [data-reference-group]';
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(selector);
+    if (!target || target === drag.row || target.parentNode !== drag.row.parentNode) return;
+    const after = e.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
+    // Move only in the pointer's direction so changing row heights cannot bounce it back.
+    if (after ? direction <= 0 : direction >= 0) return;
+    const refs = drag.sections.filter(isReferenceRoleSection);
+    const targetId = target.hasAttribute('data-reference-group') ? refs.at(after ? -1 : 0)?.id : target.dataset.sectionId;
+    if (!targetId || drag.ids.includes(targetId)) return;
+    const next = reorderPromptSections(drag.sections, drag.ids, targetId, after);
+    if (next.every((s, i) => s.id === drag.sections[i].id)) return;
+    drag.sections = next; drag.changed = true;
+    target.parentNode.insertBefore(drag.row, after ? target.nextSibling : target);
   });
   document.addEventListener('pointerup', () => {
     const drag = sectionDrag; sectionDrag = null; clearDrag();
-    if (!drag?.moved || !drag.target || project?.id !== drag.projectId || activeDraft?.id !== drag.draftId) return;
-    project.draft.sections = reorderPromptSections(project.draft.sections, drag.ids, drag.target, drag.after);
+    if (!drag?.changed || project?.id !== drag.projectId || activeDraft?.id !== drag.draftId) return;
+    if (drag.sections.every((s, i) => s.id === project.draft.sections[i]?.id)) { renderSections(); return; }
+    project.draft.sections = drag.sections;
     renderSections(); updateDraft();
     for (const id of drag.ids) scheduleOwnedSection(project.draft.sections.find(s => s.id === id));
   });
-  document.addEventListener('pointercancel', () => { sectionDrag = null; clearDrag(); });
+  document.addEventListener('pointercancel', () => {
+    const drag = sectionDrag; sectionDrag = null; clearDrag();
+    if (drag?.changed && project?.id === drag.projectId && activeDraft?.id === drag.draftId) renderSections();
+  });
 }
 const foldedSections = new Set();
 function sectionOwner(section) { if (!section?.elementBindingId) return null; return project?.draft.assetAliases.find(a => a.bindingId === section.elementBindingId); }
