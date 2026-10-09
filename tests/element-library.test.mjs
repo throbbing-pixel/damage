@@ -45,6 +45,27 @@ test('prompt aliases remain independent and attaching again updates snippets/sec
   assert.equal(replaced.assetAliases[0].id, 'person');
   assert.throws(() => attachLibraryElement({ ...original, sections: Array.from({ length: 20 }, (_, i) => ({ id: String(i), title: '', text: '' })) }, element, 'subject'), /20-section/);
 });
+test('asset-only replacement preserves prompt content and later prompt replacement maps incoming references to the existing alias', async t => {
+  const { library } = await fixture(t);
+  const first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
+  const incoming = await library.save({ ...value, name: 'Replacement', referenceId: 'blue-guy', snippet: '@blue-guy replaces appearance.', sections: [{ title: 'ACTION @blue-guy', text: '@blue-guy runs beside @blue-guy-extra.' }] }, null, { name: 'two.png', mime: 'image/png', bytes: png });
+  const original = { ...defaultDraft(), sections: [{ id: 'camera', title: 'CAMERA', text: 'Follow @subject.' }], assetAliases: [{ id: 'subject', assetId: '' }] };
+  const attached = attachLibraryElement(original, first, 'subject');
+  const assetOnly = attachLibraryElement(attached, incoming, 'subject', { updatePrompts: false });
+  assert.deepEqual(assetOnly.sections, attached.sections);
+  assert.equal(assetOnly.assetAliases[0].injectedSnippet, attached.assetAliases[0].injectedSnippet);
+  assert.equal(assetOnly.assetAliases[0].elementId, incoming.id);
+  assert.equal(assetOnly.assetAliases[0].assetId, incoming.asset.id);
+  assert.equal(assetOnly.assetAliases[0].id, 'subject');
+  const full = attachLibraryElement(assetOnly, incoming, 'subject');
+  assert.equal(full.sections.length, attached.sections.length);
+  assert.match(full.sections[0].text, /@subject replaces appearance/);
+  assert.doesNotMatch(full.sections[0].text, /supplies appearance/);
+  assert.equal(full.sections.at(-1).title, 'ACTION @subject');
+  assert.equal(full.sections.at(-1).text, '@subject runs beside @blue-guy-extra.');
+  assert.equal(full.sections.find(s => s.id === 'camera').text, 'Follow @subject.');
+  assert.match(attached.sections[0].text, /supplies appearance/);
+});
 test('Dropbox backup retries retain local versions and publish the current config after archive assets', async t => {
   const { library } = await fixture(t), first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
   const second = await library.save({ hidden: true }, first.id);

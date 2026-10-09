@@ -68,7 +68,7 @@ export function addMissingPasteElements(draft, text) {
 }
 
 // Prompt aliases belong to the prompt; persistent UUIDs identify reusable elements.
-export function attachLibraryElement(draft, element, targetId) {
+export function attachLibraryElement(draft, element, targetId, { updatePrompts = true } = {}) {
   let next = structuredClone(draft);
   let alias = targetId ? next.assetAliases.find(a => a.id === targetId) : null;
   if (targetId && !alias) throw new Error('Prompt element no longer exists.');
@@ -78,24 +78,27 @@ export function attachLibraryElement(draft, element, targetId) {
     next.assetAliases.push(alias);
   }
   alias.bindingId ||= crypto.randomUUID();
-  const textFor = text => replaceAlias(text, element.referenceId, alias.id);
-  const renderedSnippet = textFor(element.snippet).trim();
-  const snippet = renderedSnippet ? renderedSnippet.startsWith('@' + alias.id) ? renderedSnippet : `@${alias.id}: ${renderedSnippet}` : '';
-  // Remove only the previously injected text, leaving other reference notes intact.
-  if (alias.injectedSnippet) {
-    const section = next.sections.find(s => s.id === alias.referenceSectionId);
-    if (section) section.text = section.text.replace(alias.injectedSnippet, '').trim();
+  if (updatePrompts) {
+    const textFor = text => replaceAlias(text, element.referenceId, alias.id);
+    const renderedSnippet = textFor(element.snippet).trim();
+    const snippet = renderedSnippet ? renderedSnippet.startsWith('@' + alias.id) ? renderedSnippet : `@${alias.id}: ${renderedSnippet}` : '';
+    // Remove only the previously injected text, leaving other reference notes intact.
+    if (alias.injectedSnippet) {
+      const section = next.sections.find(s => s.id === alias.referenceSectionId);
+      if (section) section.text = section.text.replace(alias.injectedSnippet, '').trim();
+    }
+    next.sections = next.sections.filter(s => s.elementBindingId !== alias.bindingId);
+    if (snippet) {
+      let roles = next.sections.find(s => s.title.trim().toUpperCase() === 'REFERENCE ROLES');
+      if (!roles) { roles = { id: crypto.randomUUID(), title: 'REFERENCE ROLES', text: '' }; next.sections.unshift(roles); }
+      roles.text = [roles.text.trim(), snippet].filter(Boolean).join('\n\n');
+      alias.referenceSectionId = roles.id;
+    }
+    next.sections.push(...element.sections.map(s => ({ id: crypto.randomUUID(), title: textFor(s.title), text: textFor(s.text), elementBindingId: alias.bindingId, elementSectionId: s.id })));
+    if (next.sections.length > 20) throw new Error('This element would exceed the 20-section prompt limit. Remove sections first.');
+    alias.injectedSnippet = snippet;
   }
-  next.sections = next.sections.filter(s => s.elementBindingId !== alias.bindingId);
-  if (snippet) {
-    let roles = next.sections.find(s => s.title.trim().toUpperCase() === 'REFERENCE ROLES');
-    if (!roles) { roles = { id: crypto.randomUUID(), title: 'REFERENCE ROLES', text: '' }; next.sections.unshift(roles); }
-    roles.text = [roles.text.trim(), snippet].filter(Boolean).join('\n\n');
-    alias.referenceSectionId = roles.id;
-  }
-  next.sections.push(...element.sections.map(s => ({ id: crypto.randomUUID(), title: textFor(s.title), text: textFor(s.text), elementBindingId: alias.bindingId, elementSectionId: s.id })));
-  if (next.sections.length > 20) throw new Error('This element would exceed the 20-section prompt limit. Remove sections first.');
-  Object.assign(alias, { source: 'element', elementId: element.id, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image', injectedSnippet: snippet });
+  Object.assign(alias, { source: 'element', elementId: element.id, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
   delete alias.sourceProjectId;
   next.references = [...new Set(next.assetAliases.filter(a => a.assetId).map(a => a.assetId))];
   return next;

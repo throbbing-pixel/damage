@@ -419,8 +419,22 @@ function renderElementLibrary() {
 async function refreshElementLibrary() { reusableElements = await api('/api/element-library'); renderAssets(); }
 async function useLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');
+  const projectId = project.id, draftId = activeDraft.id;
   const e = await api(`/api/element-library/${id}${versionId ? '?version=' + versionId : ''}`);
-  project.draft = attachLibraryElement(project.draft, e, targetId);
+  let updatePrompts = true;
+  if (targetId) {
+    $('replace-element-description').textContent = `Replace @${targetId} with ${e.name}? Its prompt ID stays @${targetId}. Imported prompt references will use that ID.`;
+    const dialog = $('replace-element-dialog');
+    const choice = await new Promise(resolve => {
+      dialog.onclose = () => resolve(dialog.returnValue);
+      dialog.returnValue = 'cancel';
+      dialog.showModal();
+    });
+    if (choice !== 'asset' && choice !== 'prompts') return;
+    updatePrompts = choice === 'prompts';
+  }
+  if (project?.id !== projectId || activeDraft?.id !== draftId) throw new Error('The active prompt changed. Drop the element again.');
+  project.draft = attachLibraryElement(project.draft, e, targetId, { updatePrompts });
   selectedElement = targetId || project.draft.assetAliases.at(-1).id;
   renderSections(); updateDraft(); renderReferences();
   toast(`${e.name} v${e.version} attached as @${selectedElement}.`);
