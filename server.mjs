@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { Store } from './lib/store.mjs';
+import { ElementLibrary } from './lib/element-library.mjs';
 import { ElementStore } from './lib/elements.mjs';
 import { EntityStore } from './lib/entities.mjs';
 import { listHumanAssets } from './lib/library.mjs';
@@ -44,6 +45,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   const hosting = new VideoHosting(dataDir, fetchImpl);
   const entities = new EntityStore(dataDir);
   const elements = new ElementStore(dataDir);
+  const elementLibrary = new ElementLibrary(dataDir);
   let library = [];
   async function humanLibrary() {
     let source = ''; try { source = await readFile(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -60,11 +62,45 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     assert(asset && ['Image', 'Video', 'Audio'].includes(asset.AssetType), 'Choose an active Real Human asset.');
     return { type: 'human', assetId: asset.Id, name: asset.Name || asset.Id, mediaType: asset.AssetType };
   }
+  async function elementMaterial(source) {
+    if (source === null) return null;
+    assert(source && ['local', 'human'].includes(source.type), 'Choose a project or Real Human asset.');
+    if (source.type === 'local') {
+      const owner = await store.get(source.projectId), asset = owner.assets.find(a => a.id === source.assetId);
+      assert(asset, 'Asset not found.', 404);
+      return { name: asset.name, mime: asset.mime, bytes: await readFile(store.assetPath(owner, asset)), source: { type: 'local', projectId: owner.id, assetId: asset.id } };
+    }
+    const asset = (await humanLibrary()).find(a => a.Id === source.assetId && a.Status === 'Active');
+    assert(asset?.URL, 'This Real Human asset has no downloadable preview. Refresh the library.');
+    const target = new URL(asset.URL);
+    assert(target.protocol === 'https:' && /\.(volces\.com|byteplus\.com|bytepluses\.com)$/.test(target.hostname), 'Unsupported asset preview host.');
+    const response = await fetchImpl(target, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+    assert(response.ok, 'Could not back up the Real Human asset.', 502);
+    const chunks = []; let size = 0;
+    for await (const chunk of response.body) { size += chunk.length; assert(size <= 100 * 1024 * 1024, 'Asset exceeds 100 MB.'); chunks.push(chunk); }
+    const mime = response.headers.get('content-type')?.split(';')[0] || { Image: 'image/png', Video: 'video/mp4', Audio: 'audio/mpeg' }[asset.AssetType];
+    return { name: asset.Name || asset.Id, mime, bytes: Buffer.concat(chunks), source: { type: 'human', assetId: asset.Id, mediaType: asset.AssetType } };
+  }
+  async function backupElement(element, force = false) {
+    let settings = {}; try { settings = parseEnv(await readFile(envFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
+  }
   async function payloadFor(draft, project, hostVideos = true) {
     const assets = project.assets.map(asset => ({ ...asset }));
     let humans;
     for (const alias of draft.assetAliases || []) {
-      if (alias.source === 'human') {
+      if (alias.source === 'element') {
+        const version = await elementLibrary.get(alias.elementId, alias.elementVersionId);
+        assert(version.asset?.id === alias.assetId, 'Element asset/version mismatch.');
+        const asset = { ...version.asset, id: alias.assetId, elementId: version.id, elementVersionId: version.versionId };
+        if (asset.source?.type === 'human') {
+          humans ||= await humanLibrary();
+          const human = humans.find(a => a.Id === asset.source.assetId && a.Status === 'Active');
+          assert(human && human.AssetType === asset.source.mediaType, 'This Real Human element is no longer authorized.');
+          asset.uri = 'asset://' + human.Id;
+        }
+        if (!assets.some(a => a.id === asset.id)) assets.push(asset);
+      } else if (alias.source === 'human') {
         humans ||= await humanLibrary();
         const asset = humans.find(a => a.Id === alias.assetId && a.Status === 'Active');
         assert(asset && asset.AssetType === alias.mediaType, 'A Real Human asset is unavailable or its type changed. Refresh the library.');
@@ -75,7 +111,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (!assets.some(a => a.id === asset.id)) assets.push({ ...asset, sourceProjectId: owner.id });
       }
     }
-    const readAsset = async a => readFile(store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
+    const readAsset = async a => readFile(a.elementId ? (await elementLibrary.assetPath(a.elementId, a.elementVersionId)).file : store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
     const videos = assets.filter(a => draft.references.includes(a.id) && a.mime.startsWith('video/') && !a.uri);
     // Validate the entire request before uploading any media.
     for (const asset of videos) {
@@ -113,6 +149,25 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'api' && parts[1] === 'element-library') {
+      const id = parts[2];
+      if (req.method === 'GET') {
+        if (!id) return json(res, await elementLibrary.list());
+        if (parts[3] === 'versions') return json(res, await elementLibrary.versions(id));
+        if (parts[3] === 'asset') {
+          const { version, file } = await elementLibrary.assetPath(id, url.searchParams.get('version'));
+          return serveFile(req, res, file, version.asset.mime, url.searchParams.has('download') ? version.asset.name : null);
+        }
+        return json(res, await elementLibrary.get(id, url.searchParams.get('version')));
+      }
+      if (req.method === 'POST' && parts[3] === 'backup') return json(res, await backupElement(await elementLibrary.get(id), true));
+      if (req.method === 'POST' && parts[3] === 'copy') return json(res, await backupElement(await elementLibrary.copy(id, (await jsonBody(req)).versionId)), 201);
+      if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
+        const value = await jsonBody(req);
+        const material = Object.hasOwn(value, 'source') ? await elementMaterial(value.source) : undefined;
+        return json(res, await backupElement(await elementLibrary.save(value, id, material)), id ? 200 : 201);
+      }
+    }
     if (parts[0] === 'api' && parts[1] === 'elements') {
       if (req.method === 'GET') return json(res, await elements.list());
       if (req.method === 'POST' || req.method === 'PATCH') {
@@ -226,7 +281,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         }
       }
       if (parts[3] === 'shots' && req.method === 'POST') {
-        let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
+        let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project));
         await payloadFor(draft, project, false);
         draft = await entities.prepare(draft, project, true);
         project.draft = draft;
@@ -244,11 +299,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (req.method === 'PATCH') return json(res, await store.updateAsset(project, asset.id, await jsonBody(req)));
       }
       if (parts[3] === 'payload' && req.method === 'POST') {
-        const payload = await payloadFor(await entities.prepare(validateDraft(await jsonBody(req)), project), project);
+        const payload = await payloadFor(await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project)), project);
         return json(res, payload);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
-        let draft = await entities.prepare(validateDraft(await jsonBody(req)), project);
+        let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project));
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);

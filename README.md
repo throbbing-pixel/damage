@@ -53,7 +53,17 @@ Open Connections to edit the generation API key, BytePlus Access Key, Secret Key
 
 Connections > Configure Dropbox opens a dedicated dialog. Save a generated access token for testing, or app key, app secret and refresh token for persistent access. Test connection saves the fields and checks the account. Settings load from `.env`; Dropbox saves preserve ModelArk settings. The media folder defaults to `/DAMAGE`, relative to the root accessible to your Dropbox app. Enable `account_info.read` for the check; video hosting needs `files.content.read` and `files.content.write`. If these scopes were added after connecting, reconnect Dropbox to authorize them.
 
-## Elements and existing history
+## Reusable Elements
+
+The Elements workspace tab holds reusable elements with a title, default @ ID, asset, reference snippet and ordered prompt sections. Drag a card onto a prompt tile to fill it, or into the tray to create a tile. The prompt tile keeps its own @ ID (for example, @subject), independent of the element default. Snippets and section self-references map to that prompt ID. Reapplying an element replaces its injected sections rather than duplicating them. Prompt edits stay local to that prompt; library edits are saved separately.
+
+Each element has a stable UUID visible in its editor. Local working copies live at `data/projects/element-library/<element UUID>/config.json`, with a UUID-named current media file. Each save archives the previous config and media under `archive/<version UUID>/`. Config, version, media and section IDs survive title changes as appropriate. Generations store exact element version snapshots, and their media can be read from those archived versions even after the original import is gone. Double-click a linked prompt tile, or use its arrow, to inspect the pinned version.
+
+On save, these configs and media are backed up under `<configured Dropbox folder>/elements/<element UUID>/`, including archives. Backups upload media and archives before publishing the current config. A failed backup leaves the local copy intact and reports pending status; Retry backup republishes all files. Successful uploads are cached to avoid uploading unchanged archives on each edit. This backup covers reusable element assets; existing project imports and generations remain in their existing local storage.
+
+Copies contain only the selected current or archived version, with fresh element/config/version/media/section UUIDs and no inherited history. Real Human copies preserve the original provider authorization ID while assigning new internal storage IDs. Hide an element to remove it from the library tray; Show hidden reveals it. Existing prompt bindings continue to work when their library element is hidden.
+
+## Existing history
 
 Elements now live in each prompt draft as asset mappings, including empty placeholders. Generations capture the IDs and assets used at submission. Earlier element library records in `data/projects/elements.json` remain preserved, but the reuse and scope controls are no longer shown.
 
