@@ -1083,7 +1083,18 @@ async function start() {
       const editable = project.draft.sections.find(s => s.elementBindingId === owner.bindingId && s.elementLinked !== false);
       renderSections(); updateDraft(); if (editable) scheduleOwnedSection(editable); return;
     }
-    if (e.target.closest('[data-remove-section]')) { const removed = sections[i]; sections.splice(i, 1); renderSections(); updateDraft(); scheduleOwnedSection(removed); }
+    if (e.target.closest('[data-remove-section]')) {
+      const removed = sections[i], owner = project.id, draftId = activeDraft.id;
+      const binding = sectionOwner(removed);
+      $('delete-section-description').textContent = `Remove “${removed.title || 'Untitled section'}” and its prompt text?${binding && binding.elementLinked !== false && removed.elementLinked !== false ? ' This section is linked, so its removal will also update the source element.' : ''}`;
+      const dialog = $('delete-section-dialog');
+      const result = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+      dialog.showModal();
+      if (await result !== 'delete' || project.id !== owner || activeDraft.id !== draftId) return;
+      const index = project.draft.sections.findIndex(s => s.id === removed.id);
+      if (index < 0) return;
+      project.draft.sections.splice(index, 1); renderSections(); updateDraft(); scheduleOwnedSection(removed); return;
+    }
     const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); scheduleOwnedSection(sections[to]); }
     const b = e.target.closest('[data-section-mention]'); if (b) insertSectionMention(box, b.dataset.sectionMention);
   });
