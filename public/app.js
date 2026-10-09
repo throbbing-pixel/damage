@@ -989,15 +989,16 @@ async function start() {
     selectedElement = sectionOwner(section)?.id || null;
     selected = null; selectedHumanAsset = null; updateElementSelection();
   };
-  $('prompt-sections').addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('button,a,.section-mentions,.section-divider-insert')) return;
-    const row = e.target.closest('[data-section]'); if (!row) return;
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
     const active = document.activeElement;
-    const editingRow = active?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? active.closest('[data-section]') : null;
-    if (editingRow && editingRow !== row) {
-      e.preventDefault(); active.blur();
-      selectSectionOwner(row); updatePromptReferenceFocus();
-    }
+    if (!active?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') || active === e.target) return;
+    // The first click leaves the current editor; a second click enters another one.
+    if (e.target.closest('#prompt-sections [data-section-text], #prompt-sections [data-section-title]')) e.preventDefault();
+    active.blur();
+    const row = e.target.closest('#prompt-sections [data-section]');
+    if (row && !e.target.closest('button,a,.section-mentions,.section-divider-insert')) selectSectionOwner(row);
+    updatePromptReferenceFocus();
   }, true);
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
   document.addEventListener('focusin', e => {
