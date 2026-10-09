@@ -207,3 +207,11 @@ export function toggleOwnedSection(draft, sectionId, linked) {
   if (!alias.elementLinked) delete alias.elementSyncPending;
   return next;
 }
+
+export function toggleReferenceRoleLinks(draft, linked) {
+  let next = structuredClone(draft);
+  for (const section of draft.sections.filter(isReferenceRoleSection)) {
+    if (section.elementBindingId) next = toggleOwnedSection(next, section.id, linked);
+  }
+  return next;
+}

@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, toggleOwnedSection, composeNotebookSections } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -256,4 +256,20 @@ test('reference items compile under one header without blank lines or repeated h
   const sections = [{ id: 'intro', title: '', text: 'Make a film.' }, { id: 'one', title: 'REFERENCE ROLES', text: '@one supplies face.' }, { id: 'camera', title: 'CAMERA', text: 'Track @one.' }, { id: 'two', title: 'REFERENCE ROLES', text: '@two supplies clothes.', elementSectionKind: 'reference' }];
   assert.deepEqual(composeNotebookSections(sections), ['Make a film.', 'REFERENCE ROLES\n@one supplies face.\n@two supplies clothes.', 'CAMERA\nTrack @one.']);
   assert.deepEqual(composeNotebookSections([{ title: 'REFERENCE ROLES', text: '' }]), []);
+});
+
+test('reference group linking changes only owned reference snippets', () => {
+  const element = { id: 'element', referenceId: 'runner', snippet: '@runner face.', sections: [{ id: 'action', title: 'ACTION', text: '@runner runs.' }] };
+  let draft = attachLibraryElement({ assetAliases: [{ id: 'subject', assetId: '' }, { id: 'other', assetId: '' }], sections: [] }, element, 'subject');
+  draft = attachLibraryElement(draft, { ...element, id: 'second' }, 'other');
+  draft.sections.push({ id: 'free', title: 'REFERENCE ROLES', text: 'Independent role.' });
+  const unlinked = toggleReferenceRoleLinks(draft, false);
+  assert.equal(unlinked.sections.filter(s => s.elementSectionKind === 'reference').every(s => s.elementLinked === false), true);
+  assert.equal(unlinked.sections.filter(s => s.elementSectionKind !== 'reference').every(s => s.elementLinked === undefined), true);
+  assert.equal(unlinked.assetAliases.every(a => a.elementLinked && a.detachedReference), true);
+  assert.equal(ownedElementPatch(unlinked, unlinked.assetAliases[0], element).snippet, undefined);
+  const linked = toggleReferenceRoleLinks(unlinked, true);
+  assert.equal(linked.assetAliases.every(a => a.detachedReference === false), true);
+  assert.equal(linked.sections.find(s => s.id === 'free').elementLinked, undefined);
+  assert.equal(draft.sections.every(s => s.elementLinked === undefined), true);
 });
