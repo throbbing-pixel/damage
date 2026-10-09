@@ -107,3 +107,14 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
   .workspace>.workspace-tabs{flex:0 0 48px}
   .workspace>[role="tabpanel"]{flex:1;min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3a5055 transparent}
 }
+
+/* Compact headings share one row with their ownership and sync controls. */
+.prompt-section .panel-heading{justify-content:flex-start;flex-wrap:nowrap}
+.prompt-section .reference-heading{flex:0 1 auto;min-width:132px;max-width:100%;overflow:hidden}
+.prompt-section .reference-heading input{field-sizing:content;width:auto;min-width:132px;max-width:100%;text-overflow:ellipsis;white-space:nowrap}
+.prompt-section .panel-heading>.section-owner,.reference-group-heading>.section-owner{flex:0 1 auto;min-width:0;flex-wrap:nowrap;white-space:nowrap;margin:0;overflow:hidden}
+.section-owner-name,.section-owner .source-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-owner .section-link-toggle,.section-owner .owned-sync-status{flex-shrink:0}
+.section-header-actions{display:flex;gap:7px;flex-shrink:0;margin-left:auto}.prompt-section .panel-heading>.section-fold,.prompt-section .cell-number{flex-shrink:0}
+.reference-group-heading h3,.reference-group-heading .reference-add,.reference-item-count{flex-shrink:0}
+.reference-heading .reference-highlight{white-space:nowrap;text-overflow:ellipsis}
