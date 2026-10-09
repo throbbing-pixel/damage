@@ -111,16 +111,14 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
-  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-project="${p.id}" ${p.id === project?.id ? 'aria-current="true"' : ''}><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  if (document.activeElement?.id !== 'project-name') $('projects').innerHTML = projects.length ? projects.map(p => `${p.id === project?.id ? `<div class="project-button active"><span class="project-symbol">◇</span><input id="project-name" class="project-title" aria-label="Project name" maxlength="100" value="${escape(p.name)}"></div>` : `<button class="project-button" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`}${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   const assets = project?.assets || [];
   $('folders').innerHTML = Object.entries(folderNames).map(([key, name], i) => `<button class="folder-button ${folder === key ? 'active' : ''}" data-folder="${key}" aria-pressed="${folder === key}"><span class="folder-icon">${['▦', '▱', '✓', '⌑'][i]}</span>${name}<span class="count">${key === 'human' ? libraryAssets.length : assets.length}</span></button>`).join('');
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
   $('tag-list').innerHTML = tags.map(t => `<button class="tag ${activeTag === t ? 'active' : ''}" data-tag="${escape(t)}" aria-pressed="${activeTag === t}">#${escape(t)}</button>`).join('');
   $('tag-empty').hidden = Boolean(tags.length); $('clear-tag').hidden = !activeTag;
   $('export-project').disabled = !project;
-  $('project-name').disabled = !project;
-  if (document.activeElement !== $('project-name')) $('project-name').value = project?.name || '';
-  $('project-crumb').textContent = project ? workspaceMode === 'composer' ? 'PROMPT COMPOSER' : workspaceMode === 'generations' ? 'GENERATIONS' : folderNames[folder].toUpperCase() : 'GETTING STARTED';
+
 }
 function renderAssets() {
   const query = $('search').value.toLowerCase().trim();
@@ -499,17 +497,18 @@ async function start() {
   };
 
   $('new-project').onclick = () => openProjectDialog();
-  $('project-name').onblur = safe(async () => {
-    if (!project) return;
-    const id = project.id, name = $('project-name').value.trim();
-    if (name === project.name) { $('project-name').value = project.name; return; }
+  $('projects').addEventListener('focusout', safe(async e => {
+    if (e.target.id !== 'project-name' || !project) return;
+    const field = e.target, id = project.id, name = field.value.trim();
+    if (name === project.name) { field.value = project.name; return; }
     try {
       const renamed = await api(projectUrl('', id), 'PATCH', { name });
       projects = projects.map(p => p.id === id ? { ...p, name: renamed.name } : p);
-      if (project.id === id) { project.name = renamed.name; $('project-name').value = renamed.name; renderSidebar(); }
-    } catch (error) { if (project.id === id) $('project-name').value = project.name; throw error; }
-  });
-  $('project-name').onkeydown = e => {
+      if (project.id === id) { project.name = renamed.name; field.value = renamed.name; renderSidebar(); }
+    } catch (error) { if (project.id === id) field.value = project.name; throw error; }
+  }));
+  $('projects').onkeydown = e => {
+    if (e.target.id !== 'project-name') return;
     if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
     if (e.key === 'Escape') { e.preventDefault(); e.target.value = project?.name || ''; e.target.blur(); }
   };

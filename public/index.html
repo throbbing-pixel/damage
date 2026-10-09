@@ -11,11 +11,10 @@
       <div class="panel-heading"><h2>Projects</h2><button class="icon-button" id="new-project" title="New project" aria-label="New project">+</button></div>
       <div id="projects"></div><div class="sidebar-section"><div class="panel-heading"><h2>Drafts</h2><button id="new-prompt" class="icon-button" aria-label="New named prompt">+</button></div><div id="draft-list"></div></div>
     </aside>
-    <section class="workspace">
-      <div class="workspace-heading"><div><div class="eyebrow">WORKSPACE / <span id="project-crumb">GETTING STARTED</span></div><h1><input id="project-name" class="project-title" aria-label="Project name" maxlength="100" placeholder="Your next scene starts here." disabled></h1></div></div>
+    <section class="workspace panel">
       <div class="management-tabs workspace-tabs" role="tablist" aria-label="Workspace views"><button id="manage-composer" class="active" role="tab" aria-selected="true" aria-controls="prompt-composer">Prompt Composer</button><button id="manage-assets" role="tab" aria-selected="false" aria-controls="asset-management" tabindex="-1">Assets</button><button id="manage-generations" role="tab" aria-selected="false" aria-controls="generation-management" tabindex="-1">Generations <span id="generation-indicators"></span></button></div>
       <section id="prompt-composer" class="prompt-panel panel" role="tabpanel" aria-labelledby="manage-composer">
-        <div class="panel-heading"><div class="prompt-heading"><span class="mint-dot"></span><h2>Prompt composer</h2></div><span id="save-state" class="meta" role="status">LOCAL DRAFT</span></div>
+        <div class="prompt-status"><span id="save-state" class="meta" role="status">LOCAL DRAFT</span></div>
         <input id="shot-title" class="shot-title" placeholder="Prompt name" aria-label="Prompt name" maxlength="160">
         <div id="prompt-sections"></div><button id="add-section" class="quiet">+ Add section</button>
         <p class="hint">Sections run in order. Type @ to refer to an attached asset; use entity names as ordinary text.</p>
