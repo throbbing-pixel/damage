@@ -2,7 +2,8 @@ import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFil
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
-let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets', editProject = false;
+let projects = [], project = null, config, folder = 'all', selected = null, activeTag = '', tab = 'assets';
+let workspaceMode = 'composer';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
 let draftBook = [], activeDraft = null, pendingHistory = null;
@@ -73,7 +74,7 @@ function loadDraft(draft) {
   renderReferences(); renderGenerate(); renderDraftList();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
 }
-function activateDraft(record) { activeDraft = record; loadDraft(record.draft); storeWindowDraft(); renderSidebar(); }
+function activateDraft(record) { showWorkspace('composer'); activeDraft = record; loadDraft(record.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
   $('draft-list').innerHTML = draftBook.map(d => `<button class="draft-button ${d.id === activeDraft?.id ? 'active' : ''}" data-draft="${d.id}"><strong>${escape(d.draft.title || 'Untitled prompt')}</strong><small>${d.dirty ? '● Draft' : d.history ? 'Generation snapshot' : 'New prompt'}</small></button>`).join('') || '<p class="hint">Your drafts stay here when you open history.</p>';
   $('new-prompt').disabled = !project;
@@ -116,9 +117,10 @@ function renderSidebar() {
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
   $('tag-list').innerHTML = tags.map(t => `<button class="tag ${activeTag === t ? 'active' : ''}" data-tag="${escape(t)}" aria-pressed="${activeTag === t}">#${escape(t)}</button>`).join('');
   $('tag-empty').hidden = Boolean(tags.length); $('clear-tag').hidden = !activeTag;
-  $('export-project').disabled = !project; $('rename-project').hidden = !project;
-  $('project-name').textContent = project?.name || 'Your next scene starts here.';
-  $('project-crumb').textContent = project ? folderNames[folder].toUpperCase() : 'GETTING STARTED';
+  $('export-project').disabled = !project;
+  $('project-name').disabled = !project;
+  if (document.activeElement !== $('project-name')) $('project-name').value = project?.name || '';
+  $('project-crumb').textContent = project ? workspaceMode === 'composer' ? 'PROMPT COMPOSER' : workspaceMode === 'generations' ? 'GENERATIONS' : folderNames[folder].toUpperCase() : 'GETTING STARTED';
 }
 function renderAssets() {
   const query = $('search').value.toLowerCase().trim();
@@ -272,7 +274,7 @@ async function selectProject(id) {
   activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(project.prompts[0].name, project.prompts[0].id), project.prompts[0].id, Boolean(latest));
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
 }
-function openProjectDialog(rename = false) { editProject = rename; $('project-dialog-title').textContent = rename ? 'Rename project' : 'New project'; $('new-project-name').value = rename ? project.name : ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
+function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
 async function refreshProject(id = project?.id) {
   if (!id) return;
   const fresh = await api(projectUrl('', id));
@@ -358,15 +360,34 @@ function renderSections() {
   renderReferenceHighlights();
 }
 
+function showWorkspace(mode) {
+  workspaceMode = mode;
+  for (const type of ['composer', 'assets', 'generations']) {
+    $(type === 'composer' ? 'prompt-composer' : type === 'assets' ? 'asset-management' : 'generation-management').hidden = mode !== type;
+    const button = $('manage-' + type);
+    button.classList.toggle('active', type === mode);
+    button.setAttribute('aria-selected', String(type === mode));
+    button.tabIndex = type === mode ? 0 : -1;
+  }
+  if (mode === 'composer') { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); }
+  renderSidebar();
+}
 async function start() {
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
-  function showManagement(mode) {
-    for (const type of ['assets', 'generations']) { $(type === 'assets' ? 'asset-management' : 'generation-management').hidden = mode !== type; $('manage-' + type).classList.toggle('active', type === mode); $('manage-' + type).setAttribute('aria-pressed', type === mode); }
+  const views = ['composer', 'assets', 'generations'];
+  for (const type of views) {
+    const button = $('manage-' + type);
+    button.onclick = () => showWorkspace(type);
+    button.onkeydown = e => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const index = e.key === 'Home' ? 0 : e.key === 'End' ? views.length - 1 : (views.indexOf(type) + (e.key === 'ArrowRight' ? 1 : -1) + views.length) % views.length;
+      showWorkspace(views[index]); $('manage-' + views[index]).focus();
+    };
   }
-  for (const type of ['assets', 'generations']) $('manage-' + type).onclick = () => showManagement(type);
   $('add-element').onclick = safe(() => addEmptyElement());
   $('delete-element').onclick = () => {
     if (!selectedElement) return;
@@ -477,7 +498,21 @@ async function start() {
     const b = e.target.closest('[data-section-mention]'); if (b) insertSectionMention(box, b.dataset.sectionMention);
   };
 
-  $('new-project').onclick = () => openProjectDialog(); $('rename-project').onclick = () => openProjectDialog(true);
+  $('new-project').onclick = () => openProjectDialog();
+  $('project-name').onblur = safe(async () => {
+    if (!project) return;
+    const id = project.id, name = $('project-name').value.trim();
+    if (name === project.name) { $('project-name').value = project.name; return; }
+    try {
+      const renamed = await api(projectUrl('', id), 'PATCH', { name });
+      projects = projects.map(p => p.id === id ? { ...p, name: renamed.name } : p);
+      if (project.id === id) { project.name = renamed.name; $('project-name').value = renamed.name; renderSidebar(); }
+    } catch (error) { if (project.id === id) $('project-name').value = project.name; throw error; }
+  });
+  $('project-name').onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.target.value = project?.name || ''; e.target.blur(); }
+  };
   $('connection').onclick = safe(async () => {
     const settings = await api('/api/settings');
     for (const [id, key] of Object.entries({ 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
@@ -533,9 +568,8 @@ async function start() {
   document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => $(button.dataset.close).close());
   $('project-form').onsubmit = safe(async event => {
     event.preventDefault(); const name = $('new-project-name').value.trim();
-    if (editProject) { await persistDraft(); const draft = project.draft; project = await api(projectUrl(), 'PATCH', { name }); project.draft = draft; projects = await api('/api/projects'); renderAll(); }
-    else { const created = await api('/api/projects', 'POST', { name }); projects = await api('/api/projects'); await selectProject(created.id); }
-    $('project-dialog').close(); toast(editProject ? 'Project renamed.' : 'Project created. Start with a reference or a prompt.');
+    const created = await api('/api/projects', 'POST', { name }); projects = await api('/api/projects'); await selectProject(created.id);
+    $('project-dialog').close(); toast('Project created. Start with a reference or a prompt.');
   });
   $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) await selectProject(button.dataset.project); const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
   $('folders').onclick = safe(async e => { const button = e.target.closest('[data-folder]'); if (button) { folder = button.dataset.folder; tab = 'assets'; activeTag = ''; renderSidebar(); renderAssets(); if (folder === 'human') await loadHumanTray(); } });
@@ -603,7 +637,7 @@ async function start() {
   $('submit-generation').onclick = safe(async () => {
     if (!config.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();
-    try { await persistDraft(); const id = project.id, revision = draftRevision, record = activeDraft; const job = await api(projectUrl('/jobs', id), 'POST', readDraft()); if (project.id === id && activeDraft === record && draftRevision === revision) { activeDraft.history = true; activeDraft.baseline = fingerprint(notebookDraft(job.draft)); loadDraft(job.draft); await persistDraft(); } $('generation-dialog').close(); await refreshProject(id); toast(job.error || 'Generation submitted. The take will arrive in Inbox.', Boolean(job.error)); }
+    try { await persistDraft(); const id = project.id, revision = draftRevision, record = activeDraft; const job = await api(projectUrl('/jobs', id), 'POST', readDraft()); if (project.id === id && activeDraft === record && draftRevision === revision) { activeDraft.history = true; activeDraft.baseline = fingerprint(notebookDraft(job.draft)); loadDraft(job.draft); await persistDraft(); } $('generation-dialog').close(); await refreshProject(id); if (project.id === id) showWorkspace('generations'); toast(job.error || 'Generation submitted. The take will arrive in Inbox.', Boolean(job.error)); }
     finally { generating = false; renderGenerate(); renderJobs(); }
   });
   $('save-asset').onclick = safe(async () => { const asset = await api(projectUrl(`/assets/${selected}`), 'PATCH', { name: $('asset-name').value, tags: tagsFrom($('asset-tags').value) }); folder = 'all'; activeTag = ''; $('search').value = ''; await refreshProject(); renderPreview(); renderReferences(); toast('Asset details saved.'); });
@@ -626,7 +660,7 @@ async function start() {
       const asset = project.assets.find(a => a.id === result.dataset.result);
       if (!asset) throw new Error('This take is no longer in the project asset library.');
       selected = asset.id; selectedHumanAsset = null; folder = 'all'; tab = 'assets'; activeTag = ''; $('search').value = '';
-      showManagement('assets'); renderAll();
+      showWorkspace('assets'); renderAll();
       $('preview').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       $('preview-content').querySelector('video, audio')?.focus({ preventScroll: true });
     } if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } } });
