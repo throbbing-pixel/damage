@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -1086,14 +1086,18 @@ async function start() {
     if (e.target.closest('[data-remove-section]')) {
       const removed = sections[i], owner = project.id, draftId = activeDraft.id;
       const binding = sectionOwner(removed);
-      $('delete-section-description').textContent = `Remove “${removed.title || 'Untitled section'}” and its prompt text?${binding && binding.elementLinked !== false && removed.elementLinked !== false ? ' This section is linked, so its removal will also update the source element.' : ''}`;
+      const linked = binding && binding.elementLinked !== false && removed.elementLinked !== false;
+      $('delete-section-description').textContent = `Remove “${removed.title || 'Untitled section'}”?${linked ? ' Choose whether to keep this section in the linked element.' : ''}`;
+      $('delete-section-linked').hidden = !linked;
       const dialog = $('delete-section-dialog');
       const result = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
       dialog.showModal();
-      if (await result !== 'delete' || project.id !== owner || activeDraft.id !== draftId) return;
+      const choice = await result;
+      if (!['prompt', 'linked'].includes(choice) || project.id !== owner || activeDraft.id !== draftId) return;
       const index = project.draft.sections.findIndex(s => s.id === removed.id);
       if (index < 0) return;
-      project.draft.sections.splice(index, 1); renderSections(); updateDraft(); scheduleOwnedSection(removed); return;
+      project.draft = removeNotebookSection(project.draft, removed.id, choice === 'linked');
+      renderSections(); updateDraft(); if (choice === 'linked') scheduleOwnedSection(removed); return;
     }
     const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); scheduleOwnedSection(sections[to]); }
     const b = e.target.closest('[data-section-mention]'); if (b) insertSectionMention(box, b.dataset.sectionMention);

@@ -208,6 +208,12 @@ export function toggleOwnedSection(draft, sectionId, linked) {
   return next;
 }
 
+export function removeNotebookSection(draft, sectionId, removeFromElement = false) {
+  const next = removeFromElement ? structuredClone(draft) : toggleOwnedSection(draft, sectionId, false);
+  next.sections = next.sections.filter(s => s.id !== sectionId);
+  return next;
+}
+
 export function toggleReferenceRoleLinks(draft, linked) {
   let next = structuredClone(draft);
   for (const section of draft.sections.filter(isReferenceRoleSection)) {

@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, reorderPromptSections, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, reorderPromptSections, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections, removeNotebookSection } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -281,4 +281,23 @@ test('dragging a section group preserves member order and ownership', () => {
   assert.equal(moved[2], sections[0]);
   assert.deepEqual(reorderPromptSections(sections, ['ref-a', 'ref-b'], 'ref-a'), sections);
   assert.deepEqual(sections.map(s => s.id), ['ref-a', 'camera', 'ref-b', 'action']);
+});
+
+
+test('prompt-only removal preserves source sections through later sync; linked removal deletes source content', () => {
+  const element = { id: 'element', referenceId: 'runner', snippet: '@runner face.', sections: [{ id: 'action', title: 'ACTION', text: '@runner runs.' }] };
+  const draft = attachLibraryElement({ assetAliases: [{ id: 'subject', assetId: '' }], sections: [] }, element, 'subject');
+  const action = draft.sections.find(s => s.elementSectionId === 'action');
+  const promptOnly = removeNotebookSection(draft, action.id);
+  assert.deepEqual(ownedElementPatch(promptOnly, promptOnly.assetAliases[0], element).sections, element.sections);
+  assert.ok(!syncOwnedElement(promptOnly, element, promptOnly.assetAliases[0].bindingId).sections.some(s => s.elementSectionId === 'action'));
+  const both = removeNotebookSection(draft, action.id, true);
+  assert.deepEqual(ownedElementPatch(both, both.assetAliases[0], element).sections, []);
+  const ref = draft.sections.find(s => s.elementSectionKind === 'reference');
+  const promptReference = removeNotebookSection(draft, ref.id);
+  assert.equal(ownedElementPatch(promptReference, promptReference.assetAliases[0], element).snippet, undefined);
+  assert.ok(!syncOwnedElement(promptReference, element, promptReference.assetAliases[0].bindingId).sections.some(s => s.elementSectionKind === 'reference'));
+  const bothReference = removeNotebookSection(draft, ref.id, true);
+  assert.equal(ownedElementPatch(bothReference, bothReference.assetAliases[0], element).snippet, '');
+  assert.equal(draft.sections.length, 2);
 });

@@ -147,3 +147,6 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .prompt-section .inline-owned-text textarea[data-section-text]:focus{border-color:var(--line)}
 
 #prompt-sections .prompt-section.section-editing{background:#223438}
+
+#delete-section-dialog{width:660px}#delete-section-dialog .dialog-actions{flex-wrap:wrap}
+#delete-section-linked[hidden]{display:none}
