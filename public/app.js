@@ -244,6 +244,7 @@ function updatePromptReferenceFocus() {
   const id = hoveredReferenceId || cursorId;
   const box = input?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? input.closest('[data-section]') : null;
   const section = box && project?.draft.sections[Number(box.dataset.section)];
+  document.querySelectorAll('#prompt-sections [data-section]').forEach(row => row.classList.toggle('section-editing', row === box));
   const owner = section && sectionOwner(section);
   const ownerId = owner?.elementLinked !== false && section?.elementLinked !== false ? owner?.id : null;
   document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => tile.classList.toggle('reference-active', (tile.dataset.elementId === id || tile.dataset.elementId === ownerId) && tile.dataset.elementId !== selectedElement));
@@ -984,12 +985,19 @@ async function start() {
   }
   $('add-section').onclick = () => addSection();
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
-  document.addEventListener('focusin', updatePromptReferenceFocus);
+  document.addEventListener('focusin', e => {
+    const input = e.target.closest('#prompt-sections [data-section-text], #prompt-sections [data-section-title]');
+    const section = input && project?.draft.sections[Number(input.closest('[data-section]').dataset.section)];
+    const owner = section && sectionOwner(section);
+    if (owner) { selectedElement = owner.id; selected = null; selectedHumanAsset = null; updateElementSelection(); }
+    updatePromptReferenceFocus();
+  });
   document.addEventListener('focusout', () => requestAnimationFrame(updatePromptReferenceFocus));
   $('prompt-sections').addEventListener('click', e => {
     const input = e.target.closest('[data-section-text], [data-section-title]');
     if (!input) return;
-    const id = referenceIdAt(input.value, input.selectionStart);
+    const section = project.draft.sections[Number(input.closest('[data-section]').dataset.section)];
+    const id = sectionOwner(section)?.id || referenceIdAt(input.value, input.selectionStart);
     if (!project.draft.assetAliases.some(alias => alias.id === id)) return;
     selectedElement = id; selected = null; selectedHumanAsset = null;
     updateElementSelection();
