@@ -177,8 +177,8 @@ function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video><span class="element-video-badge">VIDEO</span>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><p class="hint">${alias.assetId ? escape(source.name) : 'No asset yet'}</p></article>`;
-  }).join('') + '<div class="element-tray-space" aria-label="Drop assets to create elements"><span>+ Drop assets here</span></div>';
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video><span class="element-video-badge">VIDEO</span>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
+  }).join('');
   updateElementSelection();
 }
 function updateElementSelection() {
@@ -376,14 +376,14 @@ async function start() {
   $('prompt-assets').onclick = e => { const tile = e.target.closest('[data-element-id]'); selectedElement = tile?.dataset.elementId || null; updateElementSelection(); };
   $('prompt-assets').onfocusin = e => { const tile = e.target.closest('[data-element-id]'); if (tile) { selectedElement = tile.dataset.elementId; updateElementSelection(); } };
   $('asset-grid').ondragstart = e => { const card = e.target.closest('[data-asset], [data-human-asset]'); if (card?.draggable) e.dataTransfer.setData(card.dataset.humanAsset ? 'application/x-damage-human' : 'application/x-damage-asset', card.dataset.humanAsset || card.dataset.asset); };
-  const acceptsElementDrop = e => e.target.closest('#prompt-assets') && Array.from(e.dataTransfer.types).some(t => ['Files', 'application/x-damage-asset', 'application/x-damage-human'].includes(t));
-  $('prompt-assets').ondragover = e => { if (acceptsElementDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; (e.target.closest('[data-element-id]') || $('prompt-assets')).classList.add('dragging'); } };
-  $('prompt-assets').ondragleave = e => { (e.target.closest('[data-element-id]') || $('prompt-assets')).classList.remove('dragging'); };
-  $('prompt-assets').ondrop = safe(async e => {
+  const acceptsElementDrop = e => e.target.closest('#prompt-assets, #element-drop-bucket') && Array.from(e.dataTransfer.types).some(t => ['Files', 'application/x-damage-asset', 'application/x-damage-human'].includes(t));
+  $('prompt-asset-panel').ondragover = e => { if (acceptsElementDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; (e.target.closest('[data-element-id], #element-drop-bucket') || $('prompt-assets')).classList.add('dragging'); } };
+  $('prompt-asset-panel').ondragleave = e => { (e.target.closest('[data-element-id], #element-drop-bucket') || $('prompt-assets')).classList.remove('dragging'); };
+  $('prompt-asset-panel').ondrop = safe(async e => {
     if (!acceptsElementDrop(e)) return;
     e.preventDefault(); e.stopPropagation();
     const elementId = e.target.closest('[data-element-id]')?.dataset.elementId, projectId = project.id, draftId = activeDraft.id;
-    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging'));
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging'));
     const humanId = e.dataTransfer.getData('application/x-damage-human');
     if (humanId) return dropTrayAsset(elementId, null, humanId);
     let assetId = e.dataTransfer.getData('application/x-damage-asset');
@@ -411,18 +411,18 @@ async function start() {
     if (!trayGhost) { trayGhost = document.createElement('div'); trayGhost.className = 'tray-drag-ghost'; trayGhost.textContent = trayDrag.name; document.body.append(trayGhost); }
     trayGhost.style.left = e.clientX + 12 + 'px'; trayGhost.style.top = e.clientY + 12 + 'px';
     const target = document.elementFromPoint(e.clientX, e.clientY);
-    const dropTarget = target?.closest('[data-element-id]') || target?.closest('#prompt-assets');
-    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.toggle('dragging', t === dropTarget));
+    const dropTarget = target?.closest('[data-element-id]') || target?.closest('#prompt-assets, #element-drop-bucket');
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.toggle('dragging', t === dropTarget));
   });
   document.addEventListener('pointerup', safe(e => {
     const drag = trayDrag; trayDrag = null; trayGhost?.remove(); trayGhost = null;
-    document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging'));
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging'));
     if (!drag?.moved) return;
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('#prompt-assets');
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('#prompt-assets, #element-drop-bucket');
     if (target && project.id === drag.projectId && activeDraft.id === drag.draftId) { const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-element-id]')?.dataset.elementId; dropTrayAsset(id, drag.assetId, drag.humanId); }
     e.preventDefault();
   }));
-  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
+  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
