@@ -75,3 +75,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .reusable-element.selected::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--mint); }
 .prompt-elements-progress { display: flex; align-items: center; gap: 8px; color: var(--mint); margin-bottom: 12px; font-size: 12px; }
 .prompt-elements-progress[hidden] { display: none; }
+
+.reference-highlight .reference-mention { color: var(--mint); }

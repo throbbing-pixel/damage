@@ -238,8 +238,10 @@ function renderReferenceHighlights() {
     let matched = false;
     mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-z][a-z0-9_-]*)/g).map(part => {
       const mention = /^(.*)@([a-z][a-z0-9_-]*)$/s.exec(part);
-      if (!mention || !ids.has(mention[2])) return escape(part);
-      matched = true; return escape(mention[1]) + `<mark>@${escape(mention[2])}</mark>`;
+      if (!mention) return escape(part);
+      matched = true;
+      const reference = `@${escape(mention[2])}`;
+      return escape(mention[1]) + (ids.has(mention[2]) ? `<mark>${reference}</mark>` : `<span class="reference-mention">${reference}</span>`);
     }).join('') + (input.tagName === 'TEXTAREA' ? '\n' : '');
     editor.classList.toggle('has-highlight', matched);
     if (!matched) return;
