@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSection } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -16,7 +16,7 @@ const folderNames = { all: 'Project assets', human: 'Real Human' };
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Request failed.');
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed.'), { status: response.status });
   return result;
 }
 const projectUrl = (suffix = '', id = project?.id) => `/api/projects/${id}${suffix}`;
@@ -46,7 +46,7 @@ function updateDraft() {
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
   renderGenerate(); renderDraftList(); renderReferenceHighlights();
 }
-async function persistDraft() { clearTimeout(saveTimer); storeWindowDraft(); }
+async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); }
 function blankDraft(title, promptId) {
   return { ...project.draft, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
 }
@@ -57,7 +57,7 @@ function newDraftRecord(draft, promptId, history = false) {
 }
 function loadDraft(draft) {
   selectedElement = null; selectedHumanAsset = null;
-  project.draft = notebookDraft(draft);
+  project.draft = migrateOwnedSections(notebookDraft(draft));
   const skipped = new Set();
   for (let i = 0; i < project.draft.sections.length; i++) {
     for (const field of ['title', 'text']) {
@@ -67,6 +67,9 @@ function loadDraft(draft) {
     }
   }
   if (skipped.size) toast('This prompt exceeds the 50-element limit. Remove unused elements before adding more.', true);
+  pendingOwnedSections.clear();
+  for (const alias of project.draft.assetAliases) if (alias.elementSyncPending && alias.elementLinked !== false) pendingOwnedSections.add(alias.bindingId);
+  if (pendingOwnedSections.size) { clearTimeout(ownedSaveTimer); ownedSaveTimer = setTimeout(() => flushOwnedSections().catch(error => toast('Element sync paused: ' + error.message, true)), 600); }
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
@@ -75,7 +78,7 @@ function loadDraft(draft) {
   renderReferences(); renderGenerate(); renderDraftList();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
 }
-function activateDraft(record) { showWorkspace('composer'); activeDraft = record; loadDraft(record.draft); storeWindowDraft(); renderSidebar(); }
+function activateDraft(record) { showWorkspace('composer'); activeDraft = record; loadDraft(record.draft); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
   const prompts = (project?.prompts || []).filter(p => !p.deletedAt);
   const rows = [];
@@ -373,7 +376,7 @@ function insertSectionMention(box, id) {
   const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@');
   input.setRangeText('@' + id + ' ', start, end, 'end');
   project.draft.sections[box.dataset.section].text = input.value;
-  box.querySelector('.section-mentions').hidden = true; fitSectionText(input); input.focus(); updateDraft();
+  box.querySelector('.section-mentions').hidden = true; fitSectionText(input); input.focus(); updateDraft(); scheduleOwnedSection(project.draft.sections[box.dataset.section]);
 }
 function updateMentions(input, menu) {
   const match = /(?:^|[^a-z0-9_@])@([a-z0-9_-]*)$/.exec(input.value.slice(0, input.selectionStart));
@@ -419,9 +422,127 @@ function fitSectionText(input) {
   input.style.overflowY = input.scrollHeight > input.clientHeight ? 'auto' : 'hidden';
   input.scrollTop = scroll;
 }
+let ownedSaveTimer, ownedSavePromise = null;
+const pendingOwnedSections = new Set();
+function scheduleOwnedSection(section) {
+  const owner = sectionOwner(section);
+  if (!owner) return;
+  owner.elementSyncPending = true;
+  pendingOwnedSections.add(owner.bindingId);
+  storeWindowDraft();
+  const status = [...document.querySelectorAll('[data-section-id]')].find(b => b.dataset.sectionId === section.id)?.querySelector('.owned-sync-status');
+  if (status) status.textContent = 'Saving…';
+  clearTimeout(ownedSaveTimer);
+  ownedSaveTimer = setTimeout(() => flushOwnedSections().catch(error => { toast('Element sync paused: ' + error.message, true); document.querySelectorAll('.owned-sync-status').forEach(s => s.textContent = 'Sync paused'); }), 600);
+}
+async function ownedConflict(alias) {
+  const dialog = $('owned-conflict-dialog');
+  $('owned-conflict-description').textContent = `@${alias.id} and its source element have different edits. Choose which content to keep. Your previous generations remain unchanged.`;
+  dialog.returnValue = 'cancel';
+  const choice = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+  dialog.showModal(); return choice;
+}
+async function flushOwnedSections() {
+  clearTimeout(ownedSaveTimer);
+  if (ownedSavePromise) { await ownedSavePromise; if (!pendingOwnedSections.size) return; }
+  if (!project || !pendingOwnedSections.size) return;
+  ownedSavePromise = (async () => {
+    while (pendingOwnedSections.size) {
+      const bindingId = pendingOwnedSections.values().next().value;
+      const alias = project.draft.assetAliases.find(a => a.bindingId === bindingId && a.elementLinked !== false);
+      if (!alias) { pendingOwnedSections.delete(bindingId); continue; }
+      const owner = project.id, draftId = activeDraft.id;
+      const element = await api('/api/element-library/' + alias.elementId);
+      if (project.id !== owner || activeDraft.id !== draftId) throw new Error('The active prompt changed before syncing.');
+      const base = alias.elementConfigId || (await api(`/api/element-library/${alias.elementId}?version=${alias.elementVersionId}`)).configId;
+      const recovered = ownedElementPatch(project.draft, alias, element);
+      if (base !== element.configId && (recovered.snippet === undefined || recovered.snippet === element.snippet) && JSON.stringify(recovered.sections) === JSON.stringify(element.sections)) {
+        // An interrupted response may have already committed this exact edit.
+        project.draft = syncOwnedElement(project.draft, element, bindingId); pendingOwnedSections.delete(bindingId);
+        renderSections(); updateDraft(); renderReferences(); continue;
+      }
+      if (base !== element.configId) {
+        const choice = await ownedConflict(alias);
+        if (choice === 'unlink') { project.draft = unlinkOwnedElement(project.draft, bindingId); pendingOwnedSections.delete(bindingId); renderSections(); updateDraft(); continue; }
+        if (choice === 'element') { project.draft = syncOwnedElement(project.draft, element, bindingId); pendingOwnedSections.delete(bindingId); renderSections(); updateDraft(); renderReferences(); continue; }
+        throw new Error('Resolve the linked element conflict or unlink its sections before continuing.');
+      }
+      const patch = ownedElementPatch(project.draft, alias, element);
+      pendingOwnedSections.delete(bindingId);
+      try {
+        const saved = await api('/api/element-library/' + alias.elementId, 'PATCH', patch);
+        if (project.id !== owner || activeDraft.id !== draftId) throw new Error('The active prompt changed before syncing.');
+        const live = project.draft.assetAliases.find(a => a.bindingId === bindingId);
+        if (live) Object.assign(live, { elementConfigId: saved.configId, elementReferenceId: saved.referenceId, elementVersionId: saved.versionId, elementVersion: saved.version, elementSyncPending: pendingOwnedSections.has(bindingId), injectedSnippet: project.draft.sections.find(s => s.elementBindingId === bindingId && s.elementSectionKind === 'reference')?.text || '' });
+        reusableElements = reusableElements.map(e => e.id === saved.id ? saved : e);
+        for (const other of project.draft.assetAliases.filter(a => a.elementId === saved.id && a.bindingId !== bindingId && a.elementLinked !== false && !pendingOwnedSections.has(a.bindingId))) if (other.elementConfigId === base) project.draft = syncOwnedElement(project.draft, saved, other.bindingId);
+        // Keep the editor's working baseline aligned when its own fields are clean.
+        if (editorElement?.id === saved.id && elementEditRevision === elementSavedRevision) { editorVersions = await api(`/api/element-library/${saved.id}/versions`); fillElementEditor(saved); }
+        for (const section of project.draft.sections) {
+          const box = [...document.querySelectorAll('[data-section-id]')].find(b => b.dataset.sectionId === section.id);
+          if (!box) continue;
+          const text = box.querySelector('[data-section-text]'), title = box.querySelector('[data-section-title]');
+          if (text.value !== section.text) { text.value = section.text; fitSectionText(text); }
+          if (title.value !== section.title) title.value = section.title;
+        }
+        renderReferenceHighlights(); storeWindowDraft(); renderDraftList(); renderElementLibrary();
+        document.querySelectorAll('.owned-sync-status').forEach(s => s.textContent = pendingOwnedSections.size ? 'Saving…' : 'Synced');
+      } catch (error) { pendingOwnedSections.add(bindingId); if (error.status === 409) continue; throw error; }
+    }
+  })();
+  try { await ownedSavePromise; } finally { ownedSavePromise = null; }
+}
+async function applyElementToActivePrompt(element, previousConfigId) {
+  if (!project) return;
+  const aliases = project.draft.assetAliases.filter(a => a.elementId === element.id && a.elementLinked !== false);
+  for (const alias of aliases) {
+    let base = alias.elementConfigId;
+    if (!base) base = (await api(`/api/element-library/${alias.elementId}?version=${alias.elementVersionId}`)).configId;
+    if (base !== previousConfigId || pendingOwnedSections.has(alias.bindingId)) {
+      const choice = await ownedConflict(alias);
+      if (choice === 'unlink') { project.draft = unlinkOwnedElement(project.draft, alias.bindingId); pendingOwnedSections.delete(alias.bindingId); continue; }
+      if (choice !== 'element') { pendingOwnedSections.add(alias.bindingId); alias.elementSyncPending = true; toast('Element saved. Prompt sync is paused until the conflict is resolved.', true); continue; }
+    }
+    project.draft = syncOwnedElement(project.draft, element, alias.bindingId); pendingOwnedSections.delete(alias.bindingId);
+  }
+  if (aliases.length) { renderSections(); updateDraft(); renderReferences(); }
+}
+let sectionDrag = null;
+function setupSectionDrag() {
+  $('prompt-sections').addEventListener('pointerdown', e => {
+    const grip = e.target.closest('[data-section-grip]'); if (!grip || e.button !== 0) return;
+    sectionDrag = { id: grip.closest('[data-section-id]').dataset.sectionId, projectId: project.id, draftId: activeDraft.id, x: e.clientX, y: e.clientY, moved: false };
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove', e => {
+    if (!sectionDrag) return;
+    if (!sectionDrag.moved && Math.hypot(e.clientX - sectionDrag.x, e.clientY - sectionDrag.y) < 5) return;
+    sectionDrag.moved = true;
+    document.querySelectorAll('.section-drop-before,.section-drop-after').forEach(s => s.classList.remove('section-drop-before', 'section-drop-after'));
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-section-id]');
+    if (!target || target.dataset.sectionId === sectionDrag.id) { sectionDrag.target = null; return; }
+    sectionDrag.target = target.dataset.sectionId;
+    sectionDrag.after = e.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
+    target.classList.add(sectionDrag.after ? 'section-drop-after' : 'section-drop-before');
+  });
+  document.addEventListener('pointerup', () => {
+    const drag = sectionDrag; sectionDrag = null;
+    document.querySelectorAll('.section-drop-before,.section-drop-after').forEach(s => s.classList.remove('section-drop-before', 'section-drop-after'));
+    if (!drag?.moved || !drag.target || project.id !== drag.projectId || activeDraft.id !== drag.draftId) return;
+    project.draft.sections = reorderPromptSection(project.draft.sections, drag.id, drag.target, drag.after);
+    renderSections(); updateDraft(); scheduleOwnedSection(project.draft.sections.find(s => s.id === drag.id));
+  });
+  document.addEventListener('pointercancel', () => { sectionDrag = null; document.querySelectorAll('.section-drop-before,.section-drop-after').forEach(s => s.classList.remove('section-drop-before', 'section-drop-after')); });
+}
+const foldedSections = new Set();
+function sectionOwner(section) { if (!section?.elementBindingId) return null; return project?.draft.assetAliases.find(a => a.bindingId === section.elementBindingId && a.elementLinked !== false); }
 function renderSections() {
   const sections = project?.draft.sections || [];
-  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="2" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div><button data-insert-section class="section-insert" aria-label="Insert section below section ${i + 1}" title="Insert section below">+</button></section>`).join('');
+  $('prompt-sections').innerHTML = sections.map((s, i) => {
+    const owner = sectionOwner(s), sourceId = owner?.elementReferenceId || reusableElements.find(e => e.id === owner?.elementId)?.referenceId;
+    const folded = foldedSections.has(s.id);
+    return `<section class="prompt-section ${folded ? 'folded' : ''}" data-section="${i}" data-section-id="${escape(s.id)}">${owner ? `<div class="section-owner"><span>Owned by <strong>@${escape(owner.id)}</strong></span>${sourceId && sourceId !== owner.id ? `<span class="source-id">AKA @${escape(sourceId)}</span>` : ''}<button data-unlink-section class="text-button" aria-label="Unlink sections owned by @${escape(owner.id)}">Unlink</button><span class="owned-sync-status">${pendingOwnedSections.has(owner.bindingId) ? 'Saving…' : ''}</span></div>` : ''}<div class="panel-heading"><button class="section-grip" data-section-grip aria-label="Drag section ${i + 1} to reorder" title="Drag to reorder">⠿</button><button data-fold-section aria-expanded="${!folded}" aria-label="${folded ? 'Expand' : 'Collapse'} section ${i + 1}">${folded ? '▸' : '▾'}</button><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><div class="section-content" ${folded ? 'hidden' : ''}><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="2" maxlength="${s.elementSectionKind === 'reference' ? 5000 : 10000}" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div></div><button data-insert-section class="section-insert" aria-label="Insert section below section ${i + 1}" title="Insert section below">+</button></section>`;
+  }).join('');
   document.querySelectorAll('[data-section-text]').forEach(fitSectionText);
   referenceResizeObserver?.disconnect();
   referenceResizeObserver = new ResizeObserver(renderReferenceHighlights);
@@ -485,7 +606,7 @@ async function useLibraryElements(ids, targetId) {
   return processPromptElements(ids.length, () => attachLibraryElements(ids));
 }
 async function attachLibraryElements(ids) {
-  await flushElementSave();
+  await flushOwnedSections(); await flushElementSave();
   const owner = project.id, draftId = activeDraft.id;
   const elements = await Promise.all(ids.map(id => api('/api/element-library/' + id)));
   // Validate the entire group before changing the draft or freezing any versions.
@@ -515,11 +636,13 @@ async function flushElementSave() {
   clearTimeout(elementSaveTimer);
   if (elementSavePromise) await elementSavePromise;
   if (elementSavedRevision === elementEditRevision || !editorElement) return;
-  const revision = elementEditRevision, id = editorElement.id, source = editorSource;
+  const revision = elementEditRevision, id = editorElement.id, source = editorSource, promptOwner = project?.id, promptDraft = activeDraft?.id;
   const value = { baseVersionId: editorElement.versionId, baseConfigId: editorElement.configId, name: $('element-title').value, referenceId: $('element-default-id').value.trim().replace(/^@/, ''), snippet: $('element-snippet').value, sections: structuredClone(editorSections), hidden: $('element-hidden').checked, ...(source !== undefined ? { source } : {}) };
   elementSavePromise = (async () => {
     const saved = await api('/api/element-library/' + id, 'PATCH', value);
+    const previousConfigId = editorElement.configId;
     editorElement = saved; elementSavedRevision = revision;
+    if (project?.id === promptOwner && activeDraft?.id === promptDraft) await applyElementToActivePrompt(saved, previousConfigId);
     if (editorSource === source) editorSource = undefined;
     reusableElements = await api('/api/element-library');
     editorVersions = await api(`/api/element-library/${id}/versions`);
@@ -542,6 +665,7 @@ async function useLibraryElement(id, targetId, versionId) {
 async function attachSingleLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');
   await flushElementSave();
+  await flushOwnedSections();
   const projectId = project.id, draftId = activeDraft.id;
   let e = await api(`/api/element-library/${id}${versionId ? '?version=' + versionId : ''}`);
   let updatePrompts = true;
@@ -594,6 +718,7 @@ function fillElementEditor(element) {
   $('element-editor-status').textContent = archived ? 'Archived versions are immutable. Copy this version to create a new element.' : element?.dirty ? 'Working draft autosaved. Archived when used in a prompt.' : 'Used version preserved. New edits autosave into a working draft.';
 }
 async function openElementEditor(id, versionId) {
+  await flushOwnedSections();
   await flushElementSave();
   editorVersions = id ? await api(`/api/element-library/${id}/versions`) : [];
   fillElementEditor(id ? editorVersions.find(v => v.versionId === versionId) || editorVersions[0] : null);
@@ -679,7 +804,7 @@ function setupElementLibrary() {
   $('element-copy').onclick = safe(async () => { $('element-copy').disabled = true; try { await flushElementSave(); const copy = await api(`/api/element-library/${editorElement.id}/copy`, 'POST', { versionId: editorElement.versionId }); await refreshElementLibrary(); await openElementEditor(copy.id); } finally { $('element-copy').disabled = false; } });
   $('element-retry-backup').onclick = safe(async () => { $('element-retry-backup').disabled = true; try { await flushElementSave(); await api(`/api/element-library/${editorElement.id}/backup`, 'POST', {}); await refreshElementLibrary(); fillElementEditor(editorElement); } finally { $('element-retry-backup').disabled = false; } });
   $('element-use').onclick = safe(async () => { await flushElementSave(); await useLibraryElement(editorElement.id, null, editorElement.versionId); showWorkspace('composer'); });
-  $('prompt-assets').ondblclick = safe(async e => { const tile = e.target.closest('[data-alias]'); const alias = tile && project.draft.assetAliases[tile.dataset.alias]; if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
+  $('prompt-assets').ondblclick = safe(async e => { await flushOwnedSections(); const tile = e.target.closest('[data-alias]'); const alias = tile && project.draft.assetAliases[tile.dataset.alias]; if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
 }
 
 async function start() {
@@ -700,7 +825,7 @@ async function start() {
     };
   }
   $('add-element').onclick = safe(() => addEmptyElement());
-  $('edit-prompt-element').onclick = safe(async () => { const alias = project?.draft.assetAliases.find(a => a.id === selectedElement); if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
+  $('edit-prompt-element').onclick = safe(async () => { await flushOwnedSections(); const alias = project?.draft.assetAliases.find(a => a.id === selectedElement); if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
   $('delete-element').onclick = () => {
     if (!selectedElement) return;
     try { project.draft = removePromptElement(project.draft, selectedElement); selectedElement = null; updateDraft(); renderReferences(); }
@@ -805,6 +930,7 @@ async function start() {
     e.preventDefault();
   }));
   document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging')); });
+  setupSectionDrag();
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
   document.addEventListener('selectionchange', updatePromptReferenceFocus);
@@ -839,7 +965,7 @@ async function start() {
       if (e.target.hasAttribute('data-section-text')) updateMentions(e.target, box.querySelector('.section-mentions'));
     }
     if (e.target.hasAttribute('data-section-text')) fitSectionText(e.target);
-    updateDraft();
+    updateDraft(); scheduleOwnedSection(project.draft.sections[box.dataset.section]);
   };
   window.addEventListener('resize', () => { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); });
   $('prompt-sections').onkeydown = e => {
@@ -855,8 +981,10 @@ async function start() {
   $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
   $('prompt-sections').onclick = e => {
     const box = e.target.closest('[data-section]'); if (!box) return; const i = Number(box.dataset.section), sections = project.draft.sections;
-    if (e.target.closest('[data-remove-section]')) { sections.splice(i, 1); renderSections(); updateDraft(); }
-    const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); }
+    if (e.target.closest('[data-fold-section]')) { const id = sections[i].id; foldedSections.has(id) ? foldedSections.delete(id) : foldedSections.add(id); renderSections(); return; }
+    if (e.target.closest('[data-unlink-section]')) { const bindingId = sections[i].elementBindingId; pendingOwnedSections.delete(bindingId); project.draft = unlinkOwnedElement(project.draft, bindingId); renderSections(); updateDraft(); return; }
+    if (e.target.closest('[data-remove-section]')) { const removed = sections[i]; sections.splice(i, 1); renderSections(); updateDraft(); scheduleOwnedSection(removed); }
+    const move = e.target.closest('[data-move-section]'); if (move) { const to = i + Number(move.dataset.moveSection); [sections[i], sections[to]] = [sections[to], sections[i]]; renderSections(); updateDraft(); scheduleOwnedSection(sections[to]); }
     if (e.target.closest('[data-insert-section]')) addSection(i);
     const b = e.target.closest('[data-section-mention]'); if (b) insertSectionMention(box, b.dataset.sectionMention);
   };

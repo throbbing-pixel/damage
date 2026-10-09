@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -84,7 +84,7 @@ test('asset-only replacement preserves prompt content and later prompt replaceme
   assert.equal(assetOnly.assetAliases[0].assetId, incoming.asset.id);
   assert.equal(assetOnly.assetAliases[0].id, 'subject');
   const combined = attachLibraryElement(attached, incoming);
-  assert.equal(combined.sections[0].text, '@subject supplies appearance.\n@blue-guy replaces appearance.');
+  assert.deepEqual(combined.sections.filter(s => s.elementSectionKind === 'reference').map(s => s.text), ['@blue-guy replaces appearance.', '@subject supplies appearance.']);
   const full = attachLibraryElement(assetOnly, incoming, 'subject');
   assert.equal(full.sections.length, attached.sections.length);
   assert.match(full.sections[0].text, /@subject replaces appearance/);
@@ -177,4 +177,56 @@ test('reference under the text cursor respects full IDs, punctuation and email b
   assert.equal(referenceIdAt(text, text.indexOf('@example') + 2), null);
   assert.equal(referenceIdAt(text, 0), null);
   assert.equal(referenceIdAt('@unknown-id', 6), 'unknown-id');
+});
+
+test('owned edits map local aliases to canonical element IDs and preserve frozen versions', async t => {
+  const { library } = await fixture(t);
+  const element = await library.save(value, null, { name: 'frame.png', mime: 'image/png', bytes: png });
+  await library.checkpoint(element.id);
+  const draft = { ...defaultDraft(), sections: [{ id: 'general', title: 'CAMERA', text: 'Follow @subject.' }], assetAliases: [{ id: 'subject', assetId: '' }] };
+  const attached = attachLibraryElement(draft, element, 'subject');
+  const alias = attached.assetAliases[0];
+  attached.sections.find(s => s.elementSectionKind === 'reference').text = '@subject supplies a new costume.';
+  attached.sections.find(s => s.elementSectionId).text = '@subject walks past @street-scene.';
+  const saved = await library.save(ownedElementPatch(attached, alias, element), element.id);
+  await assert.rejects(library.save(ownedElementPatch(attached, alias, element), element.id), /changed in another window/);
+  assert.equal(saved.snippet, '@runner supplies a new costume.');
+  assert.equal(saved.sections[0].text, '@runner walks past @street-scene.');
+  assert.equal((await library.get(element.id, element.versionId)).snippet, element.snippet);
+  const synced = syncOwnedElement(attached, saved, alias.bindingId);
+  assert.equal(synced.sections.find(s => s.id === 'general').text, 'Follow @subject.');
+  assert.equal(synced.sections.find(s => s.elementSectionId).text, '@subject walks past @street-scene.');
+  assert.equal(synced.assetAliases[0].elementVersionId, saved.versionId);
+  const unlinked = unlinkOwnedElement(synced, alias.bindingId);
+  assert.equal(unlinked.assetAliases[0].elementLinked, false);
+  assert.ok(unlinked.sections.every(s => !s.elementBindingId));
+  assert.deepEqual(syncOwnedElement(unlinked, element, alias.bindingId), unlinked);
+});
+test('legacy references split conservatively, owned deletion and reordering retain stable identities', () => {
+  const alias = { id: 'subject', source: 'element', bindingId: 'binding', injectedSnippet: '@subject supplies appearance.', referenceSectionId: 'roles' };
+  const draft = { assetAliases: [alias], sections: [{ id: 'roles', title: 'REFERENCE ROLES', text: 'General notes.\n@subject supplies appearance.' }, { id: 'camera', title: 'CAMERA', text: '@subject runs.', elementBindingId: 'binding', elementSectionId: 'source-camera' }] };
+  const migrated = migrateOwnedSections(draft);
+  assert.equal(migrated.sections.find(s => s.id === 'roles').text, 'General notes.');
+  assert.equal(migrated.sections.find(s => s.elementSectionKind === 'reference').text, alias.injectedSnippet);
+  assert.deepEqual(migrateOwnedSections(migrated), migrated);
+  const reordered = reorderPromptSection(migrated.sections, 'camera', 'roles', true);
+  assert.deepEqual(reordered.map(s => s.id), [migrated.sections[0].id, 'roles', 'camera']);
+  const changed = { ...draft, sections: [{ ...draft.sections[0], text: 'Manually rewritten reference notes.' }] };
+  assert.equal(migrateOwnedSections(changed).sections.length, 1);
+  const element = { referenceId: 'runner', versionId: 'version', configId: 'config' };
+  const removed = { ...migrated, sections: migrated.sections.filter(s => s.id !== 'camera') };
+  assert.deepEqual(ownedElementPatch(removed, removed.assetAliases[0], element).sections, []);
+});
+
+test('generation checkpoints reject stale configs even when working version IDs match', async t => {
+  const { library } = await fixture(t);
+  const first = await library.save(value, null, { name: 'frame.png', mime: 'image/png', bytes: png });
+  const draft = attachLibraryElement({ ...defaultDraft(), sections: [], assetAliases: [] }, first);
+  const edited = await library.save({ baseVersionId: first.versionId, baseConfigId: first.configId, snippet: '@runner has changed.' }, first.id);
+  assert.equal(edited.versionId, first.versionId);
+  await assert.rejects(library.snapshots(draft), /changed in another window/);
+  await library.checkpoint(first.id, edited.versionId, edited.configId);
+  await assert.rejects(library.snapshots(draft), /changed in another window/);
+  const synced = syncOwnedElement(draft, edited, draft.assetAliases[0].bindingId);
+  assert.equal((await library.snapshots(synced)).elementSnapshots[0].snippet, '@runner has changed.');
 });
