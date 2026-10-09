@@ -302,7 +302,7 @@ function insertSectionMention(box, id) {
   const input = box.querySelector('textarea'), end = input.selectionStart, start = input.value.slice(0, end).lastIndexOf('@');
   input.setRangeText('@' + id + ' ', start, end, 'end');
   project.draft.sections[box.dataset.section].text = input.value;
-  box.querySelector('.section-mentions').hidden = true; input.focus(); updateDraft();
+  box.querySelector('.section-mentions').hidden = true; fitSectionText(input); input.focus(); updateDraft();
 }
 function updateMentions(input, menu) {
   const match = /(?:^|[^a-z0-9_@])@([a-z0-9_-]*)$/.exec(input.value.slice(0, input.selectionStart));
@@ -338,9 +338,20 @@ async function refreshConnection() {
   }
 }
 
+function fitSectionText(input) {
+  const style = getComputedStyle(input);
+  const minimum = 2 * parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2;
+  const scroll = input.scrollTop;
+  input.style.height = '0px';
+  const height = Math.min(135, Math.max(minimum, input.scrollHeight + 2));
+  input.style.height = height + 'px';
+  input.style.overflowY = input.scrollHeight > input.clientHeight ? 'auto' : 'hidden';
+  input.scrollTop = scroll;
+}
 function renderSections() {
   const sections = project?.draft.sections || [];
-  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="5" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div><button data-insert-section class="text-button">+ Insert section below</button></section>`).join('');
+  $('prompt-sections').innerHTML = sections.map((s, i) => `<section class="prompt-section" data-section="${i}"><div class="panel-heading"><span class="cell-number">${i + 1}</span><div class="reference-editor reference-heading"><div class="reference-highlight" aria-hidden="true"></div><input data-section-title value="${escape(s.title)}" maxlength="80" placeholder="Optional heading" aria-label="Heading for section ${i + 1}"></div><button data-move-section="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move section ${i + 1} up">↑</button><button data-move-section="1" ${i === sections.length - 1 ? 'disabled' : ''} aria-label="Move section ${i + 1} down">↓</button><button data-remove-section aria-label="Delete section ${i + 1}">×</button></div><div class="reference-editor reference-body"><div class="reference-highlight" aria-hidden="true"></div><textarea data-section-text rows="2" maxlength="10000" aria-label="Text for section ${i + 1}" placeholder="Write your prompt. Type @ for a prompt asset…">${escape(s.text)}</textarea></div><div class="section-mentions" hidden></div><button data-insert-section class="section-insert" aria-label="Insert section below section ${i + 1}" title="Insert section below">+</button></section>`).join('');
+  document.querySelectorAll('[data-section-text]').forEach(fitSectionText);
   referenceResizeObserver?.disconnect();
   referenceResizeObserver = new ResizeObserver(renderReferenceHighlights);
   document.querySelectorAll('.reference-editor input, .reference-editor textarea').forEach(input => referenceResizeObserver.observe(input));
@@ -443,8 +454,10 @@ async function start() {
       else if (result.added.length) toast(`Created ${result.added.length} empty element${result.added.length === 1 ? '' : 's'} from pasted references.`);
       if (e.target.hasAttribute('data-section-text')) updateMentions(e.target, box.querySelector('.section-mentions'));
     }
+    if (e.target.hasAttribute('data-section-text')) fitSectionText(e.target);
     updateDraft();
   };
+  window.addEventListener('resize', () => { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); });
   $('prompt-sections').onkeydown = e => {
     const box = e.target.closest('[data-section]'); if (!box) return;
     const menu = box.querySelector('.section-mentions');
