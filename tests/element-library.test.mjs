@@ -136,11 +136,11 @@ test('generation snapshots pin element config and bytes even after the original 
 });
 
 test('Real Human element backups retain exact media while prompts use its authorized provider ID', async t => {
-  const { root } = await fixture(t); let active = true; const uploads = [];
+  const { root } = await fixture(t); let active = true, mediaHeader = 'application/binary'; const uploads = [];
   await writeFile(path.join(root, '.env'), 'BYTEPLUS_ACCESS_KEY=test\nBYTEPLUS_SECRET_KEY=test\nDROPBOX_ACCESS_TOKEN=test\n');
   const fetchMock = async (url, options) => {
     if (String(url).includes('Action=ListAssets')) return new Response(JSON.stringify({ Result: { Items: active ? [{ Id: 'human-id', Name: 'Authorized person', AssetType: 'Image', Status: 'Active', URL: 'https://media.volces.com/person.png' }] : [] } }));
-    if (String(url) === 'https://media.volces.com/person.png') return new Response(png, { headers: { 'content-type': 'image/png' } });
+    if (String(url) === 'https://media.volces.com/person.png') return new Response(png, { headers: { 'content-type': mediaHeader } });
     if (String(url).includes('content.dropboxapi.com')) { uploads.push(Buffer.from(options.body)); return new Response('{}'); }
     throw new Error('Unexpected external request');
   };
@@ -151,6 +151,13 @@ test('Real Human element backups retain exact media while prompts use its author
   const p = await (await request('/api/projects', { name: 'Authorized film' })).json();
   const response = await request('/api/element-library', { ...value, source: { type: 'human', assetId: 'human-id' } }); assert.equal(response.status, 201);
   const e = await response.json(); assert.equal(e.backup.state, 'synced'); assert.notEqual(e.asset.id, 'human-id'); assert.equal(e.asset.source.assetId, 'human-id'); assert(uploads.some(bytes => bytes.equals(png)));
+  assert.equal(e.asset.mime, 'image/png');
+  mediaHeader = 'binary/octet-stream';
+  const another = await (await request('/api/element-library', { ...value, source: { type: 'human', assetId: 'human-id' } })).json();
+  assert.equal(another.asset.mime, 'image/png');
+  const preview = await fetch(`${origin}/api/element-library/${another.id}/asset`);
+  assert.equal(preview.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), png);
   const draft = attachLibraryElement({ ...defaultDraft(), referenceMode: 'asset-aliases', sections: [], assetAliases: [] }, e);
   const payload = await (await request(`/api/projects/${p.id}/payload`, draft)).json(); assert.equal(payload.content[1].image_url.url, 'asset://human-id');
   active = false; assert.equal((await request(`/api/projects/${p.id}/payload`, draft)).status, 400);

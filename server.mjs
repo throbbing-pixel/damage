@@ -40,6 +40,18 @@ async function serveFile(req, res, file, mime, download) {
     createReadStream(file, { start, end }).pipe(res);
   } else { res.writeHead(200, headers); createReadStream(file).pipe(res); }
 }
+function downloadedMediaType(bytes, header) {
+  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  const tag = (start, end) => bytes.subarray(start, end).toString('ascii');
+  if (tag(0, 4) === 'RIFF' && tag(8, 12) === 'WEBP') return 'image/webp';
+  if (tag(0, 4) === 'RIFF' && tag(8, 12) === 'WAVE') return 'audio/wav';
+  if (tag(4, 8) === 'ftyp') return 'video/mp4';
+  if (bytes.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex'))) return 'video/webm';
+  if (tag(0, 3) === 'ID3' || (bytes.length > 1 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
+  const mime = (header || '').split(';')[0].trim().toLowerCase();
+  return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
+}
 export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
   const hosting = new VideoHosting(dataDir, fetchImpl);
@@ -78,8 +90,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     assert(response.ok, 'Could not back up the Real Human asset.', 502);
     const chunks = []; let size = 0;
     for await (const chunk of response.body) { size += chunk.length; assert(size <= 100 * 1024 * 1024, 'Asset exceeds 100 MB.'); chunks.push(chunk); }
-    const mime = response.headers.get('content-type')?.split(';')[0] || { Image: 'image/png', Video: 'video/mp4', Audio: 'audio/mpeg' }[asset.AssetType];
-    return { name: asset.Name || asset.Id, mime, bytes: Buffer.concat(chunks), source: { type: 'human', assetId: asset.Id, mediaType: asset.AssetType } };
+    const bytes = Buffer.concat(chunks);
+    const mime = downloadedMediaType(bytes, response.headers.get('content-type'));
+    return { name: asset.Name || asset.Id, mime, bytes, source: { type: 'human', assetId: asset.Id, mediaType: asset.AssetType } };
   }
   async function backupElement(element, force = false) {
     let settings = {}; try { settings = parseEnv(await readFile(envFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
