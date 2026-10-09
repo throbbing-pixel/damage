@@ -6,6 +6,7 @@ let projects = [], project = null, config, folder = 'all', selected = null, acti
 let workspaceMode = 'composer';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
+const mediaDimensions = new Map();
 let draftBook = [], activeDraft = null, pendingHistory = null;
 const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
 sessionStorage.setItem('damage-window-id', windowId);
@@ -113,7 +114,7 @@ function renderDurations(value = Number($('duration').value) || 5) {
 function renderSidebar() {
   if (document.activeElement?.id !== 'project-name') $('projects').innerHTML = projects.length ? projects.map(p => `${p.id === project?.id ? `<div class="project-button active"><span class="project-symbol">◇</span><input id="project-name" class="project-title" aria-label="Project name" maxlength="100" value="${escape(p.name)}"></div>` : `<button class="project-button" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`}${p.id === project?.id ? `<div class="named-prompts">${(project.prompts || []).map(prompt => `<button data-prompt="${prompt.id}" class="${activeDraft?.promptId === prompt.id ? 'active' : ''}">≡ ${escape(prompt.name)}</button>`).join('')}</div>` : ''}`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   const assets = project?.assets || [];
-  $('folders').innerHTML = Object.entries(folderNames).map(([key, name], i) => `<button class="folder-button ${folder === key ? 'active' : ''}" data-folder="${key}" aria-pressed="${folder === key}"><span class="folder-icon">${['▦', '▱', '✓', '⌑'][i]}</span>${name}<span class="count">${key === 'human' ? libraryAssets.length : assets.length}</span></button>`).join('');
+  $('human-count').textContent = libraryAssets.length;
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
   $('tag-list').innerHTML = tags.map(t => `<button class="tag ${activeTag === t ? 'active' : ''}" data-tag="${escape(t)}" aria-pressed="${activeTag === t}">#${escape(t)}</button>`).join('');
   $('tag-empty').hidden = Boolean(tags.length); $('clear-tag').hidden = !activeTag;
@@ -124,14 +125,14 @@ function renderAssets() {
   const query = $('search').value.toLowerCase().trim();
   $('asset-count').textContent = project?.assets.length || 0;
   $('shot-count').textContent = project?.shots.length || 0;
-  $('assets-tab').classList.toggle('active', tab === 'assets'); $('shots-tab').classList.toggle('active', tab === 'shots');
-  $('assets-tab').setAttribute('aria-pressed', tab === 'assets'); $('shots-tab').setAttribute('aria-pressed', tab === 'shots');
+  $('assets-tab').classList.toggle('active', tab === 'assets' && folder === 'all'); $('shots-tab').classList.toggle('active', tab === 'shots');
+  $('assets-tab').setAttribute('aria-pressed', tab === 'assets' && folder === 'all'); $('shots-tab').setAttribute('aria-pressed', tab === 'shots');
+  $('human-tab').classList.toggle('active', tab === 'assets' && folder === 'human'); $('human-tab').setAttribute('aria-pressed', tab === 'assets' && folder === 'human');
   $('search').placeholder = tab === 'assets' ? 'Search assets…' : 'Search shots…';
   $('search').setAttribute('aria-label', tab === 'assets' ? 'Search assets' : 'Search shots');
   if (folder === 'human' && tab === 'assets') {
     const items = libraryAssets.filter(a => a.name.toLowerCase().includes(query));
-    $('asset-count').textContent = libraryAssets.length;
-    $('asset-grid').innerHTML = humanLoading ? '<p class="hint" role="status">Loading Real Human assets…</p>' : humanError ? `<p class="hint" role="alert">${escape(humanError)}</p>` : items.map(a => `<button class="asset-card" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}<span class="badge">REAL HUMAN</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('') || '<p class="hint">No matching active Real Human assets. Use Refresh Real Human to try again.</p>';
+    $('asset-grid').innerHTML = humanLoading ? '<p class="hint" role="status">Loading Real Human assets…</p>' : humanError ? `<p class="hint" role="alert">${escape(humanError)}</p>` : items.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}<span class="badge">REAL HUMAN</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('') || '<p class="hint">No matching active Real Human assets. Use Refresh Real Human to try again.</p>';
     $('open-library').textContent = '↻ Refresh Real Human';
     return;
   }
@@ -144,32 +145,61 @@ function renderAssets() {
   }
   $('asset-grid').innerHTML = items.map(item => tab === 'shots' ? `<button class="asset-card shot-card" data-shot="${item.id}"><div class="asset-card-body"><strong>${escape(item.title || 'Untitled shot')}</strong><p class="shot-snippet">${escape(item.prompt)}</p><p>${item.duration}s · ${escape(item.ratio)} · ${escape(item.resolution)}</p>${item.entitySnapshots?.length ? `<p>${item.entitySnapshots.map(e => '@' + escape(e.referenceId) + ' v' + e.version).join(' · ')}</p>` : ''}</div></button>` : `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="${/^(image|video)\//.test(item.mime)}" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.generation ? 'GENERATION' : 'ASSET'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('');
 }
+function previewAsset() {
+  if (selectedHumanAsset) {
+    const human = libraryAssets.find(a => a.id === selectedHumanAsset);
+    return human ? { ...human, mime: { Image: 'image/png', Video: 'video/mp4', Audio: 'audio/mpeg' }[human.type], tags: [], human: true } : null;
+  }
+  return project?.assets.find(a => a.id === selected);
+}
+function mediaInfoKey(asset) { return (asset.human ? 'human:' : 'local:') + asset.id; }
+function renderMediaDimensions(asset) {
+  const dimensions = mediaDimensions.get(mediaInfoKey(asset));
+  const hasSize = dimensions?.width > 0 && dimensions?.height > 0;
+  $('asset-resolution').textContent = hasSize ? `${dimensions.width} × ${dimensions.height}` : asset.mime.startsWith('audio/') ? 'Not applicable' : 'Loading…';
+  let ratio = '—';
+  if (hasSize) {
+    const gcd = (a, b) => b ? gcd(b, a % b) : a;
+    const divisor = gcd(dimensions.width, dimensions.height);
+    ratio = `${dimensions.width / divisor}:${dimensions.height / divisor}`;
+  }
+  $('asset-ratio').textContent = ratio;
+  $('preview-format').textContent = hasSize ? `${dimensions.width} × ${dimensions.height} · ${ratio}` : '';
+}
 function renderPreview() {
-  const asset = project?.assets.find(a => a.id === selected);
+  const asset = previewAsset();
   $('preview').hidden = !asset;
   $('preview').classList.toggle('has-media', Boolean(asset));
   $('preview-label').textContent = asset ? asset.name : 'PREVIEW';
-  if (!asset) {
-    $('preview-content').innerHTML = `<div class="empty-preview"><div class="frame-mark"></div><h2>${project ? 'Make room for the next idea.' : 'From first idea to finished take.'}</h2><p>${project ? 'Bring in a reference, compose your shot,<br>and let the scene take shape.' : 'A project for your film. A place for your assets.<br>A prompt for what comes next.'}</p><button class="quiet" id="preview-start">${project ? '+ Import your first assets' : '+ Create your first project'}</button></div>`;
-    $('preview-bottom').hidden = false;
-    $('preview-start').onclick = () => project ? $('file-input').click() : openProjectDialog();
-  } else {
-    $('preview-content').innerHTML = asset.mime.startsWith('image/') ? `<img src="${assetUrl(asset)}" alt="${escape(asset.name)}">` : asset.mime.startsWith('video/') ? `<video src="${assetUrl(asset)}" controls playsinline></video>` : `<audio src="${assetUrl(asset)}" controls></audio>`;
-    $('preview-bottom').hidden = true;
-  }
+  $('preview-content').innerHTML = '';
+  $('preview-bottom').hidden = true;
   renderInspector();
+  if (!asset) return;
+  const url = asset.human ? asset.preview : assetUrl(asset);
+  $('preview-content').innerHTML = asset.mime.startsWith('image/') ? `<img src="${escape(url)}" alt="${escape(asset.name)}">` : asset.mime.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
+  const media = $('preview-content').firstElementChild;
+  const update = () => {
+    const width = media.naturalWidth || media.videoWidth, height = media.naturalHeight || media.videoHeight;
+    if (width && height) mediaDimensions.set(mediaInfoKey(asset), { width, height });
+    if (previewAsset() && mediaInfoKey(previewAsset()) === mediaInfoKey(asset)) renderMediaDimensions(asset);
+  };
+  media.addEventListener(asset.mime.startsWith('image/') ? 'load' : 'loadedmetadata', update);
+  media.addEventListener('error', () => { if (previewAsset() && mediaInfoKey(previewAsset()) === mediaInfoKey(asset)) { $('asset-resolution').textContent = 'Unavailable'; $('asset-ratio').textContent = '—'; } });
+  update();
 }
 function renderInspector() {
-  const asset = project?.assets.find(a => a.id === selected);
+  const asset = previewAsset();
   $('asset-inspector').hidden = !asset;
   $('asset-selection-empty').hidden = Boolean(asset);
   if (!asset) return;
-  $('asset-name').value = asset.name; $('asset-tags').value = asset.tags.join(', ');
-  $('download-asset').href = assetUrl(asset) + '?download';
-  $('use-reference').disabled = !/^(image|video)\//.test(asset.mime);
+  $('asset-name').value = asset.name; $('asset-name').readOnly = Boolean(asset.human);
+  $('asset-tags').value = asset.tags.join(', '); $('asset-tags-label').hidden = Boolean(asset.human); $('save-asset').hidden = Boolean(asset.human);
+  $('download-asset').href = asset.human ? asset.preview : assetUrl(asset) + '?download';
+  $('use-reference').disabled = !asset.human && !/^(image|video)\//.test(asset.mime);
   $('use-reference').title = 'Create an element from this asset';
   $('reuse-prompt').hidden = !asset.generation;
-  $('asset-details').textContent = `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}`;
+  $('asset-details').textContent = asset.human ? `${asset.type} · Real Human · Active` : `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}`;
+  renderMediaDimensions(asset);
 }
 function sourcePreview(source) { return source?.type === 'human' ? `/api/library/${encodeURIComponent(source.assetId)}/preview` : source?.assetId ? projectUrl(`/assets/${source.assetId}/file`, source.projectId) : ''; }
 function bindingSource(alias) { return { type: alias.source || 'local', projectId: alias.sourceProjectId || project.id, assetId: alias.assetId, name: alias.name || project.assets.find(a => a.id === alias.assetId)?.name || alias.assetId, mediaType: alias.mediaType || 'Image' }; }
@@ -574,9 +604,9 @@ async function start() {
   $('folders').onclick = safe(async e => { const button = e.target.closest('[data-folder]'); if (button) { folder = button.dataset.folder; tab = 'assets'; activeTag = ''; renderSidebar(); renderAssets(); if (folder === 'human') await loadHumanTray(); } });
   $('tag-list').onclick = e => { const button = e.target.closest('[data-tag]'); if (button) { activeTag = activeTag === button.dataset.tag ? '' : button.dataset.tag; renderSidebar(); renderAssets(); } };
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };
-  $('assets-tab').onclick = () => { tab = 'assets'; renderAssets(); }; $('shots-tab').onclick = () => { tab = 'shots'; renderAssets(); }; $('search').oninput = renderAssets;
+ $('shots-tab').onclick = () => { tab = 'shots'; renderAssets(); }; $('search').oninput = renderAssets;
   $('asset-grid').onclick = safe(async e => {
-    const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selectedElement = null; updateElementSelection(); $('library-dialog').showModal(); await loadLibrary(); $('library-grid').querySelector(`[data-library="${CSS.escape(human.dataset.humanAsset)}"]`)?.click(); return; }
+    const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selected = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); return; }
     const asset = e.target.closest('[data-asset]'), shot = e.target.closest('[data-shot]');
     if (asset) { selected = asset.dataset.asset; selectedHumanAsset = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); }
     if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); await requestHistory(draft); }
@@ -641,7 +671,7 @@ async function start() {
   });
   $('save-asset').onclick = safe(async () => { const asset = await api(projectUrl(`/assets/${selected}`), 'PATCH', { name: $('asset-name').value, tags: tagsFrom($('asset-tags').value) }); folder = 'all'; activeTag = ''; $('search').value = ''; await refreshProject(); renderPreview(); renderReferences(); toast('Asset details saved.'); });
   $('close-asset').onclick = () => { selected = null; selectedHumanAsset = null; renderReferenceHighlights(); renderAssets(); renderPreview(); };
-  $('use-reference').onclick = safe(() => addReference(selected));
+  $('use-reference').onclick = safe(() => selectedHumanAsset ? dropTrayAsset(null, null, selectedHumanAsset) : addReference(selected));
   $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
   $('export-project').onclick = safe(async () => { await persistDraft(); downloadJSON({ ...await api(projectUrl()), draft: structuredClone(project.draft) }, `${project.name}.json`); });
   $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
