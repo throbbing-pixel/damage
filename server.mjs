@@ -276,6 +276,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts.length === 3 && req.method === 'PATCH') {
         const patch = await jsonBody(req);
         if (patch.name !== undefined) { assert(typeof patch.name === 'string' && patch.name.trim() && patch.name.length <= 100, 'Invalid project name.'); project.name = patch.name.trim(); }
+        if (patch.hiddenHumanAssets !== undefined) { assert(Array.isArray(patch.hiddenHumanAssets) && patch.hiddenHumanAssets.length <= 10000 && patch.hiddenHumanAssets.every(id => typeof id === 'string' && id.length <= 200), 'Invalid hidden assets.'); project.hiddenHumanAssets = [...new Set(patch.hiddenHumanAssets)]; }
         if (patch.draft !== undefined) project.draft = await entities.resolve(validateDraft(patch.draft), project.id);
         return json(res, await store.save(project));
       }

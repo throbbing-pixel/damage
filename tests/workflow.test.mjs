@@ -33,6 +33,19 @@ test('projects isolate assets and preserve bytes through approve, archive and re
   assert.equal((await store.get(other.id)).assets.length, 0);
   await assert.rejects(store.updateAsset(other, asset.id, { folder: 'archived' }), /not found/);
 });
+test('hidden asset visibility persists without moving or changing media', async t => {
+  const { store } = await fixture(t);
+  const project = await store.create('Visibility');
+  const asset = await store.addAsset(project, { name: 'frame.png', mime: 'image/png', bytes: png });
+  const originalPath = store.assetPath(project, asset);
+  await store.updateAsset(project, asset.id, { hidden: true });
+  assert.equal((await store.get(project.id)).assets[0].hidden, true);
+  assert.equal(store.assetPath(project, asset), originalPath);
+  assert.deepEqual(await readFile(originalPath), png);
+  await store.updateAsset(project, asset.id, { hidden: false });
+  assert.equal((await store.get(project.id)).assets[0].hidden, false);
+  await assert.rejects(store.updateAsset(project, asset.id, { hidden: 'yes' }), /visibility/);
+});
 test('request maps references in order and blocks missing, archived, cross-project and oversized inputs', async () => {
   const asset = { id: 'one', name: 'Hero', folder: 'approved', mime: 'image/png', size: png.length };
   const draft = { ...defaultDraft(), model: 'dreamina-seedance-2-0-260128', prompt: 'Track @image1 walking.', references: ['one'] };
@@ -63,6 +76,18 @@ async function serverFixture(t, options = {}) {
   }
   return { root, origin, request };
 }
+test('Real Human hiding is persistent and isolated to the project', async t => {
+  const { request } = await serverFixture(t);
+  const owner = await (await request('/api/projects', 'POST', { name: 'Owner' })).json();
+  const other = await (await request('/api/projects', 'POST', { name: 'Other' })).json();
+  const url = '/api/projects/' + owner.id;
+  assert.equal((await request(url, 'PATCH', { hiddenHumanAssets: ['human-one', 'human-one'] })).status, 200);
+  assert.deepEqual((await (await request(url)).json()).hiddenHumanAssets, ['human-one']);
+  assert.equal((await (await request('/api/projects/' + other.id)).json()).hiddenHumanAssets, undefined);
+  assert.equal((await request(url, 'PATCH', { hiddenHumanAssets: [null] })).status, 400);
+  await request(url, 'PATCH', { hiddenHumanAssets: [] });
+  assert.deepEqual((await (await request(url)).json()).hiddenHumanAssets, []);
+});
 test('HTTP project workflow, media streaming, persistent draft and same-origin protection', async t => {
   const { root, origin, request } = await serverFixture(t);
   const p = await (await request('/api/projects', 'POST', { name: 'Browser workflow' })).json();
