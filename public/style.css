@@ -133,3 +133,9 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 @media(prefers-reduced-motion:reduce){.section-divider-insert button{transition:none}}
 @media(max-width:600px){.prompt-toolbar{padding:12px 14px}.prompt-title-row{flex-wrap:wrap}.prompt-toolbar-actions{margin-left:auto}.prompt-scroll-area{max-height:65dvh}}
 .section-divider-insert:hover,.section-divider-insert:focus-within{height:44px;bottom:-39px}
+
+/* Prompt title sits above the tabs; the final insertion bar stays in normal flow. */
+.workspace>.prompt-toolbar .shot-title{font-size:20px;font-weight:500;line-height:1.4}
+.section-add-bar{margin:0 -18px 14px}.section-add-bar #add-section{display:flex;width:100%;height:34px;margin:0;padding:8px 12px;border:0;border-bottom:1px solid #84ebc944;border-radius:0;background:#263b3f;font-size:11px;box-shadow:0 7px 9px -6px #0007;transition:none}
+.section-add-bar #add-section:hover{background:#2b3c41}
+#prompt-sections>.prompt-section:last-child,#prompt-sections>.reference-roles-group:last-child{margin-bottom:0}

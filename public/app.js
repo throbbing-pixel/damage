@@ -567,7 +567,12 @@ const foldIcon = folded => `<svg viewBox="0 0 24 24" width="18" height="18" fill
 function renderSections() {
   const sections = project?.draft.sections || [], refs = sections.filter(isReferenceRoleSection);
   const syncStatus = (bindings, linked) => `<span class="owned-sync-status" data-linked="${Boolean(linked)}" data-sync-bindings="${escape(bindings.join(','))}">${linked ? bindings.some(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending) ? 'Saving…' : 'Synced' : ''}</span>`;
-  const dividerInsert = id => `<div class="section-divider-insert"><button data-insert-after="${escape(id)}" aria-label="Add section here">Add section here</button></div>`;
+  let foundReferenceGroup = false;
+  const visibleIds = sections.flatMap(s => {
+    if (!isReferenceRoleSection(s)) return [s.id];
+    if (foundReferenceGroup) return []; foundReferenceGroup = true; return [s.id];
+  });
+  const dividerInsert = id => id === visibleIds.at(-1) ? '' : `<div class="section-divider-insert"><button data-insert-after="${escape(id)}" aria-label="Insert section">+ Insert section</button></div>`;
   const renderItem = (s, i) => {
     const owner = sectionOwner(s), sourceId = owner?.elementReferenceId || reusableElements.find(e => e.id === owner?.elementId)?.referenceId;
     const reference = isReferenceRoleSection(s), folded = !reference && foldedSections.has(s.id), linked = owner && owner.elementLinked !== false && s.elementLinked !== false;
