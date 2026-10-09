@@ -123,13 +123,21 @@ function renderSidebar() {
 }
 function renderAssets() {
   const query = $('search').value.toLowerCase().trim();
+  const showingElements = folder === 'elements' && tab === 'assets';
+  $('asset-grid').hidden = showingElements; $('element-management').hidden = !showingElements;
+  $('element-hidden-controls').hidden = !showingElements;
+  document.querySelector('.asset-tag-filters').hidden = showingElements;
+  $('elements-tab').classList.toggle('active', showingElements); $('elements-tab').setAttribute('aria-pressed', showingElements);
+  $('element-count').textContent = reusableElements.filter(e => !e.hidden || $('show-hidden-elements').checked).length;
   $('asset-count').textContent = project?.assets.length || 0;
   $('shot-count').textContent = project?.shots.length || 0;
   $('assets-tab').classList.toggle('active', tab === 'assets' && folder === 'all'); $('shots-tab').classList.toggle('active', tab === 'shots');
   $('assets-tab').setAttribute('aria-pressed', tab === 'assets' && folder === 'all'); $('shots-tab').setAttribute('aria-pressed', tab === 'shots');
   $('human-tab').classList.toggle('active', tab === 'assets' && folder === 'human'); $('human-tab').setAttribute('aria-pressed', tab === 'assets' && folder === 'human');
-  $('search').placeholder = tab === 'assets' ? 'Search assets…' : 'Search shots…';
-  $('search').setAttribute('aria-label', tab === 'assets' ? 'Search assets' : 'Search shots');
+  $('search').placeholder = showingElements ? 'Search elements…' : tab === 'assets' ? 'Search assets…' : 'Search shots…';
+  $('search').setAttribute('aria-label', showingElements ? 'Search elements' : tab === 'assets' ? 'Search assets' : 'Search shots');
+  $('open-library').textContent = folder === 'human' && tab === 'assets' ? '↻ Refresh Real Human' : 'Real Human library';
+  if (showingElements) { renderElementLibrary(); return; }
   if (folder === 'human' && tab === 'assets') {
     const items = libraryAssets.filter(a => a.name.toLowerCase().includes(query));
     $('asset-grid').innerHTML = humanLoading ? '<p class="hint" role="status">Loading Real Human assets…</p>' : humanError ? `<p class="hint" role="alert">${escape(humanError)}</p>` : items.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}<span class="badge">REAL HUMAN</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('') || '<p class="hint">No matching active Real Human assets. Use Refresh Real Human to try again.</p>';
@@ -189,8 +197,8 @@ function renderPreview() {
 }
 function renderInspector() {
   const asset = previewAsset();
-  $('asset-inspector').hidden = !asset;
-  $('asset-selection-empty').hidden = Boolean(asset);
+  $('asset-inspector').hidden = !asset || elementEditorOpen;
+  $('asset-selection-empty').hidden = Boolean(asset) || elementEditorOpen;
   if (!asset) return;
   $('asset-name').value = asset.name; $('asset-name').readOnly = Boolean(asset.human);
   $('asset-tags').value = asset.tags.join(', '); $('asset-tags-label').hidden = Boolean(asset.human); $('save-asset').hidden = Boolean(asset.human);
@@ -390,7 +398,7 @@ function renderSections() {
 
 function showWorkspace(mode) {
   workspaceMode = mode;
-  for (const type of ['composer', 'assets', 'elements', 'generations']) {
+  for (const type of ['composer', 'assets', 'generations']) {
     $(type === 'composer' ? 'prompt-composer' : type === 'assets' ? 'asset-management' : type === 'elements' ? 'element-management' : 'generation-management').hidden = mode !== type;
     const button = $('manage-' + type);
     button.classList.toggle('active', type === mode);
@@ -400,14 +408,15 @@ function showWorkspace(mode) {
   if (mode === 'composer') { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); }
   renderSidebar();
 }
+let elementEditorOpen = false;
 let reusableElements = [], editorElement = null, editorVersions = [], editorSections = [], editorSource;
 const libraryPreview = e => e.asset ? `/api/element-library/${e.id}/asset?version=${e.versionId}` : '';
 function renderElementLibrary() {
-  const query = $('element-search').value.toLowerCase(), showHidden = $('show-hidden-elements').checked;
+  const query = $('search').value.toLowerCase(), showHidden = $('show-hidden-elements').checked;
   const elements = reusableElements.filter(e => (showHidden || !e.hidden) && `${e.name} ${e.referenceId}`.toLowerCase().includes(query));
-  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''}" draggable="true" data-library-element="${e.id}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}<span class="badge">v${e.version}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}<div class="row"><button data-edit-library="${e.id}" class="quiet">Edit</button><button data-use-library="${e.id}" class="quiet" ${!project ? 'disabled' : ''}>+ Prompt</button></div></div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
+  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${editorElement?.id === e.id && elementEditorOpen ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}<span class="badge">v${e.version}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}<div class="row"><button data-edit-library="${e.id}" class="quiet">Edit</button><button data-use-library="${e.id}" class="quiet" ${!project ? 'disabled' : ''}>+ Prompt</button></div></div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
 }
-async function refreshElementLibrary() { reusableElements = await api('/api/element-library'); renderElementLibrary(); }
+async function refreshElementLibrary() { reusableElements = await api('/api/element-library'); renderAssets(); }
 async function useLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');
   const e = await api(`/api/element-library/${id}${versionId ? '?version=' + versionId : ''}`);
@@ -428,7 +437,7 @@ function renderEditorAssets() {
 function fillElementEditor(element) {
   editorElement = element; editorSource = undefined; editorSections = structuredClone(element?.sections || []);
   const archived = Boolean(element && editorVersions[0]?.versionId !== element.versionId);
-  $('element-editor-heading').textContent = archived ? 'Archived element version' : element ? 'Edit element' : 'New element';
+  $('element-editor-heading').textContent = archived ? 'Archived element version' : 'Selected element';
   $('element-title').value = element?.name || ''; $('element-default-id').value = element?.referenceId || ''; $('element-snippet').value = element?.snippet || ''; $('element-hidden').checked = Boolean(element?.hidden);
   $('element-stable-id').textContent = element ? `Element UUID: ${element.id}\nConfig UUID: ${element.configId}\nVersion UUID: ${element.versionId}\nAsset UUID: ${element.asset?.id || 'No asset'}` : 'Stable element, config, version and asset IDs are created when saved.';
   $('element-version-choice').innerHTML = editorVersions.length ? editorVersions.map((v, i) => `<option value="${v.versionId}" ${v.versionId === element?.versionId ? 'selected' : ''}>v${v.version} · ${new Date(v.updatedAt).toLocaleString()}${i === 0 ? ' · Current' : ' · Archived'}</option>`).join('') : '<option>New element</option>';
@@ -444,16 +453,32 @@ function fillElementEditor(element) {
 async function openElementEditor(id, versionId) {
   editorVersions = id ? await api(`/api/element-library/${id}/versions`) : [];
   fillElementEditor(id ? editorVersions.find(v => v.versionId === versionId) || editorVersions[0] : null);
-  $('element-editor').showModal();
+  elementEditorOpen = true; $('element-editor').hidden = false; showWorkspace('assets'); renderPreview(); renderElementLibrary();
+}
+function showElementCategory() { folder = 'elements'; tab = 'assets'; $('search').value = ''; showWorkspace('assets'); renderAssets(); }
+function closeElementEditor() { elementEditorOpen = false; $('element-editor').hidden = true; renderPreview(); renderElementLibrary(); }
+function setEditorSource(assetId, humanId) {
+  if (!elementEditorOpen || $('element-save').hidden) throw new Error('Choose a current element version to replace its asset.');
+  const asset = humanId ? libraryAssets.find(a => a.id === humanId) : project?.assets.find(a => a.id === assetId);
+  if (!asset) throw new Error('Asset is no longer available.');
+  editorSource = { type: humanId ? 'human' : 'local', assetId: asset.id, ...(humanId ? {} : { projectId: project.id }), mediaType: humanId ? asset.type : asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image' };
+  renderEditorAssets(); $('element-editor-status').textContent = 'Asset changed. Save element to create a new version.';
 }
 function setupElementLibrary() {
-  $('element-search').oninput = renderElementLibrary; $('show-hidden-elements').onchange = renderElementLibrary;
-  $('browse-elements').onclick = () => showWorkspace('elements');
-  $('new-library-element').onclick = safe(() => openElementEditor());
+ $('show-hidden-elements').onchange = renderAssets;
+  $('browse-elements').onclick = showElementCategory;
+  $('new-library-element').onclick = safe(async () => {
+    $('new-library-element').disabled = true;
+    try { let n = 1; while (reusableElements.some(e => e.referenceId === 'element' + n)) n++;
+      const created = await api('/api/element-library', 'POST', { name: 'Element ' + n, referenceId: 'element' + n, snippet: '', sections: [] });
+      await refreshElementLibrary(); showElementCategory(); await openElementEditor(created.id);
+    } finally { $('new-library-element').disabled = false; }
+  });
   $('element-library-grid').onclick = safe(async e => {
     const edit = e.target.closest('[data-edit-library]'), use = e.target.closest('[data-use-library]');
     if (edit) return openElementEditor(edit.dataset.editLibrary);
-    if (use) await useLibraryElement(use.dataset.useLibrary);
+    if (use) return useLibraryElement(use.dataset.useLibrary);
+    const card = e.target.closest('[data-library-element]'); if (card) await openElementEditor(card.dataset.libraryElement);
   });
   $('element-library-grid').ondragstart = e => { const card = e.target.closest('[data-library-element]'); if (card) e.dataTransfer.setData('application/x-damage-element', card.dataset.libraryElement); };
   $('element-editor-sections').oninput = e => { const row = e.target.closest('[data-template-section]'); if (row) editorSections[row.dataset.templateSection][e.target.matches('[data-template-title]') ? 'title' : 'text'] = e.target.value; };
@@ -477,7 +502,7 @@ function setupElementLibrary() {
   $('element-upload-input').onchange = safe(async e => { if (e.target.files[0]) await uploadEditorAsset(e.target.files[0]); e.target.value = ''; });
   $('element-editor-asset').ondragover = e => { if (!$('element-save').hidden) { e.preventDefault(); $('element-editor-asset').classList.add('dragging'); } };
   $('element-editor-asset').ondragleave = () => $('element-editor-asset').classList.remove('dragging');
-  $('element-editor-asset').ondrop = safe(async e => { e.preventDefault(); $('element-editor-asset').classList.remove('dragging'); if ($('element-save').hidden) return; if (e.dataTransfer.files.length !== 1) throw new Error('Drop one asset onto the element.'); await uploadEditorAsset(e.dataTransfer.files[0]); });
+  $('element-editor-asset').ondrop = safe(async e => { e.preventDefault(); e.stopPropagation(); $('element-editor-asset').classList.remove('dragging'); if ($('element-save').hidden) return; const assetId = e.dataTransfer.getData('application/x-damage-asset'), humanId = e.dataTransfer.getData('application/x-damage-human'); if (assetId || humanId) return setEditorSource(assetId, humanId); if (e.dataTransfer.files.length !== 1) throw new Error('Drop one asset onto the element.'); await uploadEditorAsset(e.dataTransfer.files[0]); });
   $('element-editor-form').onsubmit = safe(async e => {
     e.preventDefault(); $('element-save').disabled = true; $('element-editor-status').textContent = 'Saving locally and backing up to Dropbox…';
     try {
@@ -490,7 +515,7 @@ function setupElementLibrary() {
   $('element-version-choice').onchange = () => fillElementEditor(editorVersions.find(v => v.versionId === $('element-version-choice').value));
   $('element-copy').onclick = safe(async () => { $('element-copy').disabled = true; try { const copy = await api(`/api/element-library/${editorElement.id}/copy`, 'POST', { versionId: editorElement.versionId }); await refreshElementLibrary(); await openElementEditor(copy.id); } finally { $('element-copy').disabled = false; } });
   $('element-retry-backup').onclick = safe(async () => { $('element-retry-backup').disabled = true; try { await api(`/api/element-library/${editorElement.id}/backup`, 'POST', {}); await refreshElementLibrary(); fillElementEditor(editorElement); } finally { $('element-retry-backup').disabled = false; } });
-  $('element-use').onclick = safe(async () => { await useLibraryElement(editorElement.id, null, editorElement.versionId); $('element-editor').close(); showWorkspace('composer'); });
+  $('element-use').onclick = safe(async () => { await useLibraryElement(editorElement.id, null, editorElement.versionId); showWorkspace('composer'); });
   $('prompt-assets').ondblclick = safe(async e => { const tile = e.target.closest('[data-alias]'); const alias = tile && project.draft.assetAliases[tile.dataset.alias]; if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
 }
 
@@ -500,7 +525,7 @@ async function start() {
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
-  const views = ['composer', 'assets', 'elements', 'generations'];
+  const views = ['composer', 'assets', 'generations'];
   for (const type of views) {
     const button = $('manage-' + type);
     button.onclick = () => showWorkspace(type);
@@ -541,7 +566,7 @@ async function start() {
     if (!acceptsElementDrop(e)) return;
     e.preventDefault(); e.stopPropagation();
     const elementId = e.target.closest('[data-element-id]')?.dataset.elementId, projectId = project.id, draftId = activeDraft.id;
-    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging'));
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging'));
     const reusableId = e.dataTransfer.getData('application/x-damage-element');
     if (reusableId) return useLibraryElement(reusableId, elementId);
     const humanId = e.dataTransfer.getData('application/x-damage-human');
@@ -573,18 +598,20 @@ async function start() {
     if (!trayGhost) { trayGhost = document.createElement('div'); trayGhost.className = 'tray-drag-ghost'; trayGhost.textContent = trayDrag.name; document.body.append(trayGhost); }
     trayGhost.style.left = e.clientX + 12 + 'px'; trayGhost.style.top = e.clientY + 12 + 'px';
     const target = document.elementFromPoint(e.clientX, e.clientY);
-    const dropTarget = target?.closest('[data-element-id]') || target?.closest('#prompt-assets, #element-drop-bucket');
-    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.toggle('dragging', t === dropTarget));
+    const dropTarget = target?.closest('#element-editor-asset') || target?.closest('[data-element-id]') || target?.closest('#prompt-assets, #element-drop-bucket');
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.toggle('dragging', t === dropTarget));
   });
   document.addEventListener('pointerup', safe(async e => {
     const drag = trayDrag; trayDrag = null; trayGhost?.remove(); trayGhost = null;
-    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging'));
+    document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging'));
     if (!drag?.moved) return;
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('#prompt-assets, #element-drop-bucket');
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    if (hit?.closest('#element-editor-asset') && project.id === drag.projectId) { if (drag.libraryId) throw new Error('Drop a project or Real Human asset onto the selected element.'); setEditorSource(drag.assetId, drag.humanId); e.preventDefault(); return; }
+    const target = hit?.closest('#prompt-assets, #element-drop-bucket');
     if (target && project.id === drag.projectId && activeDraft.id === drag.draftId) { const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-element-id]')?.dataset.elementId; if (drag.libraryId) await useLibraryElement(drag.libraryId, id); else dropTrayAsset(id, drag.assetId, drag.humanId); }
     e.preventDefault();
   }));
-  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id]').forEach(t => t.classList.remove('dragging')); });
+  document.addEventListener('pointercancel', () => { trayDrag = null; trayGhost?.remove(); trayGhost = null; document.querySelectorAll('#prompt-assets, #element-drop-bucket, [data-element-id], #element-editor-asset').forEach(t => t.classList.remove('dragging')); });
   function addSection(after = project.draft.sections.length - 1) { if (project.draft.sections.length >= 20) return toast('Use up to 20 sections per prompt.', true); project.draft.sections.splice(after + 1, 0, { id: crypto.randomUUID(), title: '', text: '' }); renderSections(); updateDraft(); }
   $('add-section').onclick = () => addSection();
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
@@ -696,7 +723,7 @@ async function start() {
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }
   });
-  document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => $(button.dataset.close).close());
+  document.querySelectorAll('[data-close]').forEach(button => button.onclick = () => button.dataset.close === 'element-editor' ? closeElementEditor() : $(button.dataset.close).close());
   $('project-form').onsubmit = safe(async event => {
     event.preventDefault(); const name = $('new-project-name').value.trim();
     const created = await api('/api/projects', 'POST', { name }); projects = await api('/api/projects'); await selectProject(created.id);
