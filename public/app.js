@@ -919,7 +919,14 @@ function setupElementLibrary() {
   $('element-copy').onclick = safe(async () => { $('element-copy').disabled = true; try { await flushElementSave(); const copy = await api(`/api/element-library/${editorElement.id}/copy`, 'POST', { versionId: editorElement.versionId }); await refreshElementLibrary(); await openElementEditor(copy.id); } finally { $('element-copy').disabled = false; } });
   $('element-retry-backup').onclick = safe(async () => { $('element-retry-backup').disabled = true; try { await flushElementSave(); await api(`/api/element-library/${editorElement.id}/backup`, 'POST', {}); await refreshElementLibrary(); fillElementEditor(editorElement); } finally { $('element-retry-backup').disabled = false; } });
   $('element-use').onclick = safe(async () => { await flushElementSave(); await useLibraryElement(editorElement.id, null, editorElement.versionId); showWorkspace('composer'); });
-  $('prompt-assets').ondblclick = safe(async e => { await flushOwnedSections(); const tile = e.target.closest('[data-alias]'); const alias = tile && project.draft.assetAliases[tile.dataset.alias]; if (alias?.source === 'element') await openElementEditor(alias.elementId, alias.elementVersionId); });
+  $('prompt-assets').ondblclick = safe(async e => {
+    if (e.target.closest('input, button, [data-hint]')) return;
+    const tile = e.target.closest('[data-alias]');
+    const alias = tile && project?.draft.assetAliases[tile.dataset.alias];
+    if (alias?.source !== 'element') return;
+    await flushOwnedSections();
+    await openElementEditor(alias.elementId, alias.elementVersionId);
+  });
 }
 
 async function start() {

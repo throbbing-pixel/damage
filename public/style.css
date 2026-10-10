@@ -169,5 +169,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 /* Preview provenance stays in a fixed corner without affecting tile layout. */
 #preview-content,#element-editor-asset{position:relative}
-.real-human-badge{position:absolute;top:6px;right:6px;z-index:2;background:#152127e6;color:var(--highlight-human);border:1px solid #84ebc966;padding:3px 5px;border-radius:3px;font-family:inherit;font-size:11px;font-weight:600;line-height:normal;cursor:help}
+.real-human-badge{position:absolute;top:2px;right:2px;z-index:2;background:#152127e6;color:var(--highlight-human);border:1px solid #84ebc966;padding:3px 5px;border-radius:3px;font-family:inherit;font-size:11px;font-weight:600;line-height:normal;cursor:help}
 .reusable-element.selected .asset-thumb::after{right:auto;left:8px}
