@@ -4,12 +4,12 @@
 <body>
   <header>
     <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span><strong>DAMAGE</strong></div>
-    <div class="header-actions"><span class="local-label"><i></i> LOCAL WORKSPACE</span><button id="connection"><span class="connection-dot"></span>Connections <span id="connection-label" role="status" aria-live="polite">Checking…</span></button></div>
+    <div class="header-actions"><span class="local-label"><i></i> LOCAL WORKSPACE</span><button id="connection"><span class="connection-dot"></span><span id="connection-label" role="status" aria-live="polite">Checking…</span></button></div>
   </header>
   <main>
     <aside class="library panel">
-      <div class="panel-heading"><h2>Projects</h2><button class="icon-button" id="new-project" title="New project" aria-label="New project">+</button></div>
-      <div id="projects"></div><div class="sidebar-section"><div class="panel-heading"><h2>Prompts</h2><div class="element-tray-actions"><button id="delete-prompt" class="icon-button" aria-label="Delete selected prompt" title="Delete selected prompt" disabled><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button><button id="new-prompt" class="icon-button" aria-label="New named prompt">+</button></div></div><div id="draft-list"></div></div>
+      <div class="panel-heading"><h2>Projects</h2><button class="icon-button" id="new-project" data-hint="Create a project to organize prompts and assets." aria-label="New project">+</button></div>
+      <div id="projects"></div><div class="sidebar-section"><div class="panel-heading"><h2>Prompts</h2><div class="element-tray-actions"><button id="delete-prompt" class="icon-button" aria-label="Delete selected prompt" data-hint="Delete the selected prompt. You’ll be asked to confirm before it is removed." disabled><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7"/></svg></button><button id="new-prompt" class="icon-button" aria-label="New named prompt" data-hint="Create a named prompt in this project.">+</button></div></div><div id="draft-list"></div></div>
     </aside>
     <section class="workspace panel">
         <div class="prompt-toolbar">
