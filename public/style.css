@@ -159,3 +159,6 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 #ui-hint{position:fixed;z-index:1000;max-width:min(260px,calc(100vw - 16px));padding:9px 11px;background:#25343b;color:var(--text);border:1px solid #4b616a;border-radius:5px;box-shadow:0 6px 18px #0005;pointer-events:none;font-size:11px;line-height:1.5}#ui-hint[hidden]{display:none}
 .reference-status-item:focus-visible{outline:1px solid var(--mint);outline-offset:1px;border-radius:2px}
+
+/* Reserve the same row on direct assets so reference names stay aligned. */
+.reference-status-space{height:22px;margin:4px 0 2px}
