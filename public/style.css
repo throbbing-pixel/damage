@@ -199,3 +199,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 #prompt-sections [data-section-title]:focus{background:#21160f}
 
 body>header{background:#242033;border-bottom-color:#c6b1ec40}
+
+.brand-mark{color:var(--selection-accent)}
