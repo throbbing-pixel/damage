@@ -945,6 +945,10 @@ function setupElementLibrary() {
     const tile = e.target.closest('[data-alias]');
     const alias = tile && project?.draft.assetAliases[tile.dataset.alias];
     if (alias?.source !== 'element') return;
+    if (workspaceMode === 'assets' && elementEditorOpen && editorElement?.id === alias.elementId) {
+      await flushElementSave(); await flushOwnedSections();
+      showWorkspace('composer'); return;
+    }
     await flushOwnedSections();
     await openElementEditor(alias.elementId, alias.elementVersionId);
   });
