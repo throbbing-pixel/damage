@@ -179,3 +179,5 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .owned-sync-status:focus-visible{outline:1px solid var(--mint);outline-offset:3px}
 @keyframes owned-sync-pulse{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.owned-sync-status[data-sync-state="saving"]{animation:none;opacity:.6}}
+
+#prompt-sections .prompt-section.section-reference-selected{background:#1c2b2e;box-shadow:inset 2px 0 0 var(--mint)}

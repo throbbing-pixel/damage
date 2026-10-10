@@ -311,7 +311,12 @@ function updatePromptReferenceFocus() {
   const id = hoveredReferenceId || cursorId;
   const box = input?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') ? input.closest('[data-section]') : null;
   const section = box && project?.draft.sections[Number(box.dataset.section)];
-  document.querySelectorAll('#prompt-sections [data-section]').forEach(row => row.classList.toggle('section-editing', row === box));
+  document.querySelectorAll('#prompt-sections [data-section]').forEach(row => {
+    row.classList.toggle('section-editing', row === box);
+    const linkedSection = project?.draft.sections[Number(row.dataset.section)];
+    const linkedOwner = sectionOwner(linkedSection);
+    row.classList.toggle('section-reference-selected', Boolean(selectedElement && linkedOwner?.id === selectedElement && linkedOwner.elementLinked !== false && linkedSection.elementLinked !== false));
+  });
   const owner = section && sectionOwner(section);
   const ownerId = owner?.elementLinked !== false && section?.elementLinked !== false ? owner?.id : null;
   document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => tile.classList.toggle('reference-active', (tile.dataset.elementId === id || tile.dataset.elementId === ownerId) && tile.dataset.elementId !== selectedElement));
