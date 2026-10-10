@@ -171,3 +171,11 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 #preview-content,#element-editor-asset{position:relative}
 .real-human-badge{position:absolute;top:2px;right:2px;z-index:2;background:#152127e6;color:var(--highlight-human);border:1px solid #84ebc966;padding:3px 5px;border-radius:3px;font-family:inherit;font-size:11px;font-weight:600;line-height:normal;cursor:help}
 .reusable-element.selected .asset-thumb::after{right:auto;left:8px}
+
+/* Linked content status is compact; the hint carries the explanation. */
+.owned-sync-status{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mint);cursor:help}
+.owned-sync-status[data-sync-state="error"]{background:#ed8c8c}
+.owned-sync-status[data-sync-state="saving"]{animation:owned-sync-pulse 1s ease-in-out infinite}
+.owned-sync-status:focus-visible{outline:1px solid var(--mint);outline-offset:3px}
+@keyframes owned-sync-pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.owned-sync-status[data-sync-state="saving"]{animation:none;opacity:.6}}

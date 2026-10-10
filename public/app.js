@@ -497,15 +497,17 @@ function fitSectionText(input) {
 }
 let ownedSaveTimer, ownedSavePromise = null;
 const pendingOwnedSections = new Set();
+const ownedSyncErrors = new Map();
 function scheduleOwnedSection(section) {
   const owner = sectionOwner(section);
   if (!owner || owner.elementLinked === false || section.elementLinked === false) return;
+  ownedSyncErrors.delete(owner.bindingId);
   owner.elementSyncPending = true;
   pendingOwnedSections.add(owner.bindingId);
   storeWindowDraft();
   updateOwnedSyncStatuses();
   clearTimeout(ownedSaveTimer);
-  ownedSaveTimer = setTimeout(() => flushOwnedSections().catch(error => { toast('Element sync paused: ' + error.message, true); document.querySelectorAll('.owned-sync-status[data-linked="true"]').forEach(s => s.textContent = 'Sync paused'); }), 600);
+  ownedSaveTimer = setTimeout(() => flushOwnedSections().catch(error => { toast('Element sync paused: ' + error.message, true); updateOwnedSyncStatuses(); }), 600);
 }
 async function ownedConflict(alias) {
   const dialog = $('owned-conflict-dialog');
@@ -558,11 +560,15 @@ async function flushOwnedSections() {
           if (title.value !== section.title) title.value = section.title;
         }
         renderReferenceHighlights(); storeWindowDraft(); renderDraftList(); renderElementLibrary();
+        ownedSyncErrors.delete(bindingId);
         updateOwnedSyncStatuses();
       } catch (error) { pendingOwnedSections.add(bindingId); if (error.status === 409) continue; throw error; }
     }
   })();
-  try { await ownedSavePromise; } finally { ownedSavePromise = null; }
+  try { await ownedSavePromise; } catch (error) {
+    for (const binding of pendingOwnedSections) ownedSyncErrors.set(binding, error.message);
+    updateOwnedSyncStatuses(); throw error;
+  } finally { ownedSavePromise = null; }
 }
 async function applyElementToActivePrompt(element, previousConfigId) {
   if (!project) return;
@@ -573,16 +579,22 @@ async function applyElementToActivePrompt(element, previousConfigId) {
     if (base !== previousConfigId || pendingOwnedSections.has(alias.bindingId)) {
       const choice = await ownedConflict(alias);
       if (choice === 'unlink') { project.draft = unlinkOwnedElement(project.draft, alias.bindingId); pendingOwnedSections.delete(alias.bindingId); continue; }
-      if (choice !== 'element') { pendingOwnedSections.add(alias.bindingId); alias.elementSyncPending = true; toast('Element saved. Prompt sync is paused until the conflict is resolved.', true); continue; }
+      if (choice !== 'element') { pendingOwnedSections.add(alias.bindingId); alias.elementSyncPending = true; ownedSyncErrors.set(alias.bindingId, 'Resolve the linked element conflict to continue.'); toast('Element saved. Prompt sync is paused until the conflict is resolved.', true); continue; }
     }
     project.draft = syncOwnedElement(project.draft, element, alias.bindingId); pendingOwnedSections.delete(alias.bindingId);
   }
   if (aliases.length) { renderSections(); updateDraft(); renderReferences(); }
 }
+function ownedSyncState(bindings) {
+  const error = bindings.filter(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending).map(id => ownedSyncErrors.get(id)).find(Boolean);
+  if (error) return { state: 'error', hint: `Sync paused: ${error} Your edits are kept locally; resolve the issue to sync with the element.` };
+  const pending = bindings.some(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending);
+  return pending ? { state: 'saving', hint: 'Saving changes to the linked element…' } : { state: 'synced', hint: 'Synced: prompt content matches the linked element.' };
+}
 function updateOwnedSyncStatuses() {
   document.querySelectorAll('.owned-sync-status[data-linked="true"]').forEach(status => {
-    const bindings = status.dataset.syncBindings.split(',');
-    status.textContent = bindings.some(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending) ? 'Saving…' : 'Synced';
+    const { state, hint } = ownedSyncState(status.dataset.syncBindings.split(','));
+    status.dataset.syncState = state; status.dataset.hint = hint; status.setAttribute('aria-label', hint);
   });
 }
 let sectionDrag = null;
@@ -635,7 +647,11 @@ const foldedReferenceGroups = new Set();
 const foldIcon = folded => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="${folded ? 'M9 5l7 7-7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
 function renderSections() {
   const sections = project?.draft.sections || [], refs = sections.filter(isReferenceRoleSection);
-  const syncStatus = (bindings, linked) => `<span class="owned-sync-status" data-linked="${Boolean(linked)}" data-sync-bindings="${escape(bindings.join(','))}">${linked ? bindings.some(id => pendingOwnedSections.has(id) || project.draft.assetAliases.find(a => a.bindingId === id)?.elementSyncPending) ? 'Saving…' : 'Synced' : ''}</span>`;
+  const syncStatus = (bindings, linked) => {
+    if (!linked) return '';
+    const { state, hint } = ownedSyncState(bindings);
+    return `<span class="owned-sync-status" data-linked="true" data-sync-bindings="${escape(bindings.join(','))}" data-sync-state="${state}" data-hint="${escape(hint)}" role="img" tabindex="0" aria-label="${escape(hint)}"></span>`;
+  };
   let foundReferenceGroup = false;
   const visibleIds = sections.flatMap(s => {
     if (!isReferenceRoleSection(s)) return [s.id];
