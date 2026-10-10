@@ -161,4 +161,4 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .reference-status-item:focus-visible{outline:1px solid var(--mint);outline-offset:1px;border-radius:2px}
 
 /* Reserve the same row on direct assets so reference names stay aligned. */
-.reference-status-space{height:22px;margin:4px 0 2px}
+.reference-status-space{height:22px;margin:4px 0 2px;display:flex;align-items:center}.reference-media-tag{background:#10241de0;color:var(--mint);padding:2px 4px;font-size:8px;letter-spacing:.08em}
