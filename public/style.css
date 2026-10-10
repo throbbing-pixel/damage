@@ -189,3 +189,8 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 /* Every valid reference in a highlighted row shares its warm selection tint. */
 #prompt-sections .section-reference-selected .reference-mention,#prompt-sections .section-editing .reference-mention{color:#ffe0b9;background:#edbd8730;border-radius:3px;box-shadow:0 0 0 1px #edbd8780}
+
+/* Header controls share the selected section's orange treatment. */
+#prompt-sections :is(.section-reference-selected,.section-editing) .section-owner-name{color:var(--selection-accent)}
+#prompt-sections :is(.section-reference-selected,.section-editing) .section-link-toggle,#prompt-sections :is(.section-reference-selected,.section-editing) .section-header-actions button{color:var(--selection-accent);border-color:#edbd8766;background:#edbd8714}
+#prompt-sections :is(.section-reference-selected,.section-editing) .section-link-toggle:hover,#prompt-sections :is(.section-reference-selected,.section-editing) .section-header-actions button:hover:not(:disabled){border-color:var(--selection-accent);background:#edbd8726}
