@@ -182,4 +182,7 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 #prompt-sections .prompt-section.section-reference-selected{background:var(--selection-background);box-shadow:inset 2px 0 0 var(--selection-accent)}
 
-#prompt-sections [data-section-text]:focus,#prompt-sections [data-section-title]:focus{border-color:var(--selection-accent);outline-color:var(--selection-accent)}
+#prompt-sections [data-section-text]:focus,#prompt-sections [data-section-title]:focus{border-color:var(--selection-accent);outline:none}
+
+#prompt-sections .reference-role-item{margin:0 -18px 4px!important;padding:0 18px!important}
+#prompt-sections .reference-role-item:last-child{margin-bottom:0!important}
