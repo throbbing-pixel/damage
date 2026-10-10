@@ -1100,7 +1100,10 @@ async function start() {
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.target.matches('[data-section-text]') && !menu.hidden) {
       updateMentions(e.target, menu);
       const first = menu.querySelector('[data-section-mention]');
-      if (!menu.hidden && first) { e.preventDefault(); insertSectionMention(box, first.dataset.sectionMention); }
+      if (!menu.hidden && first) { e.preventDefault(); insertSectionMention(box, first.dataset.sectionMention); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('[data-section-text], [data-section-title]')) {
+      e.preventDefault(); menu.hidden = true; e.target.blur(); updatePromptReferenceFocus();
     }
   };
   $('prompt-sections').onmousedown = e => { if (e.target.closest('[data-section-mention]')) e.preventDefault(); };
