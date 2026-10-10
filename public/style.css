@@ -186,3 +186,6 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 #prompt-sections .reference-role-item{margin:0 -18px 4px!important;padding:0 18px!important}
 #prompt-sections .reference-role-item:last-child{margin-bottom:0!important}
+
+/* Every valid reference in a highlighted row shares its warm selection tint. */
+#prompt-sections .section-reference-selected .reference-mention,#prompt-sections .section-editing .reference-mention{color:#ffe0b9;background:#edbd8730;border-radius:3px;box-shadow:0 0 0 1px #edbd8780}
