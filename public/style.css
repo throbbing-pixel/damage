@@ -194,3 +194,6 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 #prompt-sections :is(.section-reference-selected,.section-editing) .section-owner-name{color:var(--selection-accent)}
 #prompt-sections :is(.section-reference-selected,.section-editing) .section-link-toggle,#prompt-sections :is(.section-reference-selected,.section-editing) .section-header-actions button{color:var(--selection-accent);border-color:#edbd8766;background:#edbd8714}
 #prompt-sections :is(.section-reference-selected,.section-editing) .section-link-toggle:hover,#prompt-sections :is(.section-reference-selected,.section-editing) .section-header-actions button:hover:not(:disabled){border-color:var(--selection-accent);background:#edbd8726}
+
+#prompt-sections .reference-body:focus-within{background:#302820}
+#prompt-sections [data-section-title]:focus{background:#302820}
