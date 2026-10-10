@@ -156,3 +156,6 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .reference-status-item{height:20px;display:flex;align-items:center;justify-content:center;gap:2px;color:var(--muted);opacity:.3;font-size:11px;font-weight:600}
 .reference-status-item.active{color:#b8d9d2;opacity:1}
 .reference-status-item svg{width:13px;height:13px;flex-shrink:0}.reference-status-item small{font-size:9px;font-weight:500;font-variant-numeric:tabular-nums}
+
+#ui-hint{position:fixed;z-index:1000;max-width:min(260px,calc(100vw - 16px));padding:9px 11px;background:#25343b;color:var(--text);border:1px solid #4b616a;border-radius:5px;box-shadow:0 6px 18px #0005;pointer-events:none;font-size:11px;line-height:1.5}#ui-hint[hidden]{display:none}
+.reference-status-item:focus-visible{outline:1px solid var(--mint);outline-offset:1px;border-radius:2px}
