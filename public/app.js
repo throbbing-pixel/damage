@@ -1092,6 +1092,21 @@ async function start() {
   $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; updatePromptReferenceFocus(); });
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
   const pastedSectionInputs = new WeakSet();
+  $('prompt-sections').addEventListener('focusout', e => {
+    if (!e.target.matches('[data-section-text]')) return;
+    const row = e.target.closest('[data-section-id]');
+    const sectionId = row?.dataset.sectionId, projectId = project?.id, draftId = activeDraft?.id;
+    // Let the click that ended editing finish before rebuilding the notebook.
+    requestAnimationFrame(() => {
+      if (project?.id !== projectId || activeDraft?.id !== draftId) return;
+      const section = project.draft.sections.find(s => s.id === sectionId);
+      if (!section || !isReferenceRoleSection(section) || section.text?.trim()) return;
+      const owner = sectionOwner(section);
+      const linked = owner && owner.elementLinked !== false && section.elementLinked !== false;
+      project.draft = removeNotebookSection(project.draft, section.id, Boolean(linked));
+      renderSections(); updateDraft(); if (linked) scheduleOwnedSection(section);
+    });
+  });
   $('prompt-sections').onpaste = e => { if (e.target.matches('[data-section-title], [data-section-text]')) pastedSectionInputs.add(e.target); };
   $('prompt-sections').oninput = e => { const box = e.target.closest('[data-section]'); if (!box) return; const section = project.draft.sections[box.dataset.section]; if (e.target.hasAttribute('data-section-title')) section.title = e.target.value; else if (e.target.hasAttribute('data-section-text')) { section.text = e.target.value; updateMentions(e.target, box.querySelector('.section-mentions')); }
     if (pastedSectionInputs.has(e.target) || e.inputType === 'insertFromPaste') {
