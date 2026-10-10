@@ -208,6 +208,16 @@ export function toggleOwnedSection(draft, sectionId, linked) {
   return next;
 }
 
+export function promptReferenceStatus(draft, alias) {
+  const owned = alias.bindingId ? draft.sections.filter(s => s.elementBindingId === alias.bindingId) : [];
+  return {
+    media: alias.assetId ? alias.mediaType || 'Image' : null,
+    element: Boolean(alias.elementId),
+    role: owned.some(s => isReferenceRoleSection(s) && s.text.trim()),
+    sections: owned.filter(s => !isReferenceRoleSection(s)).length
+  };
+}
+
 export function removeNotebookSection(draft, sectionId, removeFromElement = false) {
   const next = removeFromElement ? structuredClone(draft) : toggleOwnedSection(draft, sectionId, false);
   next.sections = next.sections.filter(s => s.id !== sectionId);

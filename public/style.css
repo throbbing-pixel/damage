@@ -150,3 +150,9 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 
 #delete-section-dialog{width:660px}#delete-section-dialog .dialog-actions{flex-wrap:wrap}
 #delete-section-linked[hidden]{display:none}
+
+/* Fixed slots keep each reference's media and prompt contributions aligned. */
+.reference-status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;height:22px;margin:4px 0 2px;cursor:default}
+.reference-status-item{height:20px;display:flex;align-items:center;justify-content:center;gap:2px;color:var(--muted);opacity:.3;font-size:11px;font-weight:600}
+.reference-status-item.active{color:#b8d9d2;opacity:1}
+.reference-status-item svg{width:13px;height:13px;flex-shrink:0}.reference-status-item small{font-size:9px;font-weight:500;font-variant-numeric:tabular-nums}

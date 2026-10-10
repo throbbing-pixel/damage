@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -44,7 +44,7 @@ function updateDraft() {
   try { storeWindowDraft(); } catch (e) { $('save-state').textContent = 'NOT SAVED'; toast('Could not keep this draft locally. Export it before closing this window.', true); }
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
-  renderGenerate(); renderDraftList(); renderReferenceHighlights();
+  renderGenerate(); renderDraftList(); renderReferenceHighlights(); updateReferenceStatuses();
 }
 async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); }
 function blankDraft(title, promptId) {
@@ -209,7 +209,7 @@ function renderInspector() {
   $('asset-name').value = asset.name; $('asset-name').readOnly = Boolean(asset.human);
   $('asset-tags').value = asset.tags.join(', '); $('asset-tags-label').hidden = Boolean(asset.human); $('save-asset').hidden = Boolean(asset.human);
   $('download-asset').href = asset.human ? asset.preview : assetUrl(asset) + '?download';
-  $('use-reference').disabled = !asset.human && !/^(image|video)\//.test(asset.mime);
+  $('use-reference').disabled = !asset.human && !/^(image|video|audio)\//.test(asset.mime);
   $('use-reference').title = 'Create an element from this asset';
   $('reuse-prompt').hidden = !asset.generation;
   $('asset-details').textContent = asset.human ? `${asset.type} · Real Human · Active` : `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}`;
@@ -217,12 +217,32 @@ function renderInspector() {
 }
 function sourcePreview(source) { if (source?.type === 'element') return `/api/element-library/${source.elementId}/asset?version=${source.elementVersionId}`; return source?.type === 'human' ? `/api/library/${encodeURIComponent(source.assetId)}/preview` : source?.assetId ? projectUrl(`/assets/${source.assetId}/file`, source.projectId) : ''; }
 function bindingSource(alias) { return { elementId: alias.elementId, elementVersionId: alias.elementVersionId, type: alias.source || 'local', projectId: alias.sourceProjectId || project.id, assetId: alias.assetId, name: alias.name || project.assets.find(a => a.id === alias.assetId)?.name || alias.assetId, mediaType: alias.mediaType || 'Image' }; }
+const referenceStatusIcons = {
+  Image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',
+  Video: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4Z"/>',
+  Audio: '<path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="17" cy="16" rx="3" ry="3"/>',
+  empty: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8M12 8v8"/>',
+  element: '<path d="m12 3 10 5-10 5L2 8Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  sections: '<path d="M5 3h14v18H5ZM8 7h8M8 11h8M8 15h5"/>'
+};
+function referenceStatusMarkup(alias) {
+  const status = promptReferenceStatus(project.draft, alias);
+  const description = `${status.media || 'No media'} · ${status.element ? 'Reusable element' : 'Direct asset'} · ${status.role ? 'Reference role' : 'No reference role'} · ${status.sections} prompt section${status.sections === 1 ? '' : 's'}`;
+  const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${referenceStatusIcons[name]}</svg>`;
+  return `<div class="reference-status" role="img" aria-label="${escape(description)}" title="${escape(description)}"><span class="reference-status-item ${status.media ? 'active' : ''}" title="${escape(status.media || 'No media')}">${icon(status.media || 'empty')}</span><span class="reference-status-item ${status.element ? 'active' : ''}" title="${status.element ? 'Reusable element' : 'Direct asset'}">${icon('element')}</span><span class="reference-status-item ${status.role ? 'active' : ''}" title="${status.role ? 'Reference role' : 'No reference role'}">R</span><span class="reference-status-item ${status.sections ? 'active' : ''}" title="${status.sections} prompt sections">${icon('sections')}<small>${status.sections}</small></span></div>`;
+}
+function updateReferenceStatuses() {
+  document.querySelectorAll('#prompt-assets [data-element-id]').forEach(tile => {
+    const alias = project.draft.assetAliases.find(a => a.id === tile.dataset.elementId);
+    const strip = tile.querySelector('.reference-status');
+    if (alias && strip) strip.outerHTML = referenceStatusMarkup(alias);
+  });
+}
 function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    const badge = alias.elementId ? 'ELEMENT' : alias.assetId ? source.mediaType.toUpperCase() : '';
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}${badge ? `<span class="element-video-badge">${escape(badge)}</span>` : ''}</div><label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div>${referenceStatusMarkup(alias)}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
   updateElementSelection();
 }
@@ -299,8 +319,8 @@ function addEmptyElement(filename) {
 function bindLocalElement(elementId, assetId) {
   const alias = project.draft.assetAliases.find(a => a.id === elementId), asset = project.assets.find(a => a.id === assetId);
   if (!alias) throw new Error('Element no longer exists.');
-  if (!asset || !/^(image|video)\//.test(asset.mime)) throw new Error('Drop an image or video asset.');
-  Object.assign(alias, { assetId: asset.id, source: 'local', sourceProjectId: project.id, mediaType: asset.mime.startsWith('video/') ? 'Video' : 'Image', name: asset.name });
+  if (!asset || !/^(image|video|audio)\//.test(asset.mime)) throw new Error('Drop an image, video, or audio asset.');
+  Object.assign(alias, { assetId: asset.id, source: 'local', sourceProjectId: project.id, mediaType: asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image', name: asset.name });
   delete alias.elementId; delete alias.elementVersionId; updateDraft(); renderReferences();
 }
 function bindHumanElement(elementId, assetId) {
@@ -311,7 +331,7 @@ function bindHumanElement(elementId, assetId) {
 }
 function dropTrayAsset(elementId, assetId, humanId) {
   const asset = humanId ? libraryAssets.find(a => a.id === humanId) : project.assets.find(a => a.id === assetId);
-  if (!asset || (!humanId && !/^(image|video)\//.test(asset.mime))) throw new Error('Choose an image, video or Real Human asset.');
+  if (!asset || (!humanId && !/^(image|video|audio)\//.test(asset.mime))) throw new Error('Choose an image, video or Real Human asset.');
   const id = elementId || addEmptyElement(asset.name);
   selectedElement = id;
   humanId ? bindHumanElement(id, humanId) : bindLocalElement(id, assetId);
@@ -938,7 +958,7 @@ async function start() {
     let assetId = e.dataTransfer.getData('application/x-damage-asset');
     if (!assetId) {
       const files = Array.from(e.dataTransfer.files);
-      if (files.some(f => !/^(image|video)\//.test(f.type)) || (elementId && files.length !== 1)) throw new Error('Drop images or videos into the tray, or one asset onto a tile.');
+      if (files.some(f => !/^(image|video|audio)\//.test(f.type)) || (elementId && files.length !== 1)) throw new Error('Drop images, videos, or audio into the tray, or one asset onto a tile.');
       const ids = await importFiles(files);
       if (project.id !== projectId || activeDraft.id !== draftId) return toast('Images imported. Return to the original prompt to assign them.');
       for (const id of ids || []) dropTrayAsset(elementId, id);
