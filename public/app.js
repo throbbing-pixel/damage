@@ -1,4 +1,4 @@
-import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus } from '/prompt-state.mjs';
+import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let libraryAssets = [], humanLoading = false, humanError = '';
@@ -33,6 +33,7 @@ function readDraft() {
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
   activeDraft.draft = structuredClone(project.draft);
+  activeDraft.updatedAt = new Date().toISOString();
   activeDraft.dirty = fingerprint(activeDraft.draft) !== activeDraft.baseline;
   localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook));
   localStorage.setItem(bookKey(project.id) + ':active', activeDraft.id);
@@ -93,10 +94,21 @@ function renderDraftList() {
   $('new-prompt').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
 }
+function recoverOtherWindowDraft(promptId) {
+  const recovered = recoverWindowDraft(Object.entries(localStorage), project.id, promptId, bookKey(project.id));
+  if (!recovered) return null;
+  const record = { ...recovered, id: crypto.randomUUID(), recoveredFrom: { key: recovered.sourceKey, id: recovered.id } };
+  delete record.sourceKey;
+  record.baseline ||= fingerprint(record.draft);
+  draftBook.push(record);
+  toast('Recovered this prompt from another window. Its original draft is preserved.');
+  return record;
+}
 async function selectPrompt(id) {
   await persistDraft();
   let record = [...draftBook].reverse().find(d => d.promptId === id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === id);
   const prompt = project.prompts.find(p => p.id === id);
+  if (!record || (!record.dirty && !hasPromptContent(record.draft))) record = recoverOtherWindowDraft(id) || record;
   if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(job ? job.draft : blankDraft(prompt.name, id), id, Boolean(job)); }
   activateDraft(record);
 }
@@ -370,6 +382,7 @@ async function selectProject(id) {
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
   activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
+  if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }

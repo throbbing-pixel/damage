@@ -7,7 +7,7 @@ import { ElementLibrary } from '../lib/element-library.mjs';
 import { Store } from '../lib/store.mjs';
 import { defaultDraft } from '../lib/domain.mjs';
 import { createServer } from '../server.mjs';
-import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, reorderPromptSections, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections, removeNotebookSection, promptReferenceStatus } from '../public/prompt-state.mjs';
+import { attachLibraryElement, renameAlias, referenceIdAt, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, migrateOwnedSections, reorderPromptSection, reorderPromptSections, toggleOwnedSection, toggleReferenceRoleLinks, composeNotebookSections, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '../public/prompt-state.mjs';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
 const value = { name: 'Runner', referenceId: 'runner', snippet: '@runner supplies appearance.', sections: [{ title: 'PERFORMANCE', text: '@runner runs.' }] };
 async function fixture(t) { const root = await mkdtemp(path.join(os.tmpdir(), 'damage-element-test-')); t.after(() => rm(root, { recursive: true, force: true })); return { root, library: new ElementLibrary(root) }; }
@@ -312,4 +312,20 @@ test('reference status distinguishes audio, elements, roles and current section 
   draft.sections = draft.sections.filter(s => s.id !== 'section');
   draft.sections[0].text = '';
   assert.deepEqual(promptReferenceStatus(draft,alias), {media:'Audio',element:true,role:false,sections:0});
+});
+
+
+test('new windows recover populated prompt drafts without overwriting the original window', () => {
+  const projectId='project', promptId='loin-runner';
+  const old={id:'original',promptId,dirty:true,createdAt:'2026-10-09',draft:{sections:[{text:'A runner crosses the city.'}],assetAliases:[{assetId:'asset'}]}};
+  const clean={...old,id:'clean',dirty:false,updatedAt:'2026-10-10',draft:{sections:[{text:'An older generated version.'}]}};
+  const entries=[['damage-drafts:old:project',JSON.stringify([old,clean])],['damage-drafts:new:project',JSON.stringify([{...old,id:'current'}])],['damage-drafts:broken:project','bad json'],['damage-drafts:elsewhere:other',JSON.stringify([{...old,id:'wrong-project'}])]];
+  const recovered=recoverWindowDraft(entries,projectId,promptId,'damage-drafts:new:project');
+  assert.equal(recovered.id,'original');
+  assert.equal(recovered.sourceKey,'damage-drafts:old:project');
+  recovered.draft.sections[0].text='Edited recovered copy';
+  assert.equal(JSON.parse(entries[0][1])[0].draft.sections[0].text,'A runner crosses the city.');
+  assert.equal(recoverWindowDraft(entries,projectId,'missing','damage-drafts:new:project'),null);
+  assert.equal(hasPromptContent({sections:[{text:'   '}],assetAliases:[]}),false);
+  assert.equal(hasPromptContent({sections:[],assetAliases:[{elementId:'element'}]}),true);
 });

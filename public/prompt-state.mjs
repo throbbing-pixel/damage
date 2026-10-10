@@ -208,6 +208,24 @@ export function toggleOwnedSection(draft, sectionId, linked) {
   return next;
 }
 
+export function hasPromptContent(draft) {
+  return Boolean(draft?.prompt?.trim() || draft?.sections?.some(s => s.text?.trim()) || draft?.assetAliases?.some(a => a.assetId || a.elementId));
+}
+
+export function recoverWindowDraft(entries, projectId, promptId, currentKey) {
+  const candidates = [];
+  for (const [key, value] of entries) {
+    if (key === currentKey || !key.startsWith('damage-drafts:') || !key.endsWith(':' + projectId)) continue;
+    try {
+      const records = JSON.parse(value);
+      if (!Array.isArray(records)) continue;
+      for (const record of records) if (record.promptId === promptId && hasPromptContent(record.draft)) candidates.push({ ...record, sourceKey: key });
+    } catch { /* A damaged window record must not prevent other drafts from recovering. */ }
+  }
+  candidates.sort((a, b) => Number(Boolean(b.dirty)) - Number(Boolean(a.dirty)) || (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+  return candidates.length ? structuredClone(candidates[0]) : null;
+}
+
 export function promptReferenceStatus(draft, alias) {
   const owned = alias.bindingId ? draft.sections.filter(s => s.elementBindingId === alias.bindingId) : [];
   return {
