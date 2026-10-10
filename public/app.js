@@ -1090,6 +1090,10 @@ async function start() {
   document.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     endingSectionEdit = false;
+    if (!e.target.closest('#prompt-sections [data-section], #prompt-sections .reference-group-heading, #prompt-assets [data-element-id], #prompt-asset-panel .element-tray-actions')) {
+      selectedElement = null; hoveredReferenceId = null;
+      updateElementSelection();
+    }
     const active = document.activeElement;
     if (!active?.matches('#prompt-sections [data-section-text], #prompt-sections [data-section-title]') || active === e.target) return;
     // The first click leaves the current editor; a second click enters another one.
