@@ -329,3 +329,13 @@ test('new windows recover populated prompt drafts without overwriting the origin
   assert.equal(hasPromptContent({sections:[{text:'   '}],assetAliases:[]}),false);
   assert.equal(hasPromptContent({sections:[],assetAliases:[{elementId:'element'}]}),true);
 });
+
+test('prompt references retain Real Human provenance until explicitly updated', () => {
+  const element = { id: 'human-element', referenceId: 'runner', versionId: 'v1', asset: { id: 'human-asset', name: 'runner.png', mime: 'image/png', source: { type: 'human' } }, snippet: '', sections: [] };
+  const attached = attachLibraryElement({ assetAliases: [], sections: [] }, element);
+  assert.equal(attached.assetAliases[0].elementAssetSource, 'human');
+  const changed = { ...element, versionId: 'v2', asset: { ...element.asset, id: 'local-asset', source: { type: 'local' } } };
+  const synced = syncOwnedElement(attached, changed, attached.assetAliases[0].bindingId);
+  assert.equal(synced.assetAliases[0].elementAssetSource, 'local');
+  assert.equal(attached.assetAliases[0].elementAssetSource, 'human');
+});

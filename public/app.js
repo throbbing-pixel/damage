@@ -166,7 +166,7 @@ function renderAssets() {
   const locals = $('filter-local').checked ? (project?.assets || []).filter(a => (showHidden || !a.hidden) && typeEnabled(a.mime.startsWith('image/') ? 'Image' : a.mime.startsWith('video/') ? 'Video' : 'Audio') && `${a.name} ${a.tags.join(' ')}`.toLowerCase().includes(query)) : [];
   const humans = $('filter-human').checked ? libraryAssets.filter(a => (showHidden || !project?.hiddenHumanAssets?.includes(a.id)) && typeEnabled(a.type) && a.name.toLowerCase().includes(query)) : [];
   $('asset-count').textContent = locals.length + humans.length;
-  $('asset-grid').innerHTML = locals.map(item => `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="true" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.hidden ? 'HIDDEN' : item.generation ? 'GENERATION' : 'LOCAL'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('') + humans.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}<span class="badge">REAL HUMAN${project?.hiddenHumanAssets?.includes(a.id) ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
+  $('asset-grid').innerHTML = locals.map(item => `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="true" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.hidden ? 'HIDDEN' : item.generation ? 'GENERATION' : 'LOCAL'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong><p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('') + humans.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}${realHumanBadge()}<span class="badge">REAL HUMAN${project?.hiddenHumanAssets?.includes(a.id) ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
   if ($('filter-human').checked && (humanLoading || humanError)) $('asset-grid').insertAdjacentHTML('beforeend', `<p class="hint" role="${humanError ? 'alert' : 'status'}">${humanError ? escape(humanError) : 'Loading Real Human assets…'}</p>`);
   if (!locals.length && !humans.length && !humanLoading && !humanError) $('asset-grid').innerHTML = '<p class="hint">No matching assets. Import media, refresh Real Human, or adjust the filters.</p>';
 }
@@ -204,6 +204,7 @@ function renderPreview() {
   const url = asset.human ? asset.preview : assetUrl(asset);
   $('preview-content').innerHTML = asset.mime.startsWith('image/') ? `<img src="${escape(url)}" alt="${escape(asset.name)}">` : asset.mime.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
   const media = $('preview-content').firstElementChild;
+  if (asset.human) $('preview-content').insertAdjacentHTML('beforeend', realHumanBadge());
   const update = () => {
     const width = media.naturalWidth || media.videoWidth, height = media.naturalHeight || media.videoHeight;
     if (width && height) mediaDimensions.set(mediaInfoKey(asset), { width, height });
@@ -273,11 +274,21 @@ function updateReferenceStatuses() {
     if (alias && strip) strip.outerHTML = referenceStatusMarkup(alias);
   });
 }
+function realHumanBadge() {
+  return '<span class="real-human-badge" tabindex="0" role="img" aria-label="Real Human asset" data-hint="Authorized asset from the Real Human library.">RH</span>';
+}
+function isHumanReference(alias) {
+  if (alias.source === 'human') return true;
+  if (alias.source !== 'element') return false;
+  if ('elementAssetSource' in alias) return alias.elementAssetSource === 'human';
+  const element = reusableElements.find(e => e.id === alias.elementId);
+  return element?.asset?.id === alias.assetId && element.asset.source?.type === 'human';
+}
 function renderReferences() {
   $('add-element').disabled = !project;
   $('prompt-assets').innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}</div>${alias.elementId ? referenceStatusMarkup(alias) : `<div class="reference-status-space">${alias.assetId ? `<span class="reference-media-tag">${escape(source.mediaType.toUpperCase())}</span>` : ''}</div>`}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
+    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}${alias.assetId && isHumanReference(alias) ? realHumanBadge() : ''}</div>${alias.elementId ? referenceStatusMarkup(alias) : `<div class="reference-status-space">${alias.assetId ? `<span class="reference-media-tag">${escape(source.mediaType.toUpperCase())}</span>` : ''}</div>`}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
   updateElementSelection();
 }
@@ -674,7 +685,7 @@ function renderElementLibrary() {
   $('element-selection-summary').textContent = `${selectedLibraryElements.length} selected · ⌘/Ctrl-click to select multiple; Shift-click selects a range. Drag selected elements into the prompt tray.`;
   const query = $('search').value.toLowerCase(), showHidden = $('show-hidden-elements').checked;
   const elements = reusableElements.filter(e => (showHidden || !e.hidden) && `${e.name} ${e.referenceId}`.toLowerCase().includes(query));
-  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${selectedLibraryElements.includes(e.id) ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-selected="${selectedLibraryElements.includes(e.id)}" tabindex="0" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}<span class="badge">v${e.version}${e.dirty ? ' · DRAFT' : ''}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}</div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
+  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${selectedLibraryElements.includes(e.id) ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-selected="${selectedLibraryElements.includes(e.id)}" tabindex="0" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}${e.asset?.source?.type === 'human' ? realHumanBadge() : ''}<span class="badge">v${e.version}${e.dirty ? ' · DRAFT' : ''}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong><p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}</div></article>`).join('') || '<p class="hint">No matching elements. Create an element to reuse its asset and prompt content.</p>';
 }
 async function selectLibraryElement(id, event = {}) {
   if (event.shiftKey && librarySelectionAnchor) {
@@ -802,6 +813,7 @@ function renderEditorAssets() {
   const url = editorSource === null ? '' : editorSource ? sourcePreview(editorSource) : libraryPreview(editorElement || {});
   const mime = editorSource?.mediaType === 'Video' ? 'video/mp4' : editorSource?.mediaType === 'Audio' ? 'audio/mpeg' : editorSource ? 'image/png' : editorElement?.asset?.mime;
   $('element-editor-asset').innerHTML = !url ? '<span>Drop an asset here, import a file, or select one below</span>' : mime?.startsWith('image/') ? `<img src="${escape(url)}" alt="Element asset">` : mime?.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
+  if (url && (editorSource ? editorSource.type === 'human' : editorSource !== null && editorElement?.asset?.source?.type === 'human')) $('element-editor-asset').insertAdjacentHTML('beforeend', realHumanBadge());
 }
 function fillElementEditor(element) {
   elementEditRevision = elementSavedRevision = 0;
@@ -1252,7 +1264,7 @@ async function start() {
     $('library-status').textContent = 'Loading authorized assets…'; $('refresh-library').disabled = true;
     try {
       libraryAssets = await api('/api/library');
-      $('library-grid').innerHTML = libraryAssets.map(a => `<button class="asset-card" data-library="${escape(a.id)}"><div class="asset-thumb">${a.type === 'Image' ? `<img src="${escape(a.preview)}" alt="">` : '<span class="media-icon">▶</span>'}</div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
+      $('library-grid').innerHTML = libraryAssets.map(a => `<button class="asset-card" data-library="${escape(a.id)}"><div class="asset-thumb">${a.type === 'Image' ? `<img src="${escape(a.preview)}" alt="">` : '<span class="media-icon">▶</span>'}${realHumanBadge()}</div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
       $('library-status').textContent = libraryAssets.length ? `${libraryAssets.length} authorized assets. Select one to preview.` : 'No active Real Human assets found in this resource project.';
     } catch (error) { $('library-status').textContent = error.message; }
     finally { $('refresh-library').disabled = false; }

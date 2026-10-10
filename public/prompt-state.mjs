@@ -99,7 +99,7 @@ export function attachLibraryElement(draft, element, targetId, { updatePrompts =
     alias.elementLinked = true; delete alias.detachedReference; delete alias.detachedSectionIds;
   }
   if (!updatePrompts) alias.elementLinked = false;
-  Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, source: 'element', elementId: element.id, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
+  Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, source: 'element', elementId: element.id, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, elementAssetSource: element.asset?.source?.type || null, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
   delete alias.sourceProjectId;
   next.references = [...new Set(next.assetAliases.filter(a => a.assetId).map(a => a.assetId))];
   return next;
@@ -162,7 +162,7 @@ export function syncOwnedElement(draft, element, bindingId) {
   const existing = new Set(owned.map(s => s.elementSectionId || s.id));
   for (const s of element.sections) if (!existing.has(s.id) && !(alias.detachedSectionIds || []).includes(s.id)) next.sections.push({ id: crypto.randomUUID(), title: local(s.title), text: local(s.text), elementBindingId: bindingId, elementSectionId: s.id });
   if (next.sections.length > 20) throw new Error('Linked element updates would exceed the 20-section limit. Unlink or remove sections first.');
-  Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
+  Object.assign(alias, { elementConfigId: element.configId, elementReferenceId: element.referenceId, elementVersionId: element.versionId, elementVersion: element.version, elementTitle: element.name, elementAssetSource: element.asset?.source?.type || null, assetId: element.asset?.id || '', name: element.asset?.name || element.name, mediaType: element.asset?.mime.startsWith('video/') ? 'Video' : element.asset?.mime.startsWith('audio/') ? 'Audio' : 'Image' });
   alias.injectedSnippet = local(element.snippet); delete alias.elementSyncPending;
   next.references = [...new Set(next.assetAliases.filter(a => a.assetId).map(a => a.assetId))];
   return next;
