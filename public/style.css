@@ -204,3 +204,6 @@ body>header{background:#242033;border-bottom-color:#c6b1ec40}
 
 /* Keep the animated logo centered with the DAMAGE wordmark. */
 .brand img.brand-mark{display:block;width:40px;height:40px;object-fit:contain;flex:none}
+
+.brand{gap:9px}
+@media(max-width:600px){.brand{gap:4.5px}}
