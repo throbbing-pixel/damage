@@ -382,7 +382,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }
