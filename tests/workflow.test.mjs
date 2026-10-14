@@ -567,3 +567,35 @@ test('native final submission ambiguity is stored and never retried automaticall
   await request(`${base}/jobs/${source.id}/finalize`, 'POST', {});
   assert.equal(submissions, 2);
 });
+
+test('batches submit concurrently while edits and other batches remain available; failures stay independent', async t => {
+  const pending = [];
+  const { request } = await serverFixture(t, { apiKey: 'test', fetchImpl: async (_url, options) => {
+    assert.equal(options.method, 'POST');
+    return new Promise(resolve => pending.push(resolve));
+  } });
+  const project = await (await request('/api/projects', 'POST', { name: 'Concurrent takes' })).json();
+  const base = `/api/projects/${project.id}`;
+  const draft = { ...defaultDraft(), prompt: 'First composition' };
+  assert.equal((await request(base + '/job-batches', 'POST', { draft, count: 9 })).status, 400);
+  const first = await (await request(base + '/job-batches', 'POST', { draft, count: 3 })).json();
+  assert.equal(first.jobs.length, 3); assert.equal(pending.length, 3);
+  assert.ok(first.jobs.every(job => job.status === 'submitting'));
+  const second = await (await request(base + '/job-batches', 'POST', { draft: { ...draft, prompt: 'Second composition' }, count: 1 })).json();
+  assert.equal(second.jobs.length, 1); assert.equal(pending.length, 4);
+  await request(base, 'PATCH', { name: 'Edited while submitting', draft: { ...draft, prompt: 'Unsaved next take' } });
+  pending.forEach((resolve, index) => resolve(index === 1 ? Response.json({ error: { message: 'Provider rejected this take' } }, { status: 400 }) : Response.json({ id: `batch-provider-${index}` })));
+  let latest;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    latest = await (await request(base)).json();
+    if (latest.jobs.every(job => job.status !== 'submitting')) break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(latest.jobs.length, 4);
+  assert.equal(latest.jobs.filter(job => job.status === 'queued').length, 3);
+  assert.equal(latest.jobs.filter(job => job.status === 'submission_unknown').length, 1);
+  assert.equal(latest.name, 'Edited while submitting');
+  assert.equal(latest.draft.prompt, 'Unsaved next take');
+  assert.equal(latest.jobs.find(job => job.id === first.jobs[0].id).draft.prompt, 'First composition');
+  assert.equal(latest.jobs.find(job => job.id === second.jobs[0].id).draft.prompt, 'Second composition');
+});

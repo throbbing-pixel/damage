@@ -322,6 +322,37 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const payload = await payloadFor(await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project)), project);
         return json(res, payload);
       }
+      if (parts[3] === 'job-batches' && parts.length === 4 && req.method === 'POST') {
+        const { draft: input, count = 1 } = await jsonBody(req);
+        assert(Number.isInteger(count) && count >= 1 && count <= 8, 'Choose between 1 and 8 requests.');
+        let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(input), project));
+        const adapter = adapterFor(draft.provider);
+        assert(adapter.connected, 'Connect the selected video service before generating.', 503);
+        const payload = await payloadFor(draft, project);
+        draft = await entities.prepare(draft, project, true);
+        const batchId = randomUUID();
+        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, draft: structuredClone(draft), createdAt: new Date().toISOString() }));
+        project.draft = draft; project.jobs.unshift(...jobs);
+        await store.save(project);
+        // Provider I/O runs outside the mutation queue. Merge each result into
+        // fresh project data so concurrent edits and other batches are retained.
+        for (const job of jobs) void (async () => {
+          let patch;
+          try {
+            const result = await adapter.submit(structuredClone(payload));
+            assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
+            patch = { providerId: result.id, status: 'queued' };
+          } catch (error) { patch = { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
+          const work = mutation.then(async () => {
+            const latest = await store.get(project.id);
+            Object.assign(latest.jobs.find(item => item.id === job.id), patch);
+            await store.save(latest);
+          });
+          mutation = work.catch(() => {});
+          await work;
+        })().catch(error => console.error('Could not persist generation submission:', error));
+        return json(res, { jobs }, 201);
+      }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
         let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project));
         const adapter = adapterFor(draft.provider);
