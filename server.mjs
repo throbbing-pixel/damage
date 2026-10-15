@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
 import { validateReferenceInputs } from './public/template-references.mjs';
+import { agentContract, agentProjectContext, prepareAgentBatch, commitAgentBatch, agentBatchResult } from './lib/agent-api.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
@@ -103,7 +104,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     let settings = {}; try { settings = parseEnv(await readFile(envFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
   }
-  async function templateMedia(project, draft, key) {
+  async function templateMedia(project, draft, key, checkpoint = true) {
     assert(typeof key === 'string' && key.length <= 300, 'Choose an available reference asset.');
     const colon = key.indexOf(':'), type = key.slice(0, colon), id = key.slice(colon + 1);
     if (type === 'local') {
@@ -120,7 +121,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     const element = await elementLibrary.get(id);
     assert(element.projectId === project.id || (!element.projectId && element.asset?.source?.projectId === project.id) || draft.assetAliases.some(a => a.elementId === id), 'Choose an element from this project.');
     assert(element.asset, 'Assign media to the selected element first.');
-    const frozen = await elementLibrary.checkpoint(id, element.versionId, element.configId);
+    const frozen = checkpoint ? await elementLibrary.checkpoint(id, element.versionId, element.configId) : element;
     return { source: 'element', assetId: frozen.asset.id, name: frozen.asset.name, mediaType: frozen.asset.mime.startsWith('video/') ? 'Video' : frozen.asset.mime.startsWith('audio/') ? 'Audio' : 'Image', elementId: frozen.id, elementVersionId: frozen.versionId, elementVersion: frozen.version, elementConfigId: frozen.configId, elementReferenceId: frozen.referenceId, elementTitle: frozen.name, elementAssetSource: frozen.asset.source?.type || null };
   }
   async function payloadFor(draft, project, hostVideos = true) {
@@ -201,6 +202,27 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
+    if (parts[0] === 'api' && parts[1] === 'agent' && parts[2] === 'v1') {
+      if (parts.length === 3 && req.method === 'GET') return json(res, agentContract);
+      if (parts[3] === 'projects' && parts.length === 4 && req.method === 'GET') return json(res, { apiVersion: '1.0', projects: (await store.list()).map(p => ({ id: p.id, name: p.name, promptCount: (p.prompts || []).filter(x => !x.deletedAt).length, templateCount: (p.templates || []).length })) });
+      if (parts[3] === 'projects' && parts[4]) {
+        const project = await store.get(parts[4]);
+        if (parts.length === 5 && req.method === 'GET') return json(res, agentProjectContext(project, await elementLibrary.list()));
+        if (parts[5] === 'prompt-batches' && parts.length === 6 && req.method === 'POST') {
+          const input = await jsonBody(req);
+          const prepared = await prepareAgentBatch(project, input, { resolveMedia: templateMedia, validatePayload: (draft, owner) => payloadFor(draft, owner, false) });
+          if (prepared.existing) return json(res, agentBatchResult(project, prepared.existing, true));
+          if (prepared.errors.length) return json(res, { apiVersion: '1.0', valid: false, dryRun: input.dryRun !== false, errors: prepared.errors, warnings: prepared.warnings, items: prepared.previews }, 422);
+          if (input.dryRun !== false) return json(res, { apiVersion: '1.0', valid: true, dryRun: true, previewToken: prepared.previewToken, templateVersionId: prepared.version.id, warnings: prepared.warnings, items: prepared.previews });
+          assert(input.previewToken === prepared.previewToken, 'Preview this exact plan first. The preview token is missing or its template/assets changed.', 409);
+          const frozen = [];
+          for (const draft of prepared.drafts) frozen.push(await elementLibrary.snapshots(draft));
+          const result = commitAgentBatch(project, input, prepared, frozen);
+          await store.save(project); return json(res, result, 201);
+        }
+      }
+      assert(false, 'Agent endpoint not found.', 404);
+    }
     if (parts[0] === 'api' && parts[1] === 'element-library') {
       const id = parts[2];
       if (req.method === 'GET') {

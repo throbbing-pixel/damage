@@ -1,0 +1,79 @@
+# DAMAGE agent interface v1
+
+Use the running local DAMAGE service at `http://127.0.0.1:4180`. The JSON API is the contract; `scripts/agent.mjs` is a thin client. An MCP adapter can wrap this API later without introducing another persistence path. Keep credentials in DAMAGE and never edit its runtime JSON directly.
+
+## Discover and inspect
+
+Run these commands from `video-prompting/`:
+
+```sh
+node scripts/agent.mjs discover
+node scripts/agent.mjs projects
+node scripts/agent.mjs inspect PROJECT_UUID
+```
+
+Discovery returns API version `1.0`, endpoint descriptions and a JSON Schema for prompt batches. Inspect returns project-owned asset/element keys, imported Real Human IDs, exact template versions with complete variable/reference definitions, and existing prompt names. It does not fetch provider catalogs or expose credentials. `DAMAGE_URL` may override the origin for local testing only.
+
+## Import missing media
+
+```sh
+node scripts/agent.mjs import PROJECT_UUID /absolute/path/to/singer-closed.png
+```
+
+The command copies the file into that project's library using the existing media API. It returns the new asset ID. Supported types: PNG, JPEG, WebP, MP4, WebM, WAV, MP3; maximum 100 MB each. Import is not idempotent: inspect existing assets first, and record each returned ID so retries do not reimport files. It never uploads the file to a video provider.
+
+## Plan a batch
+
+Save a JSON plan using real IDs from inspection. This example has one item; a batch supports 1–100 items.
+
+```json
+{
+  "batchKey": "singers-aahhh-12-v1",
+  "templateVersionId": "TEMPLATE_VERSION_UUID",
+  "items": [
+    {
+      "key": "singer-c4",
+      "name": "Aahhh — C4",
+      "values": {
+        "note": "C4 (261.63 Hz)",
+        "vocalized-sound": "AAAaaahhhh",
+        "phoneme": "the open vowel /ɑː/, as in “father”"
+      },
+      "references": {
+        "open": "local:OPEN_IMAGE_UUID",
+        "closed": "local:CLOSED_IMAGE_UUID",
+        "voice": "local:VOICE_WAV_UUID"
+      }
+    }
+  ]
+}
+```
+
+Use the template's exact variable names and allowed values. Every configurable reference must have an explicit mapping. Keys can be `local:UUID`, `element:UUID`, `human:ID`, or the literal `default` to deliberately retain the saved default. Fixed reference slots cannot be overridden. Do not infer missing singer assets or reuse another singer's references without user direction. Replacements affect media only: IDs and wording remain intact, and replacing an element's media detaches its previous owned text as documented in the template UI.
+
+## Preview, inspect, apply
+
+```sh
+node scripts/agent.mjs preview PROJECT_UUID /absolute/path/to/plan.json
+node scripts/agent.mjs apply PROJECT_UUID /absolute/path/to/plan.json PREVIEW_TOKEN
+```
+
+Preview is the default API mode. It validates every item, reference and expanded prompt without saving anything, freezing element drafts, uploading media or creating generation jobs. It returns the final reference mapping, expanded/submitted text, warnings and a `previewToken`. Errors identify the affected item; a failed batch creates no prompts. Invalid HTTP requests return 400, missing projects/templates 404, per-item validation errors 422, and stale previews or batch-key conflicts 409.
+
+Review all items and warnings before applying. `literal_note` warns when timing/content contains a literal note alongside `{note}`; fix the conflicting source text in a new template version rather than leaving two pitch instructions. `reused_references` warns about repeated reference mappings across batch items. Read the full prompt, not only variable values; warnings are advisory rather than a substitute for review.
+
+Apply requires the same JSON plan and the successful preview token. It revalidates the plan, rejects changed element/template inputs, pins element versions, and saves all new prompt records in one project write. It preserves the current composer and existing generations. Each created prompt records its template version, chosen values, reference bindings, batch and item key. Refresh DAMAGE or reselect the project to see externally created prompts; local edited drafts remain intact.
+
+Retrying the same batch key and plan returns the original prompt IDs (`replayed: true`). Reusing that key with different inputs returns 409. Identical prompt names also block a different batch, so retries cannot quietly create another set. Deleted prompts are not recreated by replaying a batch. Keep the plan and result IDs for auditing.
+
+The agent API intentionally has no generation action. Creating prompts does **not** authorize paid generation; use the normal UI or a separately authorized workflow to generate videos.
+
+## Direct HTTP
+
+`GET /api/agent/v1`, `GET /api/agent/v1/projects`, and `GET /api/agent/v1/projects/PROJECT_UUID` provide discovery and context. POST plans to `/api/agent/v1/projects/PROJECT_UUID/prompt-batches` with `Content-Type: application/json` and `Origin: http://127.0.0.1:4180`. Set `dryRun: false` and `previewToken` only when applying. The server retains its existing localhost and same-origin restrictions.
+
+Templates can be created/revised through the existing `POST /api/projects/PROJECT_UUID/templates` with `{name, draft, referenceInputs}`. Saving an existing name creates a new immutable version. Each reference setting is `{id: "open", defaultKey: "current"}` or a valid alternate asset key. Inspect the saved template again and use its new version ID in the plan. Preserve variable definitions, configured reference slots and defaults when revising unrelated wording.
+
+## Handoff prompt for another chat
+
+> Read `video-prompting/docs/AGENT_API.md` and use DAMAGE's agent CLI/API. Inspect the Singers project and its saved Aahhh template. Prepare the twelve note prompts using each singer's own open image, closed image and voice sample. Obtain each mapping from the supplied assets; ask for any missing files or ambiguous mapping. Check template warnings, especially any timing text that still hardcodes C4; correct that in a new template version if needed. Preview and verify all twelve prompts, then apply the validated batch once using a stable batch key. Preserve current drafts and existing generations. Do not submit paid video generations.

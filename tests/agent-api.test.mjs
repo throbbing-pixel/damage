@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { Store } from '../lib/store.mjs';
+import { ElementLibrary } from '../lib/element-library.mjs';
+import { createServer } from '../server.mjs';
+import { defaultDraft } from '../lib/domain.mjs';
+import { attachLibraryElement } from '../public/prompt-state.mjs';
+import { runAgent } from '../scripts/agent.mjs';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9i0AAAAASUVORK5CYII=', 'base64');
+async function fixture(t) {
+  const root = await mkdtemp('/tmp/damage-agent-test-'); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new Store(root), library = new ElementLibrary(root), p = await store.create('Choir');
+  const a = await store.addAsset(p, { name: 'Singer C.png', mime: 'image/png', bytes: png });
+  const b = await store.addAsset(p, { name: 'Singer D.png', mime: 'image/png', bytes: png });
+  const element = await library.save({ projectId: p.id, name: 'Singer', referenceId: 'singer', snippet: '@singer supplies appearance.', sections: [] }, null, { name: a.name, mime: a.mime, bytes: png });
+  const draft = { ...defaultDraft(), title: 'Singer', referenceMode: 'asset-aliases', assetAliases: [{ id: 'face', source: 'local', assetId: a.id, name: a.name, mediaType: 'Image' }], sections: [{ id: crypto.randomUUID(), title: 'VOICE', text: '@face sings {note}.' }], variables: [{ name: 'note', type: 'list', required: true, options: ['C4', 'D4'], value: 'C4', defaultValue: '' }] };
+  const version = { id: crypto.randomUUID(), templateId: crypto.randomUUID(), name: 'Singer template', version: 1, draft, referenceInputs: [{ id: 'face', defaultReference: null }] };
+  p.templates = [version]; await store.save(p);
+  let providerCalls = 0;
+  const server = createServer({ dataDir: root, envFile: root + '/.env', apiKey: 'must-not-leak', fetchImpl: () => { providerCalls++; throw new Error('No external calls expected'); } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`, endpoint = `/api/agent/v1/projects/${p.id}/prompt-batches`;
+  const request = async (path, body) => { const response = await fetch(origin + path, { method: body ? 'POST' : 'GET', headers: { Origin: origin, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: response.status, data: await response.json() }; };
+  const plan = { batchKey: 'choir-test-v1', templateVersionId: version.id, items: [{ key: 'c4', name: 'Singer C4', values: { note: 'C4' }, references: { face: 'local:' + a.id } }, { key: 'd4', name: 'Singer D4', values: { note: 'D4' }, references: { face: 'local:' + b.id } }] };
+  return { root, store, library, p, a, b, element, version, origin, endpoint, request, plan, providerCalls: () => providerCalls };
+}
+test('agent discovery exposes versioned schemas and scoped metadata without secrets', async t => {
+  const f = await fixture(t), other = await f.store.create('Other');
+  await f.library.save({ projectId: other.id, name: 'Foreign element', referenceId: 'foreign', sections: [] }, null, null);
+  const contract = await f.request('/api/agent/v1'); assert.equal(contract.status, 200); assert.equal(contract.data.apiVersion, '1.0'); assert.equal(contract.data.promptBatchSchema.properties.dryRun.default, true);
+  const projects = await f.request('/api/agent/v1/projects'); assert.equal(projects.data.projects.length, 2);
+  const context = await f.request(`/api/agent/v1/projects/${f.p.id}`);
+  assert.equal(context.data.templates[0].id, f.version.id); assert.equal(context.data.assets.length, 2);
+  assert.deepEqual(context.data.elements.map(e => e.id), [f.element.id]);
+  assert(!JSON.stringify(context.data).includes('must-not-leak'));
+  const cli = await runAgent(['inspect', f.p.id], { base: f.origin }); assert.equal(cli.ok, true); assert.equal(cli.result.project.id, f.p.id);
+  await assert.rejects(runAgent(['projects'], { base: 'https://example.com' }), /local HTTP/);
+});
+test('preview is read-only; apply creates all prompts atomically, leaves composer untouched and replays safely', async t => {
+  const f = await fixture(t), file = f.store.dir(f.p.id) + '/project.json', before = await readFile(file, 'utf8');
+  const preview = await f.request(f.endpoint, f.plan); assert.equal(preview.status, 200); assert.equal(preview.data.dryRun, true); assert.equal(preview.data.items.length, 2);
+  assert.match(preview.data.items[1].expandedPrompt, /D4/); assert.equal(await readFile(file, 'utf8'), before);
+  const second = await f.request(f.endpoint, { ...f.plan, dryRun: true }); assert.equal(preview.data.previewToken, second.data.previewToken);
+  assert.equal((await f.request(f.endpoint, { ...f.plan, dryRun: false })).status, 409);
+  const applied = await f.request(f.endpoint, { ...f.plan, dryRun: false, previewToken: preview.data.previewToken });
+  assert.equal(applied.status, 201); assert.equal(applied.data.prompts.length, 2);
+  const p = await f.store.get(f.p.id); assert.equal(p.prompts.length, 2); assert.equal(p.jobs.length, 0); assert.deepEqual(p.draft, f.p.draft);
+  assert.equal(p.prompts[1].draft.assetAliases[0].assetId, f.b.id); assert.equal(p.prompts[1].draft.variables[0].value, 'D4'); assert.equal(p.prompts[1].draft.templateSource.versionId, f.version.id);
+  assert.notEqual(p.prompts[0].draft.sections[0].id, p.prompts[1].draft.sections[0].id);
+  const retry = await f.request(f.endpoint, { ...f.plan, dryRun: false, previewToken: preview.data.previewToken });
+  assert.equal(retry.status, 200); assert.equal(retry.data.replayed, true); assert.deepEqual(retry.data.prompts, applied.data.prompts);
+  const changed = structuredClone(f.plan); changed.items[0].name = 'Changed';
+  assert.equal((await f.request(f.endpoint, changed)).status, 409); assert.equal((await f.store.get(f.p.id)).prompts.length, 2); assert.equal(f.providerCalls(), 0);
+});
+test('invalid items, missing mappings, unknown variables, cross-project assets and duplicate names never partially create prompts', async t => {
+  const f = await fixture(t), bad = structuredClone(f.plan); bad.items[1].values.note = 'bad-note';
+  const invalid = await f.request(f.endpoint, bad); assert.equal(invalid.status, 422); assert.equal(invalid.data.errors[0].key, 'd4');
+  assert.equal((await f.request(f.endpoint, { ...bad, dryRun: false, previewToken: '0'.repeat(64) })).status, 422);
+  const missing = structuredClone(f.plan); missing.items[0].references = {}; assert.equal((await f.request(f.endpoint, missing)).status, 422);
+  const unknown = structuredClone(f.plan); unknown.items[0].values.unknown = 'x'; assert.equal((await f.request(f.endpoint, unknown)).status, 422);
+  const duplicate = structuredClone(f.plan); duplicate.items[1].name = duplicate.items[0].name; assert.equal((await f.request(f.endpoint, duplicate)).status, 400);
+  const other = await f.store.create('Other'), foreign = await f.store.addAsset(other, { name: 'Other.png', mime: 'image/png', bytes: png });
+  const cross = structuredClone(f.plan); cross.items[0].references.face = 'local:' + foreign.id; assert.equal((await f.request(f.endpoint, cross)).status, 422);
+  assert.equal((await f.store.get(f.p.id)).prompts, undefined); assert.equal(f.providerCalls(), 0);
+});
+test('element previews never checkpoint working versions and changed element content invalidates a preview token', async t => {
+  const f = await fixture(t), plan = structuredClone(f.plan); plan.items = [plan.items[0]]; plan.items[0].references.face = 'element:' + f.element.id;
+  const file = f.library.dir(f.element.id) + '/config.json', before = await readFile(file, 'utf8');
+  const preview = await f.request(f.endpoint, plan); assert.equal(preview.status, 200); assert.equal(await readFile(file, 'utf8'), before); assert.equal((await f.library.get(f.element.id)).dirty, true);
+  await f.library.save({ snippet: '@singer updated description.' }, f.element.id);
+  assert.equal((await f.request(f.endpoint, { ...plan, dryRun: false, previewToken: preview.data.previewToken })).status, 409);
+  assert.equal((await f.store.get(f.p.id)).prompts, undefined);
+  const next = await f.request(f.endpoint, plan);
+  assert.equal((await f.request(f.endpoint, { ...plan, dryRun: false, previewToken: next.data.previewToken })).status, 201);
+  assert.equal((await f.library.get(f.element.id)).dirty, false); assert.equal(f.providerCalls(), 0);
+});
+test('CLI preview and apply use the same validated plan and warn about literal notes', async t => {
+  const f = await fixture(t), p = await f.store.get(f.p.id); p.templates[0].draft.sections[0].text += ' Timing says C4.'; await f.store.save(p);
+  const file = f.root + '/plan.json'; await writeFile(file, JSON.stringify(f.plan));
+  const preview = await runAgent(['preview', f.p.id, file], { base: f.origin }); assert.equal(preview.ok, true); assert(preview.result.warnings.some(w => w.code === 'literal_note'));
+  const applied = await runAgent(['apply', f.p.id, file, preview.result.previewToken], { base: f.origin }); assert.equal(applied.ok, true); assert.equal(applied.result.prompts.length, 2);
+  const duplicateName = { ...f.plan, batchKey: 'different-run' }; assert.equal((await f.request(f.endpoint, duplicateName)).status, 422);
+  await assert.rejects(runAgent(['apply', f.p.id, file], { base: f.origin }), /previewToken/);
+});
+test('concurrent retries create one batch and CLI import copies media to the selected project', async t => {
+  const f = await fixture(t), preview = await f.request(f.endpoint, f.plan);
+  const body = { ...f.plan, dryRun: false, previewToken: preview.data.previewToken };
+  const results = await Promise.all([f.request(f.endpoint, body), f.request(f.endpoint, body)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 201]); assert.deepEqual(results[0].data.prompts, results[1].data.prompts);
+  assert.equal((await f.store.get(f.p.id)).prompts.length, 2);
+  const file = f.root + '/New singer.png'; await writeFile(file, png);
+  const imported = await runAgent(['import', f.p.id, file], { base: f.origin }); assert.equal(imported.ok, true); assert.equal(imported.result.name, 'New singer.png');
+  const project = await f.store.get(f.p.id), asset = project.assets.find(a => a.id === imported.result.id);
+  assert.deepEqual(await readFile(f.store.assetPath(project, asset)), png); assert.equal(f.providerCalls(), 0);
+});
