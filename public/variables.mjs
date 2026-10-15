@@ -1,4 +1,5 @@
 import { composeNotebookSections } from './prompt-state.mjs';
+import { applyTemplateReferences } from './template-references.mjs';
 
 const pattern = () => /(?<!\{)\{([a-zA-Z][a-zA-Z0-9_-]{0,47})\}(?!\})/g;
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
@@ -52,8 +53,8 @@ export function resolvedPrompt(draft) {
   const d = expandVariables(draft);
   return [d.prompt, ...composeNotebookSections(d.sections)].filter(Boolean).join('\n\n');
 }
-export function instantiateTemplate(version, title, values = {}) {
-  const draft = structuredClone(version.draft);
+export function instantiateTemplate(version, title, values = {}, references = {}) {
+  const draft = applyTemplateReferences(version, references);
   draft.title = title; draft.promptId = null;
   draft.variables = validateVariables((draft.variables || []).map(v => ({ ...v, value: Object.hasOwn(values, v.name) ? values[v.name] : v.defaultValue || '' })));
   expandVariables(draft);

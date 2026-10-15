@@ -17,7 +17,7 @@ sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
-const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, toast });
+const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, toast });
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();

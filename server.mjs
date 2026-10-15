@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
+import { validateReferenceInputs } from './public/template-references.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
@@ -101,6 +102,26 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   async function backupElement(element, force = false) {
     let settings = {}; try { settings = parseEnv(await readFile(envFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
+  }
+  async function templateMedia(project, draft, key) {
+    assert(typeof key === 'string' && key.length <= 300, 'Choose an available reference asset.');
+    const colon = key.indexOf(':'), type = key.slice(0, colon), id = key.slice(colon + 1);
+    if (type === 'local') {
+      const asset = project.assets.find(a => a.id === id); assert(asset, 'This asset is no longer in this project.');
+      return { source: 'local', sourceProjectId: project.id, assetId: asset.id, name: asset.name, mediaType: asset.mime.startsWith('video/') ? 'Video' : asset.mime.startsWith('audio/') ? 'Audio' : 'Image' };
+    }
+    if (type === 'human') {
+      const allowed = projectHumanAssetIds(project, await elementLibrary.list());
+      assert(allowed.has(id) || draft.assetAliases.some(a => a.source === 'human' && a.assetId === id), 'Import this Real Human asset into this project first.');
+      const asset = (await humanLibrary()).find(a => a.Id === id && a.Status === 'Active'); assert(asset, 'This Real Human asset is no longer active.');
+      return { source: 'human', assetId: asset.Id, name: asset.Name || asset.Id, mediaType: asset.AssetType };
+    }
+    assert(type === 'element', 'Choose a project asset, Real Human asset or element.');
+    const element = await elementLibrary.get(id);
+    assert(element.projectId === project.id || (!element.projectId && element.asset?.source?.projectId === project.id) || draft.assetAliases.some(a => a.elementId === id), 'Choose an element from this project.');
+    assert(element.asset, 'Assign media to the selected element first.');
+    const frozen = await elementLibrary.checkpoint(id, element.versionId, element.configId);
+    return { source: 'element', assetId: frozen.asset.id, name: frozen.asset.name, mediaType: frozen.asset.mime.startsWith('video/') ? 'Video' : frozen.asset.mime.startsWith('audio/') ? 'Audio' : 'Image', elementId: frozen.id, elementVersionId: frozen.versionId, elementVersion: frozen.version, elementConfigId: frozen.configId, elementReferenceId: frozen.referenceId, elementTitle: frozen.name, elementAssetSource: frozen.asset.source?.type || null };
   }
   async function payloadFor(draft, project, hostVideos = true) {
     expandVariables(draft); // Validate variables before uploads or other provider work.
@@ -319,25 +340,33 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         project.templates ||= [];
         if (req.method === 'GET') return json(res, project.templates);
         if (req.method === 'POST') {
-          const { name, draft: input } = await jsonBody(req);
+          const { name, draft: input, referenceInputs: settings = [] } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
           const draft = await elementLibrary.snapshots(validateDraft(input));
+          const referenceInputs = validateReferenceInputs(draft, settings);
+          for (let i = 0; i < referenceInputs.length; i++) referenceInputs[i].defaultReference = settings[i].defaultKey && settings[i].defaultKey !== 'current' ? await templateMedia(project, draft, settings[i].defaultKey) : null;
           const previous = project.templates.find(v => v.name === name.trim());
-          const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), draft };
+          const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), draft, referenceInputs };
           project.templates.unshift(version); await store.save(project); return json(res, version, 201);
         }
       }
       if (parts[3] === 'prompts') {
         project.prompts ||= [];
         if (req.method === 'POST' && parts.length === 4) {
-          const { name, templateVersionId, values } = await jsonBody(req);
+          const { name, templateVersionId, values, references = {} } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
           const prompt = { id: randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
           if (templateVersionId) {
             const version = (project.templates || []).find(v => v.id === templateVersionId);
             assert(version, 'Template version not found in this project.', 404);
             assert(values && typeof values === 'object' && !Array.isArray(values), 'Enter template variable values.');
-            prompt.draft = validateDraft(instantiateTemplate(version, prompt.name, values));
+            assert(references && typeof references === 'object' && !Array.isArray(references) && Object.keys(references).length <= 50, 'Choose template reference assets.');
+            const inputs = validateReferenceInputs(version.draft, version.referenceInputs), replacements = {};
+            for (const id of Object.keys(references)) {
+              assert(inputs.some(input => input.id === id), 'Only configured template references can be changed.');
+              if (references[id] !== 'default') replacements[id] = await templateMedia(project, version.draft, references[id]);
+            }
+            prompt.draft = validateDraft(instantiateTemplate(version, prompt.name, values, replacements));
             prompt.draft.promptId = prompt.id;
           }
           project.prompts.push(prompt); await store.save(project); return json(res, prompt, 201);
@@ -485,7 +514,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/variables.mjs', '/variable-ui.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }
