@@ -1,3 +1,4 @@
+import { createVariableUI } from '/variable-ui.mjs';
 import { jobsForPrompt, upscaleState } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
@@ -16,6 +17,7 @@ sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
+const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, toast });
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
@@ -31,7 +33,7 @@ function chosenProvider() { return config.providers.find(provider => provider.id
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
-  return { title: $('shot-title').value, prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -48,11 +50,11 @@ function updateDraft() {
   try { storeWindowDraft(); } catch (e) { $('save-state').textContent = 'NOT SAVED'; toast('Could not keep this draft locally. Export it before closing this window.', true); }
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
-  renderGenerate(); renderDraftList(); renderReferenceHighlights(); updateReferenceStatuses();
+  renderGenerate(); renderDraftList(); renderReferenceHighlights(); updateReferenceStatuses(); variableUI.render();
 }
 async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); }
 function blankDraft(title, promptId) {
-  return { ...project.draft, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
+  return { ...project.draft, variables: [], templateSource: undefined, resolvedPrompt: undefined, submittedPrompt: undefined, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
 }
 function newDraftRecord(draft, promptId, history = false) {
   const value = notebookDraft(draft); value.promptId = promptId;
@@ -79,7 +81,7 @@ function loadDraft(draft) {
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
   $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed; $('draft-mode').checked = Boolean(project.draft.draftMode);
   $('preview-format').textContent = `${project.draft.ratio} · ${project.draft.resolution}`;
-  renderReferences(); renderGenerate(); renderDraftList(); renderJobs();
+  renderReferences(); renderGenerate(); renderDraftList(); renderJobs(); variableUI.render();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
 }
 function activateDraft(record) { activeDraft = record; loadDraft(record.draft); showWorkspace('composer'); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
@@ -112,7 +114,7 @@ async function selectPrompt(id) {
   let record = [...draftBook].reverse().find(d => d.promptId === id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === id);
   const prompt = project.prompts.find(p => p.id === id);
   if (!record || (!record.dirty && !hasPromptContent(record.draft))) record = recoverOtherWindowDraft(id) || record;
-  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(job ? job.draft : blankDraft(prompt.name, id), id, Boolean(job)); }
+  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(job ? job.draft : prompt.draft || blankDraft(prompt.name, id), id, Boolean(job)); }
   activateDraft(record);
 }
 async function requestHistory(draft) {
@@ -474,7 +476,7 @@ function renderGenerationViewer(job) {
     const type = alias.mediaType || project.assets.find(a => a.id === alias.assetId)?.mime.split('/')[0] || 'image';
     return `<figure>${/video/i.test(type) ? `<video preload="metadata" muted src="${escape(url)}#t=0.1"></video>` : /audio/i.test(type) ? '<span class="media-icon">♫</span>' : `<img loading="lazy" src="${escape(url)}" alt="${escape(alias.id)}">`}<figcaption>@${escape(alias.id)}</figcaption></figure>`;
   }).join('') || '<p class="hint">No references attached to this take.</p>';
-  $('generation-prompt-text').textContent = job ? [job.draft.prompt, ...(job.draft.sections || []).map(s => [s.title, s.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n') : 'Select a take to see its prompt.';
+  $('generation-prompt-text').textContent = job?.draft.submittedPrompt || job?.draft.resolvedPrompt || (job ? [job.draft.prompt, ...(job.draft.sections || []).map(s => [s.title, s.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n') : 'Select a take to see its prompt.');
 }
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); renderElementLibrary(); }
 async function selectProject(id) {
@@ -488,7 +490,7 @@ async function selectProject(id) {
   const firstPrompt = project.prompts.find(p => !p.deletedAt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
-  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
+  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || firstPrompt?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();
@@ -1039,7 +1041,7 @@ function setupElementLibrary() {
 
 async function start() {
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
-  setupElementLibrary(); await refreshElementLibrary();
+  variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
@@ -1480,7 +1482,7 @@ async function start() {
     renderModels(); renderDurations(); if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
   $('generation-count').onchange = renderGenerate;
-  $('generate').onclick = () => { renderGenerate(); $('generation-dialog').showModal(); };
+  $('generate').onclick = safe(() => { variableUI.validate(); renderGenerate(); $('generation-dialog').showModal(); });
   $('submit-generation').onclick = safe(async () => {
     if (!chosenProvider()?.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();

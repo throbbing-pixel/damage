@@ -244,3 +244,7 @@ body>header{background:#242033;border-bottom-color:#c6b1ec40}
 .asset-actions{flex-wrap:wrap}
 
 #generation-download-actions{display:flex;justify-content:flex-end;padding:0 0 10px}.take-actions .button{font-size:inherit}
+
+#variables-dialog,#variable-definition-dialog,#template-dialog,#save-template-dialog{width:min(580px,calc(100vw - 32px));max-height:85vh;overflow:auto}.variable-row{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:12px 0}.variable-row label{flex:1;margin:0}.variable-row small{color:var(--muted)}#variable-range-row label{flex:1;min-width:0}#template-origin{padding:10px 16px;margin:0;border-bottom:1px solid var(--line)}.prompt-toolbar-actions{flex-wrap:wrap}#variable-count{font-size:10px;color:var(--muted)}
+
+.variable-preview{margin-top:18px}.variable-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-family:inherit;font-size:12px;line-height:1.7;color:var(--text)}

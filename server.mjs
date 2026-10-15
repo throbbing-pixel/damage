@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
@@ -102,6 +103,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
   }
   async function payloadFor(draft, project, hostVideos = true) {
+    expandVariables(draft); // Validate variables before uploads or other provider work.
     if (draft.provider === 'higgsfield') assert(!(draft.assetAliases || []).some(a => a.source === 'human' || a.elementAssetSource === 'human'), 'BytePlus Real Human references cannot be used through Higgsfield. Choose local reference media.');
     const assets = project.assets.map(asset => ({ ...asset }));
     let humans;
@@ -313,12 +315,31 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, await store.save(project));
       }
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
+      if (parts[3] === 'templates' && parts.length === 4) {
+        project.templates ||= [];
+        if (req.method === 'GET') return json(res, project.templates);
+        if (req.method === 'POST') {
+          const { name, draft: input } = await jsonBody(req);
+          assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
+          const draft = await elementLibrary.snapshots(validateDraft(input));
+          const previous = project.templates.find(v => v.name === name.trim());
+          const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), draft };
+          project.templates.unshift(version); await store.save(project); return json(res, version, 201);
+        }
+      }
       if (parts[3] === 'prompts') {
         project.prompts ||= [];
         if (req.method === 'POST' && parts.length === 4) {
-          const { name } = await jsonBody(req);
+          const { name, templateVersionId, values } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
           const prompt = { id: randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
+          if (templateVersionId) {
+            const version = (project.templates || []).find(v => v.id === templateVersionId);
+            assert(version, 'Template version not found in this project.', 404);
+            assert(values && typeof values === 'object' && !Array.isArray(values), 'Enter template variable values.');
+            prompt.draft = validateDraft(instantiateTemplate(version, prompt.name, values));
+            prompt.draft.promptId = prompt.id;
+          }
           project.prompts.push(prompt); await store.save(project); return json(res, prompt, 201);
         }
         if (req.method === 'DELETE' && parts[4]) {
@@ -370,6 +391,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
+        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
         draft = await entities.prepare(draft, project, true);
         const batchId = randomUUID();
         const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, draft: structuredClone(draft), createdAt: new Date().toISOString() }));
@@ -399,6 +421,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
+        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
         const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
@@ -462,7 +485,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/variables.mjs', '/variable-ui.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

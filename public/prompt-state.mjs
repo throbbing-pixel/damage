@@ -15,7 +15,7 @@ export function renameAlias(draft, from, to) {
 }
 export function fingerprint(draft) {
   const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode } = draft;
-  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode: Boolean(draftMode) });
+  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode: Boolean(draftMode), variables: draft.variables || [], templateSource: draft.templateSource || null });
 }
 export function notebookDraft(draft) {
   const next = structuredClone(draft);
