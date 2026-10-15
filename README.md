@@ -74,3 +74,12 @@ Local MP4/video assets can be dragged into or onto element tiles and previewed. 
 ## Seedance 2.5 draft-to-final rendering
 
 Enable **480p draft** in Generate video for Seedance 2.5. This sends the native `draft: true` flag and locks resolution to 480p. After the draft succeeds, its Generations card offers **Render 1080p final**. The final request sends only the original `draft_task` ID and output settings; BytePlus reuses the original prompt, references, seed, audio, duration and aspect ratio. Both tasks are billed independently. Draft IDs expire after seven days, and ordinary 480p generations cannot be finalized through this flow. The final is a separate history entry linked to its draft and does not overwrite the current composer. Repeated clicks reuse an existing final task, including uncertain submissions.
+
+
+### Higgsfield API
+
+In Connections, paste the complete API key from https://open.higgsfield.ai/api-keys into **Connect API key** and save credentials. It is stored in the local, ignored `.env` as `HF_API_KEY`; provider calls remain server-side. Saving a key indicates configuration, not verified account access. Select **Higgsfield → Seedance 2.5** in Generate video.
+
+This integration supports text-to-video and reference-to-video, chooses the operation based on attached references, uploads local PNG/JPEG/WebP/MP4/WAV media through Higgsfield signed URLs, and imports completed takes into the project. Batches and element/prompt snapshots work with either provider. BytePlus Real Human asset IDs cannot transfer to Higgsfield. Higgsfield Seedance 2.5 currently exposes neither our native draft finalization nor a seed field, so those controls are unavailable. API billing/account access is separate from the website subscription.
+
+Contracts checked against the official [text-to-video](https://open.higgsfield.ai/models/bytedance/seedance-2.5/text-to-video/api-reference), [reference-to-video](https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/api-reference), [uploads](https://docs.higgsfield.ai/docs/concepts/file-uploads), and [request lifecycle](https://docs.higgsfield.ai/docs/concepts/requests) documentation. Automated tests mock the provider; authenticated generation needs an account key and a user-initiated request.

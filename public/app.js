@@ -397,13 +397,16 @@ function renderGenerate() {
   const ready = Boolean(project?.draft.sections?.some(s => s.text.trim()));
   $('generate').disabled = !project || !ready || generating;
   $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
-  $('submit-generation').disabled = !ready || generating || !config.connected;
+  $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected;
   const count = Number($('generation-count').value);
   $('submit-generation').textContent = generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
+  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' ? 'Each request is billed separately. Higgsfield controls variation automatically; seed selection is unavailable.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
+  if (chosenProvider()?.id === 'higgsfield') $('model-hint').textContent = 'Text or image, video and WAV references · 4–30s · BytePlus Real Human IDs are not transferable';
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
   for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
+  $('seed').disabled = !project || chosenProvider()?.id === 'higgsfield';
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
 function renderJobs() {
@@ -1256,7 +1259,7 @@ async function start() {
   };
   $('connection').onclick = safe(async () => {
     const settings = await api('/api/settings');
-    for (const [id, key] of Object.entries({ 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
+    for (const [id, key] of Object.entries({ 'settings-higgsfield-key': 'HF_API_KEY', 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
     $('credentials-status').textContent = '';
     $('connection-dialog').showModal();
   });
@@ -1301,7 +1304,7 @@ async function start() {
   $('credentials-form').onsubmit = safe(async event => {
     event.preventDefault(); $('save-credentials').disabled = true;
     try {
-      await api('/api/settings', 'POST', { ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
+      await api('/api/settings', 'POST', { HF_API_KEY: $('settings-higgsfield-key').value, ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
       await refreshConnection(); $('credentials-status').textContent = 'Saved locally. Generation connection updated.';
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }
@@ -1372,12 +1375,12 @@ async function start() {
       $('provider').value = previous;
       return;
     }
-    renderModels(); renderDurations(); updateDraft();
+    renderModels(); renderDurations(); if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
   $('generation-count').onchange = renderGenerate;
   $('generate').onclick = () => { renderGenerate(); $('generation-dialog').showModal(); };
   $('submit-generation').onclick = safe(async () => {
-    if (!config.connected) return $('connection-dialog').showModal();
+    if (!chosenProvider()?.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();
     try { await persistDraft(); const id = project.id, revision = draftRevision, record = activeDraft; const count = Number($('generation-count').value); const { jobs } = await api(projectUrl('/job-batches', id), 'POST', { draft: readDraft(), count }); const job = jobs[0]; if (project.id === id && activeDraft === record && draftRevision === revision) { activeDraft.history = true; activeDraft.baseline = fingerprint(notebookDraft(job.draft)); loadDraft(job.draft); await persistDraft(); } $('generation-dialog').close(); await refreshProject(id); if (project.id === id) showWorkspace('generations'); toast(`${jobs.length} generation request${jobs.length === 1 ? '' : 's'} submitted. You can start another while these run.`); }
     finally { generating = false; renderGenerate(); renderJobs(); }

@@ -123,7 +123,7 @@ test('generation stores task and output locally, refresh is idempotent and carri
   const { request } = await serverFixture(t, { apiKey: 'test-only-key', fetchImpl: fakeFetch });
   const config = await (await request('/api/config')).json();
   assert.equal(config.connected, true); assert.equal(JSON.stringify(config).includes('test-only-key'), false);
-  assert.deepEqual(config.providers.map(provider => provider.id), ['modelark']);
+  assert.deepEqual(config.providers.map(provider => provider.id), ['modelark', 'higgsfield']);
   assert.equal(config.providers[0].connected, true);
   const p = await (await request('/api/projects', 'POST', { name: 'Generation test' })).json(); const base = `/api/projects/${p.id}`;
   const job = await (await request(`${base}/jobs`, 'POST', { ...defaultDraft(), title: 'Take 01', prompt: 'A paper bird flies.', tags: ['bird'] })).json();
@@ -598,4 +598,51 @@ test('batches submit concurrently while edits and other batches remain available
   assert.equal(latest.draft.prompt, 'Unsaved next take');
   assert.equal(latest.jobs.find(job => job.id === first.jobs[0].id).draft.prompt, 'First composition');
   assert.equal(latest.jobs.find(job => job.id === second.jobs[0].id).draft.prompt, 'Second composition');
+});
+
+test('Higgsfield settings, local references, task polling and output import use the provider API', async t => {
+  const submissions = [], uploads = [];
+  const { request } = await serverFixture(t, { apiKey: '', fetchImpl: async (url, options = {}) => {
+    url = String(url);
+    if (url.startsWith('https://storage.example/')) { assert.equal(options.headers.Authorization, undefined); uploads.push(options.body); return new Response(''); }
+    if (url === 'https://media.example/hf.mp4') return new Response('fixture video');
+    assert.equal(options.headers.Authorization, 'Key fixture-hf');
+    if (url.endsWith('/files/generate-upload-url')) return Response.json({ upload_url: 'https://storage.example/upload', public_url: 'https://media.example/reference.png', upload_headers: { 'Content-Type': 'image/png', 'x-amz-tagging': 'test' } });
+    if (options.method === 'POST') { submissions.push({ url, body: JSON.parse(options.body) }); assert.ok(options.headers['Idempotency-Key']); return Response.json({ request_id: 'hf-task' }); }
+    assert.ok(url.endsWith('/requests/hf-task/status'));
+    return Response.json({ status: 'completed', video: { url: 'https://media.example/hf.mp4' } });
+  } });
+  await request('/api/settings', 'POST', { HF_API_KEY: 'fixture-hf' });
+  const config = await (await request('/api/config')).json();
+  assert.equal(config.providers.find(p => p.id === 'higgsfield').connected, true);
+  assert.equal(JSON.stringify(config).includes('fixture-hf'), false);
+  const p = await (await request('/api/projects', 'POST', { name: 'HF workflow' })).json(), base = `/api/projects/${p.id}`;
+  const asset = await (await request(base + '/assets?name=reference.png', 'POST', png, { 'Content-Type': 'image/png' })).json();
+  const draft = { ...defaultDraft(), provider: 'higgsfield', model: 'bytedance/seedance-2.5', prompt: 'Follow @hero', referenceMode: 'asset-aliases', assetAliases: [{ id: 'hero', assetId: asset.id }] };
+  const response = await request(base + '/jobs', 'POST', draft); assert.equal(response.status, 201);
+  const job = await response.json(); assert.equal(job.providerId, 'hf-task');
+  assert.equal(submissions[0].url, 'https://api.higgsfield.ai/bytedance/seedance-2.5/reference-to-video');
+  assert.deepEqual(submissions[0].body.image_urls, ['https://media.example/reference.png']);
+  assert.equal(submissions[0].body.aspect_ratio, '16:9'); assert.equal(submissions[0].body.prompt, 'Follow image 1');
+  assert.equal(submissions[0].body.seed, undefined); assert.equal(uploads.length, 1);
+  const result = await (await request(`${base}/jobs/${job.id}/refresh`, 'POST', {})).json();
+  assert.equal(result.status, 'succeeded'); assert.ok(result.assetId);
+  const textJob = await (await request(base + '/jobs', 'POST', { ...draft, prompt: 'A city', assetAliases: [] })).json();
+  assert.equal(textJob.status, 'queued'); assert.ok(submissions[1].url.endsWith('/text-to-video'));
+  assert.equal((await request(base + '/jobs', 'POST', { ...draft, seed: 4 })).status, 400);
+  assert.equal((await request(base + '/jobs', 'POST', { ...draft, draftMode: true, resolution: '480p' })).status, 400);
+});
+
+test('Higgsfield rejects provider-specific Real Human references before uploads and retains terminal failures', async t => {
+  const { request } = await serverFixture(t, { higgsfieldKey: 'test', fetchImpl: async (_url, options) => {
+    if (options.method === 'POST') return Response.json({ request_id: 'moderated-task' });
+    return Response.json({ status: 'nsfw' });
+  } });
+  const p = await (await request('/api/projects', 'POST', { name: 'HF moderation' })).json(), base = `/api/projects/${p.id}`;
+  const draft = { ...defaultDraft(), provider: 'higgsfield', model: 'bytedance/seedance-2.5', prompt: 'A city', referenceMode: 'asset-aliases', assetAliases: [] };
+  const rejected = await request(base + '/jobs', 'POST', { ...draft, assetAliases: [{ id: 'person', assetId: 'private-human', source: 'human', mediaType: 'Image' }] });
+  assert.equal(rejected.status, 400); assert.match((await rejected.json()).error, /Real Human/);
+  const job = await (await request(base + '/jobs', 'POST', draft)).json();
+  const result = await (await request(`${base}/jobs/${job.id}/refresh`, 'POST', {})).json();
+  assert.equal(result.status, 'failed'); assert.match(result.error, /moderation/);
 });

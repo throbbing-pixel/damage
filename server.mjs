@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { createReadStream } from 'node:fs';
@@ -52,8 +53,9 @@ function downloadedMediaType(bytes, header) {
   const mime = (header || '').split(';')[0].trim().toLowerCase();
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
+  const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
   const hosting = new VideoHosting(dataDir, fetchImpl);
   const entities = new EntityStore(dataDir);
   const elements = new ElementStore(dataDir);
@@ -99,6 +101,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
   }
   async function payloadFor(draft, project, hostVideos = true) {
+    if (draft.provider === 'higgsfield') assert(!(draft.assetAliases || []).some(a => a.source === 'human' || a.elementAssetSource === 'human'), 'BytePlus Real Human references cannot be used through Higgsfield. Choose local reference media.');
     const assets = project.assets.map(asset => ({ ...asset }));
     let humans;
     for (const alias of draft.assetAliases || []) {
@@ -125,6 +128,18 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
     }
     const readAsset = async a => readFile(a.elementId ? (await elementLibrary.assetPath(a.elementId, a.elementVersionId)).file : store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
+    if (draft.provider === 'higgsfield') {
+      const selected = draft.references.map(id => assets.find(a => a.id === id));
+      assert(!selected.some(a => a?.uri?.startsWith('asset://')), 'BytePlus Real Human assets cannot be used through Higgsfield.');
+      for (const asset of selected) if (asset && !asset.uri) asset.uri = 'https://pending.invalid/reference';
+      const neutral = await createPayload(draft, assets, readAsset);
+      const input = { model: draft.model + (selected.length ? '/reference-to-video' : '/text-to-video'), prompt: neutral.content[0].text, duration: draft.duration, resolution: draft.resolution, aspect_ratio: draft.ratio, generate_audio: draft.audio, output_format: 'mp4' };
+      for (const type of ['image', 'video', 'audio']) {
+        const refs = selected.filter(a => a.mime.startsWith(type + '/'));
+        if (refs.length) input[type + '_urls'] = await Promise.all(refs.map(async asset => hostVideos ? higgsfield.upload(asset, await readAsset(asset)) : 'https://pending.invalid/reference'));
+      }
+      return input;
+    }
     const videos = assets.filter(a => draft.references.includes(a.id) && a.mime.startsWith('video/') && !a.uri);
     // Validate the entire request before uploading any media.
     for (const asset of videos) {
@@ -154,7 +169,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     get connected() { return Boolean(apiKey); },
     submit: payload => modelArkRequest('', payload),
     retrieve: taskId => modelArkRequest('/' + encodeURIComponent(taskId)),
-  }]]);
+  }], ['higgsfield', higgsfield]]);
   function adapterFor(providerId = 'modelark') {
     const adapter = adapters.get(providerId);
     assert(adapter, 'This project uses a video service that is not available in this version of Damage.', 400);
@@ -243,10 +258,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       let source = '';
       try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const saved = parseEnv(source);
-      const keys = ['ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
+      const keys = ['HF_API_KEY', 'ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
       if (req.method === 'GET') {
         assert(!req.headers.origin || req.headers.origin === `http://${req.headers.host}`, 'Same-origin requests only.', 403);
-        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
+        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'HF_API_KEY' ? higgsfieldKey : key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
       }
       if (req.method === 'POST') {
         const values = await jsonBody(req);
@@ -258,6 +273,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const temporary = envFile + '.' + randomUUID() + '.tmp';
         await writeFile(temporary, content, { mode: 0o600 }); await chmod(temporary, 0o600); await rename(temporary, envFile);
         if (Object.hasOwn(values, 'ARK_API_KEY')) apiKey = values.ARK_API_KEY.trim();
+        if (Object.hasOwn(values, 'HF_API_KEY')) higgsfieldKey = values.HF_API_KEY.trim();
         return json(res, { saved: true });
       }
     }
