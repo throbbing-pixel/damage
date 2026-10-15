@@ -429,7 +429,8 @@ function renderGenerate() {
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
 function renderJobs() {
-  const jobs = jobsForPrompt(project?.jobs || [], project?.draft);
+  const allProject = $('all-project-generations').checked;
+  const jobs = jobsForPrompt(project?.jobs || [], project?.draft, { allProject });
   const seenKey = 'damage-generation-notifications:' + project?.id;
   const seen = JSON.parse(localStorage.getItem(seenKey) || '{}');
   const notificationState = job => JSON.stringify([job.status, job.assetId || '', job.error || '']);
@@ -446,7 +447,7 @@ function renderJobs() {
     const upscale = upscaleState(j, project.jobs);
     const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
     return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions"><button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
-  }).join('') || '<p class="hint">No generations for this prompt yet.</p>';
+  }).join('') || `<p class="hint">No generations for this ${allProject ? 'project' : 'prompt'} yet.</p>`;
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
 }
 function renderGenerationViewer(job) {
@@ -1519,6 +1520,7 @@ async function start() {
     const refresh = e.target.closest('[data-refresh]'); if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } }
   });
   $('generation-references-tab').onclick = () => { generationDetailTab = 'references'; renderJobs(); };
+  $('all-project-generations').onchange = renderJobs;
   $('generation-prompt-tab').onclick = () => { generationDetailTab = 'prompt'; renderJobs(); };
   setInterval(async () => {
     if (polling || !config.connected || !project) return;

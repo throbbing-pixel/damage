@@ -16,3 +16,13 @@ test('upscale badges require a related final, and distinguish pending from compl
   assert.equal(upscaleState(final,[source,final]),'1080p final');
   assert.equal(upscaleState(source,[source,{...final,sourceDraftJobId:'different'}]),'');
 });
+test('project scope includes every prompt and legacy take, then restores prompt filtering without mutating jobs', () => {
+  const jobs = [{ id: 'a', draft: { promptId: 'one', title: 'One' } }, { id: 'b', draft: { promptId: 'two', title: 'Two' } }, { id: 'old', draft: { title: 'Older prompt' } }];
+  const prompt = { promptId: 'one', title: 'One' };
+  assert.deepEqual(jobsForPrompt(jobs, prompt).map(j => j.id), ['a']);
+  assert.deepEqual(jobsForPrompt(jobs, prompt, { allProject: true }), jobs);
+  assert.deepEqual(jobsForPrompt(jobs, null, { allProject: true }), jobs);
+  assert.deepEqual(jobsForPrompt(jobs, prompt, { allProject: false }).map(j => j.id), ['a']);
+  assert.notEqual(jobsForPrompt(jobs, prompt, { allProject: true }), jobs);
+  assert.equal(jobs.length, 3);
+});

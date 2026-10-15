@@ -1,4 +1,5 @@
-export function jobsForPrompt(jobs, prompt) {
+export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
+  if (allProject) return [...jobs];
   if (!prompt) return [];
   return jobs.filter(job => job.draft.promptId ? job.draft.promptId === prompt.promptId : job.draft.title === prompt.title);
 }
