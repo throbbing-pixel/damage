@@ -17,7 +17,27 @@ sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
-const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, toast });
+const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
+  let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
+  for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);
+  for (const alias of d.assetAliases || []) { alias.elementLinked = false; delete alias.elementSyncPending; }
+  d.templateSource = { templateId: version.templateId, versionId: version.id, version: version.version, name: version.name };
+  activateDraft(newDraftRecord(d, null));
+}, restoreDraft: revision => {
+  const record = newDraftRecord(revision.draft, revision.promptId); record.dirty = true;
+  activateDraft(record); toast('Previous draft opened. Your other drafts are preserved.');
+}, updatedPrompts: prompts => {
+  for (const prompt of prompts) {
+    const index = project.prompts.findIndex(p => p.id === prompt.id); project.prompts[index] = prompt;
+    const record = draftBook.find(d => d.id === activeDraft?.id && d.promptId === prompt.id) || [...draftBook].reverse().find(d => d.promptId === prompt.id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === prompt.id);
+    if (record) {
+      record.templateUpdateHistory ||= []; record.templateUpdateHistory.push(structuredClone(record.draft));
+      record.draft = structuredClone(prompt.draft); record.updatedAt = prompt.updatedAt; record.dirty = true;
+      if (record === activeDraft) loadDraft(record.draft);
+    }
+  }
+  storeWindowDraft(); localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook)); renderSidebar();
+}, toast });
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
@@ -114,7 +134,7 @@ async function selectPrompt(id) {
   let record = [...draftBook].reverse().find(d => d.promptId === id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === id);
   const prompt = project.prompts.find(p => p.id === id);
   if (!record || (!record.dirty && !hasPromptContent(record.draft))) record = recoverOtherWindowDraft(id) || record;
-  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(job ? job.draft : prompt.draft || blankDraft(prompt.name, id), id, Boolean(job)); }
+  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(prompt.updatedAt && prompt.draft ? prompt.draft : job ? job.draft : prompt.draft || blankDraft(prompt.name, id), id, Boolean(job)); }
   activateDraft(record);
 }
 async function requestHistory(draft) {
@@ -491,7 +511,7 @@ async function selectProject(id) {
   const firstPrompt = project.prompts.find(p => !p.deletedAt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
-  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || firstPrompt?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
+  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord((firstPrompt?.updatedAt && firstPrompt?.draft) || latest?.draft || firstPrompt?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();

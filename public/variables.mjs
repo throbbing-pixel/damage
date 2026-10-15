@@ -60,7 +60,7 @@ export function instantiateTemplate(version, title, values = {}, references = {}
   expandVariables(draft);
   const sectionIds = new Map((draft.sections || []).map(s => [s.id, crypto.randomUUID()]));
   const bindingIds = new Map((draft.assetAliases || []).filter(a => a.bindingId).map(a => [a.bindingId, crypto.randomUUID()]));
-  draft.sections = (draft.sections || []).map(s => ({ ...s, id: sectionIds.get(s.id), ...(s.elementBindingId ? { elementBindingId: bindingIds.get(s.elementBindingId) } : {}) }));
+  draft.sections = (draft.sections || []).map(s => ({ ...s, templateSectionId: s.templateSectionId || s.id, id: sectionIds.get(s.id), ...(s.elementBindingId ? { elementBindingId: bindingIds.get(s.elementBindingId) } : {}) }));
   draft.assetAliases = (draft.assetAliases || []).map(a => ({ ...a, ...(a.bindingId ? { bindingId: bindingIds.get(a.bindingId) } : {}), ...(a.referenceSectionId ? { referenceSectionId: sectionIds.get(a.referenceSectionId) } : {}) }));
   draft.templateSource = { templateId: version.templateId, versionId: version.id, version: version.version, name: version.name };
   delete draft.resolvedPrompt; delete draft.submittedPrompt;

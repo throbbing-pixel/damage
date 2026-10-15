@@ -1,7 +1,9 @@
+import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createVariableUI({ context, changed, persist, api, createPrompt, toast }) {
+export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, toast }) {
+  const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
   const key = () => { const c = context(); return `${c.project?.id}:${c.record?.id}`; };
   const draft = () => context().project?.draft;
@@ -104,6 +106,17 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-save-error').textContent = ''; $('save-template-dialog').showModal();
   }
   function setup() {
+    updates.setup();
+    $('template-edit').onclick = async () => {
+      try {
+        if (templateOwner !== context().project?.id) throw new Error('Open templates again for the active project.');
+        await persist();
+        const version = templates.find(v => v.id === $('template-choice').value);
+        $('template-dialog').close(); if ($('variables-dialog').open) $('variables-dialog').close();
+        editTemplate(version); toast('Editing a template copy. Use Save as template to create the next version.');
+      } catch (e) { toast(e.message, true); }
+    };
+    $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value)).catch(e => toast(e.message, true));
     $('open-variables').onclick = () => { owner = key(); renderList(); $('variables-dialog').showModal(); };
     $('add-variable').onclick = () => edit();
     $('variable-type').onchange = typeChanged;

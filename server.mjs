@@ -1,3 +1,4 @@
+import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
 import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
 import { validateReferenceInputs } from './public/template-references.mjs';
@@ -358,6 +359,23 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, await store.save(project));
       }
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
+      if (parts[3] === 'template-updates' && parts.length === 4 && req.method === 'POST') {
+        const input = await jsonBody(req);
+        const preview = previewTemplateUpdates(project, input);
+        if (input.dryRun !== false) return json(res, preview);
+        assert(preview.valid, 'Resolve all conflicts and errors before applying.', 409);
+        assert(input.previewToken === preview.previewToken, 'The preview is out of date. Preview again before applying.', 409);
+        const updated = [];
+        for (const item of preview.items) {
+          const prompt = project.prompts.find(p => p.id === item.promptId);
+          project.promptRevisions ||= [];
+          project.promptRevisions.push({ id: randomUUID(), promptId: prompt.id, createdAt: new Date().toISOString(), reason: 'template-update', draft: input.items.find(i => i.promptId === prompt.id).draft || prompt.draft || project.jobs.find(j => j.draft.promptId === prompt.id)?.draft });
+          prompt.draft = item.draft; prompt.updatedAt = new Date().toISOString();
+          updated.push(prompt);
+        }
+        await store.save(project);
+        return json(res, { updated });
+      }
       if (parts[3] === 'templates' && parts.length === 4) {
         project.templates ||= [];
         if (req.method === 'GET') return json(res, project.templates);
@@ -536,7 +554,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

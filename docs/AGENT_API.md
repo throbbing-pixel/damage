@@ -77,3 +77,19 @@ Templates can be created/revised through the existing `POST /api/projects/PROJEC
 ## Handoff prompt for another chat
 
 > Read `video-prompting/docs/AGENT_API.md` and use DAMAGE's agent CLI/API. Inspect the Singers project and its saved Aahhh template. Prepare the twelve note prompts using each singer's own open image, closed image and voice sample. Obtain each mapping from the supplied assets; ask for any missing files or ambiguous mapping. Check template warnings, especially any timing text that still hardcodes C4; correct that in a new template version if needed. Preview and verify all twelve prompts, then apply the validated batch once using a stable batch key. Preserve current drafts and existing generations. Do not submit paid video generations.
+
+## Revising existing template instances
+
+In Templates, choose a version and **Edit this template**. This opens a separate local draft, with element-owned content unlinked so edits cannot change the source elements. Save it under the same template name to create the next immutable version. Choose that new version and **Update existing prompts…**, select the prompts, and preview. Each independent content edit requires an explicit keep/template choice, followed by another preview. Values, assets and generation settings stay with the prompt. Apply writes updated prompt drafts together and backs up their previous content. It never regenerates video or changes existing generation snapshots. **Previous prompt drafts…** reopens a backup as a local draft.
+
+Agents can use `POST /api/projects/:projectId/template-updates` with:
+
+```json
+{
+  "templateVersionId": "NEW_VERSION_UUID",
+  "items": [{ "promptId": "PROMPT_UUID", "choices": {} }],
+  "dryRun": true
+}
+```
+
+Optional `items[].draft` includes a browser-window draft instead of the persisted prompt. Preview returns per-prompt changes, conflict keys, expanded text, validation errors, and a `previewToken`. Set each conflict key in `choices` to `keep` or `template`, then preview again. Apply the identical plan with `dryRun:false` and the latest token. A stale preview or unresolved conflict blocks the entire update. Inspect project state before retrying after an unknown apply outcome; an applied prompt already records the new version. Prior drafts are retained in `project.promptRevisions`. Reference ID additions/removals require manual mapping first; this update operation preserves the existing reference selections. Missing/invalid values must be corrected in the prompt before previewing again.
