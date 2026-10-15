@@ -386,6 +386,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, job, 201);
       }
+      if (parts[3] === 'jobs' && parts.length === 5 && req.method === 'PATCH') {
+        const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
+        const patch = await jsonBody(req);
+        assert(Object.keys(patch).length && Object.keys(patch).every(key => ['favorite', 'watched'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
+        if (patch.favorite !== undefined) job.favorite = patch.favorite;
+        if (patch.watched !== undefined) { assert(job.assetId, 'This take is not available to watch.'); job.watchedAt = patch.watched ? new Date().toISOString() : null; }
+        await store.save(project); return json(res, job);
+      }
       if (parts[3] === 'jobs' && parts[5] === 'finalize' && req.method === 'POST') {
         const source = project.jobs.find(j => j.id === parts[4]);
         assert(source?.providerId && source.status === 'succeeded' && source.draft.draftMode && source.draft.model === 'dreamina-seedance-2-5-260628', 'Choose a completed Seedance 2.5 draft.');
@@ -429,7 +437,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/style.css', '/generations.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

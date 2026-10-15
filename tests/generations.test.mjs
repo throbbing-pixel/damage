@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { jobsForPrompt, upscaleState } from '../public/generations.mjs';
+test('generations follow prompt IDs across renames, with a title fallback only for legacy jobs', () => {
+  const jobs = [{id:'one',draft:{promptId:'a',title:'Old name'}},{id:'two',draft:{promptId:'b',title:'New name'}},{id:'legacy',draft:{title:'New name'}}];
+  assert.deepEqual(jobsForPrompt(jobs,{promptId:'a',title:'New name'}).map(j=>j.id), ['one','legacy']);
+  assert.deepEqual(jobsForPrompt(jobs,null),[]);
+});
+test('upscale badges require a related final, and distinguish pending from completed', () => {
+  const source={id:'draft',draft:{resolution:'480p'}};
+  const final={id:'final',sourceDraftJobId:'draft',status:'queued',draft:{resolution:'1080p'}};
+  assert.equal(upscaleState(source,[source,final]),'1080p rendering');
+  final.status='failed'; assert.equal(upscaleState(source,[source,final]),'');
+  final.status='succeeded'; final.assetId='output';
+  assert.equal(upscaleState(source,[source,final]),'Upscaled to 1080p');
+  assert.equal(upscaleState(final,[source,final]),'1080p final');
+  assert.equal(upscaleState(source,[source,{...final,sourceDraftJobId:'different'}]),'');
+});

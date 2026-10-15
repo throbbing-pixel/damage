@@ -1,6 +1,6 @@
 {
   "name": "damage", "version": "0.1.0", "private": true, "type": "module",
   "description": "Damage — a provider-ready local video prompting studio",
-  "scripts": { "start": "node scripts/service.mjs start", "stop": "node scripts/service.mjs stop", "restart": "node scripts/service.mjs restart", "status": "node scripts/service.mjs status", "dev": "node --env-file-if-exists=.env server.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check server.mjs && node --check lib/higgsfield.mjs && node --check public/app.js && node --check public/prompt-state.mjs && node --check scripts/service.mjs" },
+  "scripts": { "start": "node scripts/service.mjs start", "stop": "node scripts/service.mjs stop", "restart": "node scripts/service.mjs restart", "status": "node scripts/service.mjs status", "dev": "node --env-file-if-exists=.env server.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check server.mjs && node --check lib/higgsfield.mjs && node --check public/app.js && node --check public/generations.mjs && node --check public/prompt-state.mjs && node --check scripts/service.mjs" },
   "engines": { "node": ">=22" }
 }

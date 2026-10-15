@@ -646,3 +646,21 @@ test('Higgsfield rejects provider-specific Real Human references before uploads 
   const result = await (await request(`${base}/jobs/${job.id}/refresh`, 'POST', {})).json();
   assert.equal(result.status, 'failed'); assert.match(result.error, /moderation/);
 });
+
+test('take favorites and watched state persist independently without changing generation provenance', async t => {
+  const { request, root } = await serverFixture(t);
+  const store = new Store(root);
+  const p = await store.create('Take preferences');
+  p.jobs = [{ id:'take', assetId:'output', status:'succeeded', draft:{...defaultDraft(),prompt:'Original prompt'} }];
+  await store.save(p);
+  const url = `/api/projects/${p.id}/jobs/take`;
+  const favorite = await (await request(url, 'PATCH', { favorite:true })).json();
+  assert.equal(favorite.favorite,true); assert.equal(favorite.watchedAt,undefined);
+  const watched = await (await request(url,'PATCH',{watched:true})).json();
+  assert.ok(watched.watchedAt); assert.equal(watched.favorite,true);
+  await request(url,'PATCH',{favorite:false});
+  const saved=(await store.get(p.id)).jobs[0];
+  assert.equal(saved.favorite,false); assert.ok(saved.watchedAt); assert.equal(saved.draft.prompt,'Original prompt');
+  assert.equal((await request(url,'PATCH',{status:'failed'})).status,400);
+  assert.equal((await request(`/api/projects/${p.id}/jobs/missing`,'PATCH',{favorite:true})).status,404);
+});
