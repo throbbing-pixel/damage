@@ -2,6 +2,7 @@ import { jobsForPrompt, upscaleState } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const humanLibraryUrl = () => '/api/library?projectId=' + encodeURIComponent(project.id);
 let libraryAssets = [], humanLoading = false, humanError = '';
 let projects = [], project = null, config, folder = 'elements', selected = null, activeTag = '', tab = 'assets';
 let workspaceMode = 'composer';
@@ -391,9 +392,10 @@ function dropTrayAsset(elementId, assetId, humanId) {
 }
 async function loadHumanTray() {
   humanLoading = true; humanError = ''; renderAssets();
-  try { libraryAssets = await api('/api/library'); }
-  catch (error) { humanError = error.message; }
-  finally { humanLoading = false; renderSidebar(); renderAssets(); }
+  const owner = project?.id;
+  try { const items = owner ? await api(humanLibraryUrl()) : []; if (project?.id === owner) libraryAssets = items; }
+  catch (error) { if (project?.id === owner) humanError = error.message; }
+  finally { if (project?.id === owner) { humanLoading = false; renderSidebar(); renderAssets(); } }
 }
 function renderGenerate() {
   const ready = Boolean(project?.draft.sections?.some(s => s.text.trim()));
@@ -460,7 +462,7 @@ function renderGenerationViewer(job) {
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); renderElementLibrary(); }
 async function selectProject(id) {
   if (project) await persistDraft();
-  const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
+  const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; libraryAssets = []; humanError = ''; humanLoading = false; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
   const foreignPromptIds = new Set(projects.filter(p => p.id !== id).flatMap(p => (p.prompts || []).map(prompt => prompt.id)));
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
@@ -472,7 +474,7 @@ async function selectProject(id) {
   activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
-  localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
+  localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
 async function refreshProject(id = project?.id) {
@@ -1382,9 +1384,9 @@ async function start() {
   async function loadLibrary() {
     $('library-status').textContent = 'Loading authorized assets…'; $('refresh-library').disabled = true;
     try {
-      libraryAssets = await api('/api/library');
+      libraryAssets = await api(humanLibraryUrl());
       $('library-grid').innerHTML = libraryAssets.map(a => `<button class="asset-card" data-library="${escape(a.id)}"><div class="asset-thumb">${a.type === 'Image' ? `<img src="${escape(a.preview)}" alt="">` : '<span class="media-icon">▶</span>'}${realHumanBadge()}</div><div class="asset-card-body"><strong>${escape(a.name)}</strong><p>${escape(a.type)} · Active</p></div></button>`).join('');
-      $('library-status').textContent = libraryAssets.length ? `${libraryAssets.length} authorized assets. Select one to preview.` : 'No active Real Human assets found in this resource project.';
+      $('library-status').textContent = libraryAssets.length ? `${libraryAssets.length} authorized assets. Select one to preview.` : 'No Real Human assets are associated with this project.';
     } catch (error) { $('library-status').textContent = error.message; }
     finally { $('refresh-library').disabled = false; }
   }

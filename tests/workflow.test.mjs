@@ -688,3 +688,10 @@ test('legacy elements are scoped by their existing project media without changin
   assert.equal(items[0].id,element.id); assert.equal(items[0].versionId,element.versionId);
   assert.deepEqual(await (await request('/api/element-library?projectId='+b.id)).json(),[]);
 });
+
+test('empty projects refresh an empty Real Human tray without loading another project’s provider catalog', async t => {
+  const { request } = await serverFixture(t, { fetchImpl: async () => { throw new Error('Unrelated catalog must not be loaded'); } });
+  const p = await (await request('/api/projects','POST',{name:'New singers'})).json();
+  const response = await request('/api/library?projectId='+p.id);
+  assert.equal(response.status,200); assert.deepEqual(await response.json(),[]);
+});

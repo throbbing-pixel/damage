@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { projectHumanAssetIds } from './lib/project-media.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
@@ -250,8 +251,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     if (url.pathname === '/api/dropbox/check' && req.method === 'POST') return json(res, await checkDropbox(parseEnv(await readFile(envFile, 'utf8')), fetchImpl));
     if (url.pathname === '/api/library' && req.method === 'GET') {
+      const projectId = url.searchParams.get('projectId');
+      const allowed = projectId ? projectHumanAssetIds(await store.get(projectId), await elementLibrary.list()) : null;
+      if (allowed && !allowed.size) return json(res, []);
       await humanLibrary();
-      return json(res, library.map(a => ({ id: a.Id, name: a.Name || a.Id, type: a.AssetType, status: a.Status, preview: `/api/library/${encodeURIComponent(a.Id)}/preview` })));
+      return json(res, library.filter(a => !allowed || allowed.has(a.Id)).map(a => ({ id: a.Id, name: a.Name || a.Id, type: a.AssetType, status: a.Status, preview: `/api/library/${encodeURIComponent(a.Id)}/preview` })));
     }
     if (parts[0] === 'api' && parts[1] === 'library' && parts[3] === 'preview' && req.method === 'GET') {
       let asset = library.find(a => a.Id === parts[2]);
