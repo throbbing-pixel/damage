@@ -194,6 +194,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (parts[3] === 'versions') return json(res, await elementLibrary.versions(id));
         if (parts[3] === 'asset') {
           const { version, file } = await elementLibrary.assetPath(id, url.searchParams.get('version'));
+          // Working versions can replace their media without changing version ID.
+          res.setHeader('Cache-Control', 'no-store');
           return serveFile(req, res, file, version.asset.mime, url.searchParams.has('download') ? version.asset.name : null);
         }
         return json(res, await elementLibrary.get(id, url.searchParams.get('version')));

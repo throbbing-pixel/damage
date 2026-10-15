@@ -116,6 +116,27 @@ test('Dropbox backup retries retain local versions and publish the current confi
   assert.equal(JSON.parse(uploaded.get(prefix + `archive/${first.versionId}/config.json`)).referenceId, 'runner');
   assert.doesNotMatch(await readFile(path.join(library.dir(first.id), 'config.json'), 'utf8'), /Bearer|DROPBOX_ACCESS_TOKEN/);
 });
+test('replacing a working element asset serves fresh media without changing its version', async t => {
+  const { root, library } = await fixture(t);
+  const first = await library.save(value, null, { name: 'open.png', mime: 'image/png', bytes: png });
+  const server = createServer({ dataDir: root, envFile: path.join(root, '.env'), apiKey: '' });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const url = `${origin}/api/element-library/${first.id}/asset?version=${first.versionId}`;
+  const initial = await fetch(url);
+  assert.equal(initial.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await initial.arrayBuffer()), png);
+  const replacement = Buffer.from('replacement-media');
+  const changed = await library.save({ baseConfigId: first.configId }, first.id, { name: 'closed.png', mime: 'image/png', bytes: replacement });
+  assert.equal(changed.versionId, first.versionId);
+  assert.notEqual(changed.asset.id, first.asset.id);
+  assert.equal((await library.get(first.id)).asset.id, changed.asset.id);
+  const reopened = await fetch(url + '&asset=' + changed.asset.id);
+  assert.equal(reopened.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await reopened.arrayBuffer()), replacement);
+});
+
 test('generation snapshots pin element config and bytes even after the original source and latest version change', async t => {
   const { root, library } = await fixture(t), store = new Store(root), owner = await store.create('Film');
   const asset = await store.addAsset(owner, { name: 'one.png', mime: 'image/png', bytes: png });

@@ -231,7 +231,7 @@ function renderInspector() {
   $('asset-details').textContent = asset.human ? `${asset.type} · Real Human · Active` : `${(asset.size / 1024 / 1024).toFixed(2)} MB · ${asset.mime.split('/')[1].toUpperCase()} · ${new Date(asset.createdAt).toLocaleDateString()}`;
   renderMediaDimensions(asset);
 }
-function sourcePreview(source) { if (source?.type === 'element') return `/api/element-library/${source.elementId}/asset?version=${source.elementVersionId}`; return source?.type === 'human' ? `/api/library/${encodeURIComponent(source.assetId)}/preview` : source?.assetId ? projectUrl(`/assets/${source.assetId}/file`, source.projectId) : ''; }
+function sourcePreview(source) { if (source?.type === 'element') return `/api/element-library/${source.elementId}/asset?version=${source.elementVersionId}&asset=${source.assetId}`; return source?.type === 'human' ? `/api/library/${encodeURIComponent(source.assetId)}/preview` : source?.assetId ? projectUrl(`/assets/${source.assetId}/file`, source.projectId) : ''; }
 function bindingSource(alias) { return { elementId: alias.elementId, elementVersionId: alias.elementVersionId, type: alias.source || 'local', projectId: alias.sourceProjectId || project.id, assetId: alias.assetId, name: alias.name || project.assets.find(a => a.id === alias.assetId)?.name || alias.assetId, mediaType: alias.mediaType || 'Image' }; }
 const referenceStatusIcons = {
   Image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',
@@ -754,7 +754,8 @@ function showWorkspace(mode) {
 }
 let elementEditorOpen = false, selectedLibraryElements = [], librarySelectionAnchor = null, lastLibraryDrag = 0;
 let reusableElements = [], editorElement = null, editorVersions = [], editorSections = [], editorSource;
-const libraryPreview = e => e.asset ? `/api/element-library/${e.id}/asset?version=${e.versionId}` : '';
+// A working version keeps its version ID across swaps; its media ID changes.
+const libraryPreview = e => e.asset ? `/api/element-library/${e.id}/asset?version=${e.versionId}&asset=${e.asset.id}` : '';
 function renderElementLibrary() {
   $('hide-library-element').disabled = !selectedLibraryElements.length;
   $('hide-library-element').textContent = selectedLibraryElements.length && selectedLibraryElements.every(id => reusableElements.find(e => e.id === id)?.hidden) ? 'Unhide' : 'Hide';
