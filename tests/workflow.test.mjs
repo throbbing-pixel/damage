@@ -695,3 +695,24 @@ test('empty projects refresh an empty Real Human tray without loading another pr
   const response = await request('/api/library?projectId='+p.id);
   assert.equal(response.status,200); assert.deepEqual(await response.json(),[]);
 });
+
+test('RH import adds validated account references only to the destination project and is idempotent', async t => {
+  let active = true;
+  const { request, root } = await serverFixture(t, { fetchImpl: async url => {
+    assert.ok(String(url).includes('Action=ListAssets'));
+    return Response.json({ Result: { Items: active ? [{ Id:'rh-one',Name:'Singer',AssetType:'Image',Status:'Active' },{ Id:'rh-two',Name:'Duet',AssetType:'Video',Status:'Active' }] : [] } });
+  } });
+  await request('/api/settings','POST',{BYTEPLUS_ACCESS_KEY:'fixture',BYTEPLUS_SECRET_KEY:'fixture'});
+  const a=await (await request('/api/projects','POST',{name:'Singers'})).json();
+  const b=await (await request('/api/projects','POST',{name:'Other'})).json();
+  const url=`/api/projects/${a.id}/human-assets`;
+  assert.equal((await request(url,'POST',{ids:['rh-one','missing']})).status,400);
+  assert.deepEqual(await (await request('/api/library?projectId='+a.id)).json(),[]);
+  assert.equal((await request(url,'POST',{ids:['rh-one','rh-two','rh-one']})).status,200);
+  assert.deepEqual((await (await request('/api/library?projectId='+a.id)).json()).map(a=>a.id),['rh-one','rh-two']);
+  assert.deepEqual(await (await request('/api/library?projectId='+b.id)).json(),[]);
+  await request(url,'POST',{ids:['rh-one']});
+  const saved=await new Store(root).get(a.id);
+  assert.deepEqual(saved.humanAssetIds,['rh-one','rh-two']); assert.deepEqual(saved.assets,[]);
+  active=false; assert.equal((await request(url,'POST',{ids:['rh-one']})).status,400);
+});

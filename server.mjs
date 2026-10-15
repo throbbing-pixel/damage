@@ -338,6 +338,15 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         project.shots.unshift({ ...draft, id: randomUUID(), createdAt: new Date().toISOString() });
         return json(res, await store.save(project));
       }
+      if (parts[3] === 'human-assets' && parts.length === 4 && req.method === 'POST') {
+        const { ids } = await jsonBody(req);
+        assert(Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every(id => typeof id === 'string' && id.length <= 200), 'Select 1–100 Real Human assets.');
+        const available = await humanLibrary();
+        assert(ids.every(id => available.some(asset => asset.Id === id && asset.Status === 'Active')), 'A selected Real Human asset is unavailable. Refresh the library.');
+        project.humanAssetIds = [...new Set([...(project.humanAssetIds || []), ...ids])];
+        await store.save(project);
+        return json(res, { imported: [...new Set(ids)].length, ids: project.humanAssetIds });
+      }
       if (parts[3] === 'assets') {
         if (parts.length === 4 && req.method === 'POST') {
           const asset = await store.addAsset(project, { name: url.searchParams.get('name'), mime: req.headers['content-type'], bytes: await body(req, 100 * 1024 * 1024) });
