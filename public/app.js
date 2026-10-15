@@ -413,9 +413,16 @@ function renderGenerate() {
 }
 function renderJobs() {
   const jobs = jobsForPrompt(project?.jobs || [], project?.draft);
-  const reviewed = JSON.parse(localStorage.getItem('damage-reviewed:' + project?.id) || '{}');
+  const seenKey = 'damage-generation-notifications:' + project?.id;
+  const seen = JSON.parse(localStorage.getItem(seenKey) || '{}');
+  const notificationState = job => JSON.stringify([job.status, job.assetId || '', job.error || '']);
+  if (workspaceMode === 'generations') {
+    for (const job of jobs) if (job.assetId || job.error) seen[job.id] = notificationState(job);
+    localStorage.setItem(seenKey, JSON.stringify(seen));
+  }
+  const unseen = job => seen[job.id] !== notificationState(job);
   const unwatched = job => job.assetId && !job.watchedAt;
-  $('generation-indicators').innerHTML = `${generating || jobs.some(j => ['queued', 'running', 'submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(unwatched) ? '<i class="review-dot success" title="Unwatched takes"></i>' : ''}${jobs.some(j => j.error && reviewed[j.id] !== j.status) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
+  $('generation-indicators').innerHTML = `${generating || jobs.some(j => ['queued', 'running', 'submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j => j.assetId && unseen(j)) ? '<i class="review-dot success" title="New takes"></i>' : ''}${jobs.some(j => j.error && unseen(j)) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
   $('job-count').textContent = `${jobs.length} TAKES`;
   if (!jobs.some(j => j.id === selectedJob)) selectedJob = jobs[0]?.id || null;
   $('jobs').innerHTML = jobs.map(j => {
