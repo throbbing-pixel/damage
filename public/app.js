@@ -293,7 +293,7 @@ function renderReferences() {
     const source = bindingSource(alias);
     return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}${alias.assetId && isHumanReference(alias) ? realHumanBadge() : ''}</div>${alias.elementId ? referenceStatusMarkup(alias) : `<div class="reference-status-space">${alias.assetId ? `<span class="reference-media-tag">${escape(source.mediaType.toUpperCase())}</span>` : ''}</div>`}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
-  if (pendingPromptElements?.projectId === project?.id && pendingPromptElements.draftId === activeDraft?.id) {
+  if (pendingPromptElements && pendingPromptElements.projectId === project?.id && pendingPromptElements.draftId === activeDraft?.id) {
     const spinner = '<span class="generation-spinner" aria-hidden="true"></span><span>Adding…</span>';
     if (pendingPromptElements.targetId) {
       const tile = [...$('prompt-assets').querySelectorAll('[data-element-id]')].find(t => t.dataset.elementId === pendingPromptElements.targetId);
