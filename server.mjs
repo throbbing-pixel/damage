@@ -180,7 +180,16 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     if (parts[0] === 'api' && parts[1] === 'element-library') {
       const id = parts[2];
       if (req.method === 'GET') {
-        if (!id) return json(res, await elementLibrary.list());
+        if (!id) {
+          const all = await elementLibrary.list(), projectId = url.searchParams.get('projectId');
+          if (!projectId) return json(res, all);
+          await store.get(projectId);
+          const owners = await store.list();
+          return json(res, all.filter(element => {
+            const inferred = element.projectId || element.asset?.source?.projectId || owners.find(owner => [owner.draft, ...(owner.jobs || []).map(j => j.draft)].some(draft => (draft?.assetAliases || []).some(alias => alias.elementId === element.id || (element.asset?.source?.type === 'human' && alias.source === 'human' && alias.assetId === element.asset.source.assetId))))?.id;
+            return inferred === projectId;
+          }));
+        }
         if (parts[3] === 'versions') return json(res, await elementLibrary.versions(id));
         if (parts[3] === 'asset') {
           const { version, file } = await elementLibrary.assetPath(id, url.searchParams.get('version'));
@@ -193,6 +202,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (req.method === 'POST' && parts[3] === 'copy') return json(res, await backupElement(await elementLibrary.copy(id, (await jsonBody(req)).versionId)), 201);
       if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
         const value = await jsonBody(req);
+        if (value.projectId) await store.get(value.projectId);
         const material = Object.hasOwn(value, 'source') ? await elementMaterial(value.source) : undefined;
         return json(res, await backupElement(await elementLibrary.save(value, id, material)), id ? 200 : 201);
       }

@@ -460,7 +460,7 @@ function renderGenerationViewer(job) {
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); renderElementLibrary(); }
 async function selectProject(id) {
   if (project) await persistDraft();
-  const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
+  const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
   const foreignPromptIds = new Set(projects.filter(p => p.id !== id).flatMap(p => (p.prompts || []).map(prompt => prompt.id)));
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
@@ -471,6 +471,7 @@ async function selectProject(id) {
   const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
   activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(latest?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
+  await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
@@ -809,7 +810,8 @@ async function attachLibraryElements(ids) {
   if (editorElement && frozen.some(e => e.id === editorElement.id)) { const first = frozen.find(e => e.id === editorElement.id); editorVersions = await api(`/api/element-library/${first.id}/versions`); fillElementEditor(first); }
   toast(`${frozen.length} elements added to the prompt.`);
 }
-async function refreshElementLibrary() { reusableElements = await api('/api/element-library'); renderAssets(); }
+const elementLibraryUrl = () => '/api/element-library?projectId=' + encodeURIComponent(project?.id || '');
+async function refreshElementLibrary() { const id = project?.id; const items = id ? await api(elementLibraryUrl()) : []; if (project?.id !== id) return; reusableElements = items; renderAssets(); }
 let elementSaveTimer, elementSavePromise = null, elementEditRevision = 0, elementSavedRevision = 0;
 function scheduleElementSave() {
   if (!editorElement || $('element-title').disabled) return;
@@ -823,14 +825,14 @@ async function flushElementSave() {
   if (elementSavePromise) await elementSavePromise;
   if (elementSavedRevision === elementEditRevision || !editorElement) return;
   const revision = elementEditRevision, id = editorElement.id, source = editorSource, promptOwner = project?.id, promptDraft = activeDraft?.id;
-  const value = { baseVersionId: editorElement.versionId, baseConfigId: editorElement.configId, name: $('element-title').value, referenceId: $('element-default-id').value.trim().replace(/^@/, ''), snippet: $('element-snippet').value, sections: structuredClone(editorSections), hidden: $('element-hidden').checked, ...(source !== undefined ? { source } : {}) };
+  const value = { projectId: editorElement.projectId || project.id, baseVersionId: editorElement.versionId, baseConfigId: editorElement.configId, name: $('element-title').value, referenceId: $('element-default-id').value.trim().replace(/^@/, ''), snippet: $('element-snippet').value, sections: structuredClone(editorSections), hidden: $('element-hidden').checked, ...(source !== undefined ? { source } : {}) };
   elementSavePromise = (async () => {
     const saved = await api('/api/element-library/' + id, 'PATCH', value);
     const previousConfigId = editorElement.configId;
     editorElement = saved; elementSavedRevision = revision;
     if (project?.id === promptOwner && activeDraft?.id === promptDraft) await applyElementToActivePrompt(saved, previousConfigId);
     if (editorSource === source) editorSource = undefined;
-    reusableElements = await api('/api/element-library');
+    reusableElements = await api(elementLibraryUrl());
     editorVersions = await api(`/api/element-library/${id}/versions`);
     renderElementLibrary();
     if (revision === elementEditRevision) {
@@ -953,7 +955,7 @@ function setupElementLibrary() {
   $('new-library-element').onclick = safe(async () => {
     $('new-library-element').disabled = true;
     try { let n = 1; while (reusableElements.some(e => e.referenceId === 'element' + n)) n++;
-      const created = await api('/api/element-library', 'POST', { name: 'Element ' + n, referenceId: 'element' + n, snippet: '', sections: [] });
+      const created = await api('/api/element-library', 'POST', { projectId: project.id, name: 'Element ' + n, referenceId: 'element' + n, snippet: '', sections: [] });
       await refreshElementLibrary(); showElementCategory(); await openElementEditor(created.id);
     } finally { $('new-library-element').disabled = false; }
   });

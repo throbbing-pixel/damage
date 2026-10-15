@@ -664,3 +664,27 @@ test('take favorites and watched state persist independently without changing ge
   assert.equal((await request(url,'PATCH',{status:'failed'})).status,400);
   assert.equal((await request(`/api/projects/${p.id}/jobs/missing`,'PATCH',{favorite:true})).status,404);
 });
+
+test('element libraries isolate project-owned elements and retain ownership through edits and copies', async t => {
+  const { request } = await serverFixture(t);
+  const a = await (await request('/api/projects','POST',{name:'A'})).json();
+  const b = await (await request('/api/projects','POST',{name:'B'})).json();
+  const element = await (await request('/api/element-library','POST',{projectId:a.id,name:'Actor',referenceId:'actor',snippet:'A performer',sections:[]})).json();
+  assert.equal(element.projectId,a.id);
+  const list = async id => (await request('/api/element-library?projectId='+id)).json();
+  assert.deepEqual((await list(a.id)).map(e=>e.id),[element.id]); assert.deepEqual(await list(b.id),[]);
+  await request('/api/element-library/'+element.id,'PATCH',{name:'Updated actor',projectId:b.id});
+  const copy = await (await request('/api/element-library/'+element.id+'/copy','POST',{})).json();
+  assert.equal(copy.projectId,a.id); assert.notEqual(copy.id,element.id);
+  assert.equal((await list(a.id)).length,2); assert.equal((await list(b.id)).length,0);
+});
+
+test('legacy elements are scoped by their existing project media without changing version IDs', async t => {
+  const { request, root } = await serverFixture(t);
+  const store = new Store(root), library = new (await import('../lib/element-library.mjs')).ElementLibrary(root);
+  const a=await store.create('Original'), b=await store.create('New');
+  const element=await library.save({name:'Legacy actor',referenceId:'actor'},null,{name:'actor.png',mime:'image/png',bytes:png,source:{type:'local',projectId:a.id,assetId:'old'}});
+  const items=await (await request('/api/element-library?projectId='+a.id)).json();
+  assert.equal(items[0].id,element.id); assert.equal(items[0].versionId,element.versionId);
+  assert.deepEqual(await (await request('/api/element-library?projectId='+b.id)).json(),[]);
+});
