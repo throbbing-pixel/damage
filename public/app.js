@@ -293,6 +293,18 @@ function renderReferences() {
     const source = bindingSource(alias);
     return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : '<span>+ Drop asset</span>'}${alias.assetId && isHumanReference(alias) ? realHumanBadge() : ''}</div>${alias.elementId ? referenceStatusMarkup(alias) : `<div class="reference-status-space">${alias.assetId ? `<span class="reference-media-tag">${escape(source.mediaType.toUpperCase())}</span>` : ''}</div>`}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
+  if (pendingPromptElements?.projectId === project?.id && pendingPromptElements.draftId === activeDraft?.id) {
+    const spinner = '<span class="generation-spinner" aria-hidden="true"></span><span>Adding…</span>';
+    if (pendingPromptElements.targetId) {
+      const tile = [...$('prompt-assets').querySelectorAll('[data-element-id]')].find(t => t.dataset.elementId === pendingPromptElements.targetId);
+      tile?.insertAdjacentHTML('beforeend', `<div class="reference-loading-overlay" role="status">${spinner}</div>`);
+    } else {
+      $('prompt-assets').insertAdjacentHTML('beforeend', pendingPromptElements.ids.filter(id => !project.draft.assetAliases.some(a => a.elementId === id)).map(id => {
+        const element = reusableElements.find(e => e.id === id);
+        return `<article class="prompt-asset simple-element reference-loading" aria-busy="true" aria-label="Adding ${escape(element?.name || 'element')}"><div class="element-thumbnail" role="status">${spinner}</div><div class="reference-status-space"></div><div class="reference-loading-name">@${escape(element?.referenceId || 'element')}</div></article>`;
+      }).join(''));
+    }
+  }
   updateElementSelection();
 }
 function updateElementSelection() {
@@ -778,23 +790,31 @@ async function selectLibraryElement(id, event = {}) {
   if (first && (editorElement?.id !== first || !elementEditorOpen)) await openElementEditor(first);
   else if (!first) await closeElementEditor();
 }
-let promptElementsProcessing = false;
-async function processPromptElements(count, action) {
+let promptElementsProcessing = false, pendingPromptElements = null;
+async function processPromptElements(ids, targetId, action) {
   if (promptElementsProcessing) throw new Error('Elements are still being added. Wait for the spinner to finish.');
   promptElementsProcessing = true;
+  pendingPromptElements = { ids, targetId, projectId: project?.id, draftId: activeDraft?.id };
+  renderReferences();
+  const count = ids.length;
   $('prompt-elements-progress').hidden = false;
   $('prompt-elements-progress-text').textContent = count === 1 ? 'Adding element…' : `Adding ${count} elements…`;
   $('prompt-asset-panel').setAttribute('aria-busy', 'true');
   try { return await action(); }
   finally {
     promptElementsProcessing = false;
+    pendingPromptElements = null;
+    renderReferences();
     $('prompt-elements-progress').hidden = true;
     $('prompt-asset-panel').setAttribute('aria-busy', 'false');
   }
 }
 async function useLibraryElements(ids, targetId) {
+  ids = [...new Set(ids)];
+  if (!targetId && ids.length > 1) ids = ids.filter(id => !project.draft.assetAliases.some(a => a.elementId === id));
+  if (!ids.length) return toast('These elements are already in the prompt.');
   if (ids.length === 1) return useLibraryElement(ids[0], targetId);
-  return processPromptElements(ids.length, () => attachLibraryElements(ids));
+  return processPromptElements(ids, null, () => attachLibraryElements(ids));
 }
 async function attachLibraryElements(ids) {
   await flushOwnedSections(); await flushElementSave();
@@ -852,7 +872,9 @@ async function flushElementSave() {
   if (elementSavedRevision !== elementEditRevision) await flushElementSave();
 }
 async function useLibraryElement(id, targetId, versionId) {
-  return processPromptElements(1, () => attachSingleLibraryElement(id, targetId, versionId));
+  const existing = project?.draft.assetAliases.find(a => a.elementId === id && a.id !== targetId);
+  if (existing) { selectedElement = existing.id; updateElementSelection(); return toast(`This element is already attached as @${existing.id}.`); }
+  return processPromptElements([id], targetId, () => attachSingleLibraryElement(id, targetId, versionId));
 }
 async function attachSingleLibraryElement(id, targetId, versionId) {
   if (!project) throw new Error('Choose a project first.');

@@ -69,6 +69,7 @@ export function addMissingPasteElements(draft, text) {
 
 // Prompt aliases belong to the prompt; persistent UUIDs identify reusable elements.
 export function attachLibraryElement(draft, element, targetId, { updatePrompts = true } = {}) {
+  if (draft.assetAliases.some(a => a.elementId === element.id && a.id !== targetId)) throw new Error('This element is already attached to the prompt.');
   let next = structuredClone(draft);
   let alias = targetId ? next.assetAliases.find(a => a.id === targetId) : null;
   if (targetId && !alias) throw new Error('Prompt element no longer exists.');

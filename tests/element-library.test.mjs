@@ -94,6 +94,21 @@ test('asset-only replacement preserves prompt content and later prompt replaceme
   assert.equal(full.sections.find(s => s.id === 'camera').text, 'Follow @subject.');
   assert.match(attached.sections[0].text, /supplies appearance/);
 });
+test('an element UUID can only occupy one prompt reference, including renamed aliases and newer versions', async t => {
+  const { library } = await fixture(t), element = await library.save(value, null, null);
+  const empty = { ...defaultDraft(), sections: [], assetAliases: [] };
+  const attached = renameAlias(attachLibraryElement(empty, element), 'runner', 'subject');
+  const before = structuredClone(attached);
+  assert.throws(() => attachLibraryElement(attached, element), /already attached/);
+  const newer = await library.save({ name: 'Renamed element', referenceId: 'person' }, element.id);
+  assert.throws(() => attachLibraryElement(attached, newer), /already attached/);
+  const withEmptyTile = { ...attached, assetAliases: [...attached.assetAliases, { id: 'other', assetId: '' }] };
+  assert.throws(() => attachLibraryElement(withEmptyTile, newer, 'other', { updatePrompts: false }), /already attached/);
+  assert.deepEqual(attached, before);
+  assert.equal(attachLibraryElement(attached, newer, 'subject').assetAliases.length, 1);
+  const copy = await library.copy(element.id);
+  assert.equal(attachLibraryElement(attached, copy).assetAliases.length, 2);
+});
 test('Dropbox backup retries retain local versions and publish the current config after archive assets', async t => {
   const { library } = await fixture(t), first = await library.save(value, null, { name: 'one.png', mime: 'image/png', bytes: png });
   await library.checkpoint(first.id);

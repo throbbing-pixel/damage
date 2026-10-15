@@ -31,6 +31,7 @@ main>.library{min-height:0;position:static;max-height:none;grid-row:auto}main>.i
 .simple-element { padding: 12px; margin-bottom: 12px; }
 .element-thumbnail { height: 130px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--muted, #62666c); background: #171a20; color: #a9afb8; overflow: hidden; margin-bottom: 10px; border-radius: 4px; }
 .element-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.element-tray .simple-element{position:relative}.reference-loading{pointer-events:none}.reference-loading .element-thumbnail,.reference-loading-overlay{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:11px;color:var(--muted)}.reference-loading .generation-spinner,.reference-loading-overlay .generation-spinner{width:22px;height:22px}.reference-loading-name{font-size:11px;margin:6px 0;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.reference-loading-overlay{position:absolute;inset:0;background:#10191ee6;border-radius:inherit;z-index:3;pointer-events:none}
 .element-thumbnail.dragging { border: 2px solid #a7e8d2; background: #203b35; }
 .element-name { display: flex; align-items: center; gap: 6px; }
 .element-name input { min-width: 0; width: 100%; }
