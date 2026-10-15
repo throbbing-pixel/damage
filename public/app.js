@@ -1,3 +1,4 @@
+import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
 import { jobsForPrompt, upscaleState, canRetryTake, takeIsDimmed, takeRetryStatus } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
@@ -8,6 +9,7 @@ let libraryAssets = [], humanLoading = false, humanError = '';
 let projects = [], project = null, config, folder = 'elements', selected = null, activeTag = '', tab = 'assets';
 let workspaceMode = 'composer';
 const watchedThisVisit = new Set(), retryingJobs = new Set();
+const generationSounds = createGenerationSounds();
 let selectedJob = null, generationDetailTab = 'references', generationViewerKey = '';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
@@ -517,6 +519,7 @@ function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJ
 async function selectProject(id) {
   if (project) await persistDraft();
   const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; libraryAssets = []; humanError = ''; humanLoading = false; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
+  generationSounds.baseline(id, project.jobs || []);
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
   const foreignPromptIds = new Set(projects.filter(p => p.id !== id).flatMap(p => (p.prompts || []).map(prompt => prompt.id)));
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
@@ -535,7 +538,7 @@ async function refreshProject(id = project?.id) {
   if (!id) return;
   const fresh = await api(projectUrl('', id)); fresh.prompts ||= [];
   projects = projects.map(p => p.id === id ? fresh : p);
-  if (project?.id === id) { const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); }
+  if (project?.id === id) { generationSounds.observe(id, fresh.jobs || []); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); }
 }
 function downloadJSON(value, name) { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 async function importFiles(files) {
@@ -1077,6 +1080,13 @@ function setupElementLibrary() {
 }
 
 async function start() {
+  $('generation-sounds').checked = generationSounds.enabled;
+  $('preview-generation-sounds').disabled = !generationSounds.enabled;
+  $('generation-sounds').onchange = e => { generationSounds.setEnabled(e.target.checked); $('preview-generation-sounds').disabled = !generationSounds.enabled; };
+  $('preview-generation-sounds').onclick = () => generationSounds.preview();
+  document.addEventListener('pointerdown', () => void generationSounds.arm(), { passive: true });
+  document.addEventListener('keydown', () => void generationSounds.arm());
+  window.addEventListener('storage', e => { if (e.key === 'damage-generation-sounds') { generationSounds.setEnabled(e.newValue !== 'off'); $('generation-sounds').checked = generationSounds.enabled; $('preview-generation-sounds').disabled = !generationSounds.enabled; } });
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
   variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
   applyConnectionState(initialConfig);
