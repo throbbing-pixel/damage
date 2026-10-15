@@ -134,6 +134,10 @@ test('generation stores task and output locally, refresh is idempotent and carri
   assert.equal(downloads, 1); assert.equal(calls, 2);
   const fresh = await (await request(base)).json(); assert.equal(fresh.assets.length, 1);
   assert.equal(fresh.assets[0].folder, 'inbox'); assert.equal(fresh.assets[0].generation.prompt, 'A paper bird flies.'); assert.deepEqual(fresh.assets[0].tags, ['bird']);
+  const download = await request(`${base}/assets/${result.assetId}/file?download`);
+  assert.equal(download.headers.get('content-type'), 'video/mp4');
+  assert.equal(download.headers.get('content-disposition'), "attachment; filename*=UTF-8''" + encodeURIComponent(fresh.assets[0].name));
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from('mock mp4'));
 });
 test('ambiguous submission is recorded without retrying a paid request', async t => {
   let attempts = 0;
