@@ -26,3 +26,23 @@ test('project scope includes every prompt and legacy take, then restores prompt 
   assert.notEqual(jobsForPrompt(jobs, prompt, { allProject: true }), jobs);
   assert.equal(jobs.length, 3);
 });
+test('takes are subdued after leaving their viewing visit, favorites stay prominent, and errors remain subdued', async () => {
+  const { takeIsDimmed, canRetryTake, takeRetryStatus } = await import('../public/generations.mjs');
+  const job = { id:'take',status:'succeeded',assetId:'video',watchedAt:'now' };
+  assert.equal(takeIsDimmed(job,new Set(['take'])),false);
+  assert.equal(takeIsDimmed(job,new Set()),true);
+  assert.equal(takeIsDimmed({...job,favorite:true}),false);
+  assert.equal(takeIsDimmed({...job,watchedAt:null}),false);
+  assert.equal(takeIsDimmed({...job,favorite:true,error:'Broken'}),true);
+  const failed = {id:'failed',status:'failed',error:'Rejected'};
+  assert.equal(canRetryTake(failed),true); assert.equal(takeIsDimmed(failed),true);
+  assert.equal(canRetryTake({...failed,retryJobId:'retry'}),false);
+  assert.equal(canRetryTake({...failed,status:'running'}),false);
+  assert.equal(canRetryTake({...failed,assetId:'video'}),false);
+  assert.equal(takeRetryStatus(failed,[],true),'Retrying');
+  const source = {...failed,retryJobId:'retry'}, retry = {id:'retry',status:'queued'};
+  assert.equal(takeRetryStatus(source,[retry]),'Retrying');
+  assert.equal(takeRetryStatus(source,[{...retry,status:'succeeded'}]),'Retried');
+  assert.equal(takeRetryStatus(source,[{...retry,status:'failed'}]),'Retry failed');
+  assert.equal(takeRetryStatus(source,[{...retry,status:'submission_unknown'}]),'Retry unconfirmed');
+});

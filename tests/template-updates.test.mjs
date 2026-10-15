@@ -68,9 +68,14 @@ test('bulk updates preview without writes, require token and conflict resolution
   };
   const project = (await req('/api/projects', 'POST', { name: 'Test' })).data, path = `/api/projects/${project.id}`;
   const { base, target } = versions();
-  const v1 = (await req(path + '/templates', 'POST', { name: base.name, draft: base.draft })).data;
+  const v1 = (await req(path + '/templates', 'POST', { name: base.name, draft: base.draft, changeNotes: 'Original singer template.' })).data;
   const p = (await req(path + '/prompts', 'POST', { name: 'D singer', templateVersionId: v1.id, values: { note: 'D4' } })).data;
-  const v2 = (await req(path + '/templates', 'POST', { name: base.name, draft: target.draft })).data;
+  const v2 = (await req(path + '/templates', 'POST', { name: base.name, draft: target.draft, changeNotes: 'Replaced literal C4 with {note} so each singer uses its assigned pitch.' })).data;
+  const savedVersions = (await req(path + '/templates')).data;
+  assert.equal(savedVersions[0].changeNotes, v2.changeNotes); assert.equal(savedVersions[1].changeNotes, 'Original singer template.');
+  const agent = (await req(`/api/agent/v1/projects/${project.id}`)).data;
+  assert.equal(agent.templates[0].changeNotes, v2.changeNotes);
+  assert.equal((await req(path + '/templates', 'POST', { name: base.name, draft: target.draft, changeNotes: 'x'.repeat(4001) })).status, 400);
   const store = new Store(root), seeded = await store.get(project.id);
   seeded.jobs = [{ id: id(), status: 'succeeded', draft: structuredClone(p.draft) }]; await store.save(seeded);
   const history = structuredClone(seeded.jobs);

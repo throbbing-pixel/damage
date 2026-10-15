@@ -13,6 +13,8 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
       return !p.deletedAt && d?.templateSource?.templateId === version.templateId && d.templateSource.version < version.version;
     });
+    $('template-update-notes').hidden = !version.changeNotes;
+    $('template-update-notes').textContent = version.changeNotes || '';
     $('template-update-target').textContent = `${version.name} · update to v${version.version}`;
     $('template-update-list').innerHTML = candidates.map(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;

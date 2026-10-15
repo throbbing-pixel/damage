@@ -93,3 +93,7 @@ Agents can use `POST /api/projects/:projectId/template-updates` with:
 ```
 
 Optional `items[].draft` includes a browser-window draft instead of the persisted prompt. Preview returns per-prompt changes, conflict keys, expanded text, validation errors, and a `previewToken`. Set each conflict key in `choices` to `keep` or `template`, then preview again. Apply the identical plan with `dryRun:false` and the latest token. A stale preview or unresolved conflict blocks the entire update. Inspect project state before retrying after an unknown apply outcome; an applied prompt already records the new version. Prior drafts are retained in `project.promptRevisions`. Reference ID additions/removals require manual mapping first; this update operation preserves the existing reference selections. Missing/invalid values must be corrected in the prompt before previewing again.
+
+### Recording template revision changes
+
+When saving a new version with `POST /api/projects/:projectId/templates`, include `changeNotes` (optional text, up to 4,000 characters) alongside `name`, `draft`, and `referenceInputs`. Record the actual edits and their reason, for example: `Replaced the literal C4 instruction with {note} in PERFORMANCE AND TIMING so each singer uses its assigned pitch. Preserved assets and other sections.` Notes belong to that immutable version, are returned in template listings and agent context, and appear in Templates and the bulk-update preview. Add new notes for each revision; do not alter old versions. The UI save dialog also includes a Revision notes field.

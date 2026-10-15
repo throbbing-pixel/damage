@@ -201,6 +201,23 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     assert(adapter, 'This project uses a video service that is not available in this version of Damage.', 400);
     return adapter;
   }
+  function scheduleSubmission(projectId, job, payload) {
+    void (async () => {
+      let patch;
+      try {
+        const result = await adapterFor(job.provider).submit(structuredClone(payload));
+        assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
+        patch = { providerId: result.id, status: 'queued' };
+      } catch (error) { patch = { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
+      const work = mutation.then(async () => {
+        const latest = await store.get(projectId);
+        Object.assign(latest.jobs.find(item => item.id === job.id), patch);
+        await store.save(latest);
+      });
+      mutation = work.catch(() => {});
+      await work;
+    })().catch(error => console.error('Could not persist generation submission:', error));
+  }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'api' && parts[1] === 'agent' && parts[2] === 'v1') {
@@ -380,13 +397,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         project.templates ||= [];
         if (req.method === 'GET') return json(res, project.templates);
         if (req.method === 'POST') {
-          const { name, draft: input, referenceInputs: settings = [] } = await jsonBody(req);
+          const { name, draft: input, referenceInputs: settings = [], changeNotes = '' } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
+          assert(typeof changeNotes === 'string' && changeNotes.length <= 4000, 'Revision notes must be text up to 4,000 characters.');
           const draft = await elementLibrary.snapshots(validateDraft(input));
           const referenceInputs = validateReferenceInputs(draft, settings);
           for (let i = 0; i < referenceInputs.length; i++) referenceInputs[i].defaultReference = settings[i].defaultKey && settings[i].defaultKey !== 'current' ? await templateMedia(project, draft, settings[i].defaultKey) : null;
           const previous = project.templates.find(v => v.name === name.trim());
-          const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), draft, referenceInputs };
+          const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), changeNotes: changeNotes.trim(), draft, referenceInputs };
           project.templates.unshift(version); await store.save(project); return json(res, version, 201);
         }
       }
@@ -468,21 +486,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         // Provider I/O runs outside the mutation queue. Merge each result into
         // fresh project data so concurrent edits and other batches are retained.
-        for (const job of jobs) void (async () => {
-          let patch;
-          try {
-            const result = await adapter.submit(structuredClone(payload));
-            assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
-            patch = { providerId: result.id, status: 'queued' };
-          } catch (error) { patch = { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
-          const work = mutation.then(async () => {
-            const latest = await store.get(project.id);
-            Object.assign(latest.jobs.find(item => item.id === job.id), patch);
-            await store.save(latest);
-          });
-          mutation = work.catch(() => {});
-          await work;
-        })().catch(error => console.error('Could not persist generation submission:', error));
+        for (const job of jobs) scheduleSubmission(project.id, job, payload);
         return json(res, { jobs }, 201);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
@@ -501,6 +505,30 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           job.providerId = result.id; job.status = 'queued';
         } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check the provider console before submitting again.`; }
         await store.save(project);
+        return json(res, job, 201);
+      }
+      if (parts[3] === 'jobs' && parts.length === 6 && parts[5] === 'retry' && req.method === 'POST') {
+        const source = project.jobs.find(j => j.id === parts[4]);
+        assert(source, 'Take not found.', 404);
+        const existing = project.jobs.find(j => j.retryOfJobId === source.id);
+        if (existing) return json(res, existing);
+        assert(!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status), 'Only unsuccessful generation requests can be rerun.');
+        const { confirmUnknown = false } = await jsonBody(req);
+        assert(source.status !== 'submission_unknown' || confirmUnknown === true, 'Check the provider console and confirm before rerunning an unconfirmed submission.', 409);
+        const draft = structuredClone(source.draft);
+        const provider = source.provider || draft.provider || 'modelark';
+        assert(adapterFor(provider).connected, 'Connect the selected video service before rerunning.', 503);
+        let payload;
+        if (source.sourceDraftJobId) {
+          const original = project.jobs.find(j => j.id === source.sourceDraftJobId);
+          assert(original?.providerId && Date.now() < Date.parse(original.createdAt) + 7 * 86400000, 'The source draft has expired. Generate a new 480p draft before rendering a final.');
+          payload = { model: draft.model, content: [{ type: 'draft_task', draft_task: { id: original.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false };
+        } else payload = await payloadFor(draft, project);
+        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
+        const job = { id: randomUUID(), status: 'submitting', provider, draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
+        source.retryJobId = job.id; source.retriedAt = job.createdAt;
+        project.jobs.unshift(job); await store.save(project);
+        scheduleSubmission(project.id, job, payload);
         return json(res, job, 201);
       }
       if (parts[3] === 'jobs' && parts.length === 5 && req.method === 'PATCH') {

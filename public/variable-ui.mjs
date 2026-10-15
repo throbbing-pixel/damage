@@ -71,6 +71,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   }
   function templateChanged() {
     const version = templates.find(v => v.id === $('template-choice').value);
+    $('template-revision-notes').hidden = !version?.changeNotes;
+    $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
     $('template-prompt-name').value = version ? version.name + ' — variation' : '';
     $('template-values').innerHTML = (version?.draft.variables || []).map((v, i) => `<label>{${escape(v.name)}}${v.required ? ' · Required' : ''}${control(v, i, true)}</label>`).join('');
@@ -97,6 +99,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     return a.mediaType === 'Audio' ? '<span>Audio</span>' : a.mediaType === 'Video' ? `<video muted preload="metadata" src="${escape(url)}#t=0.1"></video>` : `<img src="${escape(url)}" alt="${escape(a.name || 'Reference asset')}">`;
   }
   function openSave() {
+    $('template-change-notes').value = '';
     $('template-save-name').value = draft().templateSource?.name || draft().title || '';
     const source = templates.find(v => v.id === draft().templateSource?.versionId);
     $('template-save-references').innerHTML = (draft().assetAliases || []).map(a => {
@@ -164,7 +167,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         const missing = variableNames(draft()).filter(n => !draft().variables?.some(v => v.name === n));
         if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
         const referenceInputs = [...$('template-save-references').querySelectorAll('[data-configure-reference]:checked')].map(input => ({ id: input.dataset.configureReference, defaultKey: [...$('template-save-references').querySelectorAll('[data-reference-default]')].find(s => s.dataset.referenceDefault === input.dataset.configureReference).value }));
-        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-save-name').value, draft: draft(), referenceInputs });
+        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-save-name').value, draft: draft(), referenceInputs, changeNotes: $('template-change-notes').value });
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
         if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(); }
       } catch (error) { $('template-save-error').textContent = error.message; }

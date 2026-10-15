@@ -1,5 +1,5 @@
 import { createVariableUI } from '/variable-ui.mjs';
-import { jobsForPrompt, upscaleState } from '/generations.mjs';
+import { jobsForPrompt, upscaleState, canRetryTake, takeIsDimmed, takeRetryStatus } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7,6 +7,7 @@ const humanLibraryUrl = () => '/api/library?projectId=' + encodeURIComponent(pro
 let libraryAssets = [], humanLoading = false, humanError = '';
 let projects = [], project = null, config, folder = 'elements', selected = null, activeTag = '', tab = 'assets';
 let workspaceMode = 'composer';
+const watchedThisVisit = new Set(), retryingJobs = new Set();
 let selectedJob = null, generationDetailTab = 'references', generationViewerKey = '';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
@@ -104,7 +105,7 @@ function loadDraft(draft) {
   renderReferences(); renderGenerate(); renderDraftList(); renderJobs(); variableUI.render();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
 }
-function activateDraft(record) { activeDraft = record; loadDraft(record.draft); showWorkspace('composer'); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
+function activateDraft(record) { activeDraft = record; showWorkspace('composer'); loadDraft(record.draft); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
   const prompts = (project?.prompts || []).filter(p => !p.deletedAt);
   const rows = [];
@@ -465,10 +466,19 @@ function renderJobs() {
   if (!jobs.some(j => j.id === selectedJob)) selectedJob = jobs[0]?.id || null;
   $('jobs').innerHTML = jobs.map(j => {
     const upscale = upscaleState(j, project.jobs);
+    const retryStatus = takeRetryStatus(j, project.jobs, retryingJobs.has(j.id));
     const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
-    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions"><button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
+    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions">${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
   }).join('') || `<p class="hint">No generations for this ${allProject ? 'project' : 'prompt'} yet.</p>`;
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
+}
+function playGeneration() {
+  if (workspaceMode !== 'generations') return;
+  const video = $('generation-video').querySelector('video');
+  if (!video) return;
+  if (video.ended) video.currentTime = 0;
+  // Browsers may require a user gesture for sound; controls remain available.
+  video.play().catch(() => {});
 }
 function renderGenerationViewer(job) {
   const downloadAsset = project?.assets.find(a => a.id === job?.assetId);
@@ -479,14 +489,18 @@ function renderGenerationViewer(job) {
   if (key !== generationViewerKey) {
     generationViewerKey = key;
     const asset = project?.assets.find(a => a.id === job?.assetId);
-    $('generation-video').innerHTML = asset ? `<video controls playsinline preload="metadata" src="${assetUrl(asset)}" aria-label="Selected generation"></video>` : `<p class="hint">${job ? escape(job.error || 'This take is ' + job.status.replaceAll('_', ' ') + '.') : 'Select a take to preview it here.'}</p>`;
+    $('generation-video').innerHTML = asset ? `<video controls playsinline ${workspaceMode === 'generations' ? 'autoplay' : ''} preload="metadata" src="${assetUrl(asset)}" aria-label="Selected generation"></video>` : `<p class="hint">${job ? escape(job.error || 'This take is ' + job.status.replaceAll('_', ' ') + '.') : 'Select a take to preview it here.'}</p>`;
     const video = $('generation-video').querySelector('video');
-    if (video && !job.watchedAt) video.onplay = safe(async () => {
-      if (job.watchedAt) return;
+    const ownerId = project?.id;
+    if (video) video.onplay = safe(async () => {
+      if (job.watchedAt || workspaceMode !== 'generations' || project?.id !== ownerId) return;
+      watchedThisVisit.add(job.id);
       const id = project.id;
       const saved = await api(projectUrl('/jobs/' + job.id, id), 'PATCH', { watched: true });
+      job.watchedAt = saved.watchedAt;
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); }
     });
+    if (workspaceMode === 'generations') playGeneration();
   }
   $('generation-references-tab').setAttribute('aria-selected', generationDetailTab === 'references');
   $('generation-prompt-tab').setAttribute('aria-selected', generationDetailTab === 'prompt');
@@ -778,6 +792,7 @@ function renderSections() {
 }
 
 function showWorkspace(mode) {
+  if (workspaceMode === 'generations' && mode !== 'generations') watchedThisVisit.clear();
   workspaceMode = mode;
   if (mode === 'generations') renderJobs();
   else $('generation-video').querySelector('video')?.pause();
@@ -788,6 +803,7 @@ function showWorkspace(mode) {
     button.setAttribute('aria-selected', String(type === mode));
     button.tabIndex = type === mode ? 0 : -1;
   }
+  if (mode === 'generations') playGeneration();
   if (mode === 'composer') { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); }
   renderSidebar();
 }
@@ -1527,6 +1543,19 @@ async function start() {
       finally { generating = false; renderGenerate(); renderJobs(); }
       return;
     }
+    const retry = e.target.closest('[data-retry]');
+    if (retry) {
+      const id = project.id, source = project.jobs.find(j => j.id === retry.dataset.retry);
+      if (!canRetryTake(source) || retryingJobs.has(source.id)) return;
+      const confirmUnknown = source.status === 'submission_unknown';
+      if (confirmUnknown && !confirm('The provider did not confirm the original submission. Check its console first: it may already be running or billed. Submit another request anyway?')) return;
+      retryingJobs.add(source.id); renderJobs();
+      try {
+        await api(projectUrl('/jobs/' + source.id + '/retry', id), 'POST', { confirmUnknown });
+        await refreshProject(id); toast('Retry submitted using the original take.');
+      } finally { retryingJobs.delete(source.id); if (project?.id === id) renderJobs(); }
+      return;
+    }
     const favorite = e.target.closest('[data-favorite]');
     if (favorite) {
       const job = project.jobs.find(j => j.id === favorite.dataset.favorite);
@@ -1535,7 +1564,7 @@ async function start() {
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); } return;
     }
     const view = e.target.closest('[data-view-job]');
-    if (view) { selectedJob = view.dataset.viewJob; renderJobs(); $('generation-video').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    if (view) { selectedJob = view.dataset.viewJob; renderJobs(); playGeneration(); $('generation-video').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
     const history = e.target.closest('[data-history]'); if (history) return requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft);
     const refresh = e.target.closest('[data-refresh]'); if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } }
   });
