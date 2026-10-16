@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newerSavedPrompt, preferredPromptSnapshot, openSavedPromptRecord, reconcilePromptRecord } from '../public/prompt-drafts.mjs';
+import { fingerprint } from '../public/prompt-state.mjs';
+const draft = version => ({title:'Singer C#4',promptId:'prompt',sections:[{id:'section',title:'Sing',text:'Version '+version}],assetAliases:[],variables:[],templateSource:{templateId:'template',versionId:'version-'+version,version,name:'Singer'}});
+const prompt = {id:'prompt',name:'Singer C#4',updatedAt:'2026-10-16T01:00:00Z',draft:draft(6)};
+test('saved v6 takes precedence over older generation v2 even when its timestamp is newer', () => {
+  const jobs=[{id:'take',createdAt:'2026-10-16T02:00:00Z',draft:draft(2)}];
+  const selected=preferredPromptSnapshot(prompt,jobs);
+  assert.equal(selected.draft.templateSource.version,6); assert.equal(selected.history,false);
+  assert.equal(jobs[0].draft.templateSource.version,2);
+  const newerJob={id:'new',createdAt:'2026-10-16T03:00:00Z',draft:draft(6)};
+  assert.equal(preferredPromptSnapshot(prompt,[...jobs,newerJob]).history,true);
+});
+test('clean window drafts advance to the saved version with a recoverable copy of their old content', () => {
+  const old={id:'record',promptId:'prompt',draft:draft(2),baseline:fingerprint(draft(2)),dirty:false,history:true};
+  const result=reconcilePromptRecord(old,prompt);
+  assert.equal(result.id,old.id); assert.equal(result.draft.templateSource.version,6);
+  assert.equal(result.savedDraftBackups[0].draft.templateSource.version,2);
+  assert.equal(old.draft.templateSource.version,2); assert.equal(old.savedDraftBackups,undefined);
+  assert.equal(reconcilePromptRecord(result,prompt),result);
+});
+test('edited or explicitly opened old snapshots stay intact until latest saved is requested', () => {
+  const edited={id:'record',promptId:'prompt',draft:draft(2),baseline:'previous content',dirty:true,history:false};
+  assert.equal(newerSavedPrompt(prompt,edited.draft),true);
+  assert.equal(reconcilePromptRecord(edited,prompt),edited);
+  const history={...edited,dirty:false,explicitHistory:true};
+  assert.equal(reconcilePromptRecord(history,prompt),history);
+  const result=openSavedPromptRecord(edited,prompt);
+  assert.equal(result.draft.templateSource.version,6); assert.equal(result.dirty,false);
+  assert.deepEqual(result.savedDraftBackups[0].draft,edited.draft); assert.equal(result.savedDraftBackups[0].dirty,true);
+  assert.equal(edited.draft.templateSource.version,2);
+});
+test('different template families and local newer versions are not silently replaced', () => {
+  assert.equal(newerSavedPrompt(prompt,draft(7)),false);
+  assert.equal(newerSavedPrompt(prompt,{...draft(2),templateSource:{...draft(2).templateSource,templateId:'other'}}),false);
+  assert.equal(newerSavedPrompt(undefined,draft(2)),false);
+  assert.deepEqual(preferredPromptSnapshot({id:'blank',name:'Blank'},[]),{draft:null,history:false});
+});

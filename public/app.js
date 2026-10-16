@@ -1,3 +1,4 @@
+import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
 import { jobsForPrompt, upscaleState, canRetryTake, takeIsDimmed, takeRetryStatus } from '/generations.mjs';
@@ -40,6 +41,19 @@ const variableUI = createVariableUI({ context: () => ({ project, record: activeD
     }
   }
   storeWindowDraft(); localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook)); renderSidebar();
+}, openLatestSaved: async () => {
+  await persistDraft();
+  const prompt = project.prompts.find(p => p.id === activeDraft?.promptId);
+  if (!prompt?.draft) return;
+  Object.assign(activeDraft, openSavedPromptRecord(activeDraft, prompt));
+  activateDraft(activeDraft); toast('Latest saved prompt opened. Your previous local draft is preserved.');
+}, openPreviousLocal: async () => {
+  await persistDraft();
+  const backup = activeDraft?.savedDraftBackups?.at(-1);
+  if (!backup) return;
+  const record = newDraftRecord(backup.draft, activeDraft.promptId, backup.history);
+  record.baseline = backup.baseline || fingerprint(record.draft); record.dirty = backup.dirty; record.explicitHistory = true;
+  activateDraft(record); toast('Previous local draft opened. The latest saved prompt is unchanged.');
 }, toast });
 async function api(url, method = 'GET', data) {
   const response = await fetch(url, { method, ...(data !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}) });
@@ -107,7 +121,7 @@ function loadDraft(draft) {
   renderReferences(); renderGenerate(); renderDraftList(); renderJobs(); variableUI.render();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
 }
-function activateDraft(record) { activeDraft = record; showWorkspace('composer'); loadDraft(record.draft); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
+function activateDraft(record) { Object.assign(record, reconcilePromptRecord(record, project.prompts.find(p => p.id === record.promptId))); activeDraft = record; showWorkspace('composer'); loadDraft(record.draft); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
   const prompts = (project?.prompts || []).filter(p => !p.deletedAt);
   const rows = [];
@@ -136,8 +150,8 @@ async function selectPrompt(id) {
   await persistDraft();
   let record = [...draftBook].reverse().find(d => d.promptId === id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === id);
   const prompt = project.prompts.find(p => p.id === id);
-  if (!record || (!record.dirty && !hasPromptContent(record.draft))) record = recoverOtherWindowDraft(id) || record;
-  if (!record) { const job = project.jobs.find(j => j.draft.promptId === id); record = newDraftRecord(prompt.updatedAt && prompt.draft ? prompt.draft : job ? job.draft : prompt.draft || blankDraft(prompt.name, id), id, Boolean(job)); }
+  if ((!record && !hasPromptContent(prompt.draft)) || (record && !record.dirty && !hasPromptContent(record.draft) && !hasPromptContent(prompt.draft))) record = recoverOtherWindowDraft(id) || record;
+  if (!record) { const snapshot = preferredPromptSnapshot(prompt, project.jobs); record = newDraftRecord(snapshot.draft || blankDraft(prompt.name, id), id, snapshot.history); }
   activateDraft(record);
 }
 async function requestHistory(draft) {
@@ -147,6 +161,7 @@ async function requestHistory(draft) {
 }
 function openHistory() {
   const record = newDraftRecord(pendingHistory, pendingHistory.promptId || activeDraft?.promptId || null, true);
+  record.explicitHistory = true;
   pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast('Generation snapshot opened. Previous drafts remain on the left.');
 }
 function renderModels(value) {
@@ -527,9 +542,9 @@ async function selectProject(id) {
   draftBook = isolated;
   const firstPrompt = project.prompts.find(p => !p.deletedAt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
-  const latest = project.jobs.find(j => firstPrompt && j.draft.promptId === firstPrompt.id);
-  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord((firstPrompt?.updatedAt && firstPrompt?.draft) || latest?.draft || firstPrompt?.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(latest));
-  if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
+  const snapshot = firstPrompt ? preferredPromptSnapshot(firstPrompt, project.jobs) : {};
+  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
+  if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();
 }
@@ -538,7 +553,7 @@ async function refreshProject(id = project?.id) {
   if (!id) return;
   const fresh = await api(projectUrl('', id)); fresh.prompts ||= [];
   projects = projects.map(p => p.id === id ? fresh : p);
-  if (project?.id === id) { generationSounds.observe(id, fresh.jobs || []); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); }
+  if (project?.id === id) { generationSounds.observe(id, fresh.jobs || []); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); variableUI.render(); }
 }
 function downloadJSON(value, name) { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 async function importFiles(files) {

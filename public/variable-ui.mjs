@@ -1,8 +1,9 @@
+import { newerSavedPrompt } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, toast }) {
+export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
   const key = () => { const c = context(); return `${c.project?.id}:${c.record?.id}`; };
@@ -15,6 +16,13 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     const source = d?.templateSource;
     $('template-origin').hidden = !source;
     $('template-origin').textContent = source ? `Template: ${source.name} · v${source.version}` : '';
+    const { project, record } = context(), prompt = project?.prompts?.find(p => p.id === record?.promptId);
+    const newer = newerSavedPrompt(prompt, d), previous = record?.savedDraftBackups?.at(-1);
+    $('saved-prompt-status').hidden = !newer && !previous;
+    $('saved-prompt-message').textContent = newer ? `The saved prompt is v${prompt.draft.templateSource.version}. You’re viewing ${record.explicitHistory ? 'a previous' : 'a local'} v${d.templateSource.version} draft; its content has been preserved.` : previous ? 'Latest saved prompt loaded. Your previous local draft is preserved.' : '';
+    $('open-latest-saved-prompt').hidden = !newer;
+    $('open-latest-saved-prompt').textContent = newer ? `Open latest saved · v${prompt.draft.templateSource.version}` : 'Open latest saved';
+    $('open-previous-local-draft').hidden = newer || !previous;
     clearTimeout(timer); timer = setTimeout(detect, 650);
   }
   function detect() {
@@ -110,6 +118,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   }
   function setup() {
     updates.setup();
+    $('open-latest-saved-prompt').onclick = () => openLatestSaved().catch(e => toast(e.message, true));
+    $('open-previous-local-draft').onclick = () => openPreviousLocal().catch(e => toast(e.message, true));
     $('template-edit').onclick = async () => {
       try {
         if (templateOwner !== context().project?.id) throw new Error('Open templates again for the active project.');

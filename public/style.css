@@ -260,3 +260,5 @@ body>header{background:#242033;border-bottom-color:#c6b1ec40}
 #jobs .generation-row.deemphasized .take-select,#jobs .generation-row.deemphasized .error-message{opacity:.48;transition:opacity .15s}#jobs .generation-row.deemphasized .take-actions{opacity:.66;transition:opacity .15s}#jobs .generation-row.deemphasized:hover .take-select,#jobs .generation-row.deemphasized:focus-within .take-select,#jobs .generation-row.deemphasized:hover .take-actions,#jobs .generation-row.deemphasized:focus-within .take-actions{opacity:1}
 
 .template-revision-notes{padding:12px;background:#101a2070;border-left:2px solid var(--highlight-element);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.template-revision-notes h3{margin:0 0 7px;font-size:11px;color:var(--highlight-element)}.template-revision-notes p{margin:0}
+
+.saved-prompt-status{padding:12px 16px;border-bottom:1px solid var(--line);background:#c9b2ff0a;display:flex;flex-wrap:wrap;align-items:center;gap:8px}.saved-prompt-status[hidden]{display:none}.saved-prompt-status p{flex:1 1 240px;margin:0;color:var(--muted);font-size:11px;line-height:1.6}.saved-prompt-status button{font-size:11px}
