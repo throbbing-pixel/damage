@@ -1,3 +1,4 @@
+import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
 import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
@@ -58,7 +59,7 @@ function downloadedMediaType(bytes, header) {
   const mime = (header || '').split(';')[0].trim().toLowerCase();
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
   const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
   const hosting = new VideoHosting(dataDir, fetchImpl);
@@ -263,6 +264,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         }
         return json(res, await elementLibrary.get(id, url.searchParams.get('version')));
       }
+      if (req.method === 'POST' && parts[3] === 'reveal' && parts.length === 4) {
+        const { file } = await elementLibrary.assetPath(id, url.searchParams.get('version'));
+        await assertLocalFile(file); await revealFile(file); return json(res, { revealed: true });
+      }
       if (req.method === 'POST' && parts[3] === 'use') { const value = await jsonBody(req); return json(res, await backupElement(await elementLibrary.checkpoint(id, value.versionId, value.configId))); }
       if (req.method === 'POST' && parts[3] === 'backup') return json(res, await backupElement(await elementLibrary.get(id), true));
       if (req.method === 'POST' && parts[3] === 'copy') return json(res, await backupElement(await elementLibrary.copy(id, (await jsonBody(req)).versionId)), 201);
@@ -464,6 +469,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         }
         const asset = project.assets.find(a => a.id === parts[4]);
         assert(asset, 'Asset not found.', 404);
+        if (parts[5] === 'reveal' && parts.length === 6 && req.method === 'POST') { const file = store.assetPath(project, asset); await assertLocalFile(file); await revealFile(file); return json(res, { revealed: true }); }
         if (parts[5] === 'file' && req.method === 'GET') return serveFile(req, res, store.assetPath(project, asset), asset.mime, url.searchParams.has('download') ? asset.name : null);
         if (req.method === 'PATCH') return json(res, await store.updateAsset(project, asset.id, await jsonBody(req)));
       }
@@ -582,7 +588,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/generation-sounds.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/generation-sounds.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

@@ -1,3 +1,4 @@
+import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
@@ -1094,7 +1095,28 @@ function setupElementLibrary() {
   });
 }
 
+function finderTarget(node) {
+  const elementTarget = element => element?.asset ? { url: `/api/element-library/${element.id}/reveal?version=${encodeURIComponent(element.versionId)}` } : { reason: 'This element has no media file yet.' };
+  const localTarget = (id, owner = project?.id) => ({ url: `/api/projects/${owner}/assets/${id}/reveal` });
+  const remote = () => ({ reason: 'This Real Human asset is hosted remotely and has no local file.' });
+  const reusable = node.closest('[data-library-element]');
+  if (reusable) return elementTarget(reusableElements.find(e => e.id === reusable.dataset.libraryElement));
+  if (node.closest('#element-editor-asset')) return elementTarget(editorElement);
+  const tile = node.closest('#prompt-assets [data-element-id]');
+  if (tile) {
+    const alias = project?.draft.assetAliases.find(a => a.id === tile.dataset.elementId);
+    if (!alias?.assetId) return { reason: 'Assign an asset to this reference first.' };
+    if (alias.source === 'element') return { url: `/api/element-library/${alias.elementId}/reveal?version=${encodeURIComponent(alias.elementVersionId)}` };
+    return alias.source === 'human' ? remote() : localTarget(alias.assetId, alias.sourceProjectId || project.id);
+  }
+  const asset = node.closest('[data-asset]'); if (asset) return localTarget(asset.dataset.asset);
+  if (node.closest('[data-human-asset]')) return remote();
+  if (node.closest('#preview-content')) { const a = previewAsset(); return a ? a.human ? remote() : localTarget(a.id) : null; }
+  if (node.closest('#generation-video')) { const job = project?.jobs.find(j => j.id === selectedJob); return job?.assetId ? localTarget(job.assetId) : null; }
+  return null;
+}
 async function start() {
+  setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   $('generation-sounds').checked = generationSounds.enabled;
   $('preview-generation-sounds').disabled = !generationSounds.enabled;
   $('generation-sounds').onchange = e => { generationSounds.setEnabled(e.target.checked); $('preview-generation-sounds').disabled = !generationSounds.enabled; };
