@@ -97,3 +97,9 @@ Optional `items[].draft` includes a browser-window draft instead of the persiste
 ### Recording template revision changes
 
 When saving a new version with `POST /api/projects/:projectId/templates`, include `changeNotes` (optional text, up to 4,000 characters) alongside `name`, `draft`, and `referenceInputs`. Record the actual edits and their reason, for example: `Replaced the literal C4 instruction with {note} in PERFORMANCE AND TIMING so each singer uses its assigned pitch. Preserved assets and other sections.` Notes belong to that immutable version, are returned in template listings and agent context, and appear in Templates and the bulk-update preview. Add new notes for each revision; do not alter old versions. The UI save dialog also includes a Revision notes field.
+
+### Returning prompts to older template versions
+
+Templates → select an older version → **Use version for current prompt…** opens a preview for just the active named prompt. **Change prompt versions…** also supports selecting multiple prompts; prompts moving backwards are unchecked initially. Applying uses the same conflict choices and backups as a forward update, preserving each prompt's variable values, media selections, and generation settings. Existing template versions and generation history are immutable. An older choice becomes the saved version; reopening the prompt does not upgrade it again.
+
+Agents use the same `template-updates` endpoint with the older `templateVersionId` and `allowRollback:true`. Omitting that explicit flag continues to block backwards changes. Preview and apply the identical plan with its token; independently edited content still requires keep/template choices. The selected template must belong to the same template family, have a different version, and be compatible with the prompt's values and reference IDs.

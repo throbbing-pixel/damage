@@ -93,6 +93,22 @@ test('bulk updates preview without writes, require token and conflict resolution
   const conflict = await req(path + '/template-updates', 'POST', plan);
   assert.equal(conflict.data.valid, false); assert.equal(conflict.data.items[0].conflicts.length, 1);
   assert.equal((await req(path + '/template-updates', 'POST', { ...plan, dryRun: false, previewToken: conflict.data.previewToken })).status, 409);
+  const rollback = { templateVersionId: v1.id, items: [{ promptId: p.id }] };
+  assert.equal((await req(path + '/template-updates', 'POST', rollback)).data.valid, false);
+  rollback.allowRollback = true;
+  const backPreview = (await req(path + '/template-updates', 'POST', rollback)).data;
+  assert.equal(backPreview.valid, true); assert.equal(backPreview.items[0].fromVersion, 2);
+  assert.equal(backPreview.items[0].draft.variables[0].value, 'D4');
+  const restored = await req(path + '/template-updates', 'POST', { ...rollback, dryRun: false, previewToken: backPreview.previewToken });
+  assert.equal(restored.status, 200); assert.equal(restored.data.updated[0].draft.templateSource.version, 1);
+  const afterRollback = (await req(path)).data;
+  assert.equal(afterRollback.promptRevisions.length, 2); assert.equal(afterRollback.promptRevisions[1].draft.templateSource.version, 2);
+  assert.deepEqual(afterRollback.jobs, history); assert.deepEqual(afterRollback.templates, savedVersions);
+  const forward = { templateVersionId: v2.id, items: [{ promptId: p.id }] };
+  const forwardPreview = (await req(path + '/template-updates', 'POST', forward)).data;
+  assert.equal(forwardPreview.valid, true);
+  assert.equal((await req(path + '/template-updates', 'POST', { ...forward, dryRun: false, previewToken: forwardPreview.previewToken })).data.updated[0].draft.templateSource.version, 2);
+
 });
 test('template order updates and local reorders use three-way resolution', () => {
   const { base, target } = versions();

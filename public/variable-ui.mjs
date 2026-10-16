@@ -1,4 +1,4 @@
-import { newerSavedPrompt } from './prompt-drafts.mjs';
+import { savedTemplateDiffers } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-origin').hidden = !source;
     $('template-origin').textContent = source ? `Template: ${source.name} · v${source.version}` : '';
     const { project, record } = context(), prompt = project?.prompts?.find(p => p.id === record?.promptId);
-    const newer = newerSavedPrompt(prompt, d), previous = record?.savedDraftBackups?.at(-1);
+    const newer = savedTemplateDiffers(prompt, d), previous = record?.savedDraftBackups?.at(-1);
     $('saved-prompt-status').hidden = !newer && !previous;
     $('saved-prompt-message').textContent = newer ? `The saved prompt is v${prompt.draft.templateSource.version}. You’re viewing ${record.explicitHistory ? 'a previous' : 'a local'} v${d.templateSource.version} draft; its content has been preserved.` : previous ? 'Latest saved prompt loaded. Your previous local draft is preserved.' : '';
     $('open-latest-saved-prompt').hidden = !newer;
@@ -79,6 +79,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   }
   function templateChanged() {
     const version = templates.find(v => v.id === $('template-choice').value);
+    const source = draft()?.templateSource;
+    $('template-switch-current').disabled = !context().record?.promptId || !version || source?.templateId !== version.templateId || source.versionId === version.id;
     $('template-revision-notes').hidden = !version?.changeNotes;
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
@@ -129,7 +131,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         editTemplate(version); toast('Editing a template copy. Use Save as template to create the next version.');
       } catch (e) { toast(e.message, true); }
     };
-    $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value)).catch(e => toast(e.message, true));
+    $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { allowRollback: true }).catch(e => toast(e.message, true));
+    $('template-switch-current').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { promptId: context().record?.promptId, allowRollback: true }).catch(e => toast(e.message, true));
     $('open-variables').onclick = () => { owner = key(); renderList(); $('variables-dialog').showModal(); };
     $('add-variable').onclick = () => edit();
     $('variable-type').onchange = typeChanged;

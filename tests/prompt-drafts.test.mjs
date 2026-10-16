@@ -31,9 +31,20 @@ test('edited or explicitly opened old snapshots stay intact until latest saved i
   assert.deepEqual(result.savedDraftBackups[0].draft,edited.draft); assert.equal(result.savedDraftBackups[0].dirty,true);
   assert.equal(edited.draft.templateSource.version,2);
 });
-test('different template families and local newer versions are not silently replaced', () => {
+test('forward update detection excludes different families and local newer versions', () => {
   assert.equal(newerSavedPrompt(prompt,draft(7)),false);
   assert.equal(newerSavedPrompt(prompt,{...draft(2),templateSource:{...draft(2).templateSource,templateId:'other'}}),false);
   assert.equal(newerSavedPrompt(undefined,draft(2)),false);
   assert.deepEqual(preferredPromptSnapshot({id:'blank',name:'Blank'},[]),{draft:null,history:false});
+});
+
+test('intentional rollback remains authoritative across refresh and newer generation snapshots', () => {
+  const rolledBack = { ...prompt, draft: draft(2) };
+  const recent = [{id:'v6-take',createdAt:'2026-10-16T04:00:00Z',draft:draft(6)}];
+  assert.equal(preferredPromptSnapshot(rolledBack,recent).draft.templateSource.version,2);
+  const oldRecord = {id:'cached',promptId:'prompt',draft:draft(6),dirty:false};
+  const result = reconcilePromptRecord(oldRecord,rolledBack);
+  assert.equal(result.draft.templateSource.version,2); assert.equal(result.savedDraftBackups[0].draft.templateSource.version,6);
+  assert.equal(reconcilePromptRecord({...oldRecord,dirty:true},rolledBack).draft.templateSource.version,6);
+  assert.equal(reconcilePromptRecord({...oldRecord,explicitHistory:true},rolledBack).draft.templateSource.version,6);
 });
