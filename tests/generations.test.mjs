@@ -48,3 +48,13 @@ test('takes are subdued after leaving their viewing visit, favorites stay promin
   assert.equal(takeRetryStatus(source,[{...retry,status:'failed'}]),'Retry failed');
   assert.equal(takeRetryStatus(source,[{...retry,status:'submission_unknown'}]),'Retry unconfirmed');
 });
+
+test('generation inspection uses the exact submitted text and expands older snapshots without editing them', async () => {
+  const { generationPrompt } = await import('../public/generations.mjs');
+  const draft = { submittedPrompt: 'EXACT\n@image1 final', resolvedPrompt: 'Earlier text', sections: [] };
+  assert.deepEqual(generationPrompt(draft), {text: 'EXACT\n@image1 final', exact: true});
+  assert.deepEqual(generationPrompt({resolvedPrompt:'Saved full text'}), {text:'Saved full text',exact:false});
+  const old = {sections:[{title:'SOUND',text:'Sing {note}.'}],variables:[{name:'note',type:'text',required:true,value:'D4'}]};
+  assert.equal(generationPrompt(old).text, 'SOUND\nSing D4.');
+  assert.equal(old.sections[0].text, 'Sing {note}.');
+});

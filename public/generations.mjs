@@ -1,3 +1,5 @@
+import { resolvedPrompt } from './variables.mjs';
+
 export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
   if (allProject) return [...jobs];
   if (!prompt) return [];
@@ -24,4 +26,11 @@ export function takeRetryStatus(job, jobs, pending = false) {
   if (retry.status === 'submission_unknown') return 'Retry unconfirmed';
   if (['failed', 'cancelled', 'expired'].includes(retry.status)) return 'Retry failed';
   return 'Retried';
+}
+
+export function generationPrompt(draft = {}) {
+  if (draft.submittedPrompt) return { text: draft.submittedPrompt, exact: true };
+  if (draft.resolvedPrompt) return { text: draft.resolvedPrompt, exact: false };
+  try { return { text: resolvedPrompt(draft), exact: false }; }
+  catch { return { text: [draft.prompt, ...(draft.sections || []).map(s => [s.title, s.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n'), exact: false }; }
 }
