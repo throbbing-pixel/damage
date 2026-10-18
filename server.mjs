@@ -1,3 +1,5 @@
+import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria } from './public/reviews.mjs';
+import { previewReviewChecklist } from './lib/review-checklists.mjs';
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
@@ -398,6 +400,21 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, { updated });
       }
+      if (parts[3] === 'templates' && parts.length === 6 && parts[5] === 'review-criteria' && req.method === 'POST') {
+        const source = (project.templates || []).find(t => t.id === parts[4]); assert(source, 'Template not found.', 404);
+        const input = await jsonBody(req), reviewCriteria = validateCriteria(input.criteria);
+        const latest = project.templates.filter(t => t.templateId === source.templateId).reduce((a, b) => a.version > b.version ? a : b);
+        assert(source.id === latest.id, 'Select the latest template version before editing its checklist.', 409);
+        const version = { ...structuredClone(source), id: randomUUID(), version: latest.version + 1, createdAt: new Date().toISOString(), changeNotes: 'Updated review checklist.', draft: { ...structuredClone(source.draft), reviewCriteria } };
+        project.templates.unshift(version); await store.save(project); return json(res, version, 201);
+      }
+      if (parts[3] === 'review-checklists' && parts.length === 4 && req.method === 'POST') {
+        const input = await jsonBody(req), preview = previewReviewChecklist(project, input);
+        if (input.dryRun !== false) return json(res, preview);
+        assert(input.previewToken === preview.previewToken, 'Preview this checklist application again; the template or takes changed.', 409);
+        for (const item of preview.items) project.jobs.find(j => j.id === item.jobId).reviewCriteria = item.criteria;
+        await store.save(project); return json(res, { applied: preview.items.length });
+      }
       if (parts[3] === 'templates' && parts.length === 4) {
         project.templates ||= [];
         if (req.method === 'GET') return json(res, project.templates);
@@ -487,7 +504,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
         draft = await entities.prepare(draft, project, true);
         const batchId = randomUUID();
-        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, draft: structuredClone(draft), createdAt: new Date().toISOString() }));
+        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(draft.reviewCriteria || [], draft), draft: structuredClone(draft), createdAt: new Date().toISOString() }));
         project.draft = draft; project.jobs.unshift(...jobs);
         await store.save(project);
         // Provider I/O runs outside the mutation queue. Merge each result into
@@ -501,7 +518,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
-        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, draft, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(draft.reviewCriteria || [], draft), draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
@@ -531,11 +548,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           payload = { model: draft.model, content: [{ type: 'draft_task', draft_task: { id: original.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false };
         } else payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-        const job = { id: randomUUID(), status: 'submitting', provider, draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider, reviewCriteria: structuredClone(criteriaFor(source)), draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
         source.retryJobId = job.id; source.retriedAt = job.createdAt;
         project.jobs.unshift(job); await store.save(project);
         scheduleSubmission(project.id, job, payload);
         return json(res, job, 201);
+      }
+      if (parts[3] === 'jobs' && parts.length === 6 && parts[5] === 'review') {
+        const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
+        if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '' });
+        if (req.method === 'PATCH') {
+          const input = await jsonBody(req), result = reviewPatch(job, input);
+          job.reviewCriteria ||= criteriaFor(job); job.reviews ||= {}; job.reviews[input.criterionId] = result;
+          await store.save(project); return json(res, job);
+        }
       }
       if (parts[3] === 'jobs' && parts.length === 5 && req.method === 'PATCH') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
@@ -556,7 +582,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(source.provider || source.draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const draft = { ...structuredClone(source.draft), resolution: '1080p', draftMode: false };
-        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, reviewCriteria: structuredClone(criteriaFor(source)), draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
         project.jobs.unshift(job); await store.save(project);
         try {
           const result = await adapter.submit({ model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });
@@ -589,7 +615,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/generation-sounds.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/review-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }
