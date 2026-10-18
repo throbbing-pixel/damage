@@ -486,7 +486,7 @@ function renderJobs() {
     const upscale = upscaleState(j, project.jobs);
     const retryStatus = takeRetryStatus(j, project.jobs, retryingJobs.has(j.id));
     const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
-    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions">${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-inspect="${j.id}">View prompt &amp; assets</button><button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
+    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions">${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-notes="${j.id}" data-hint="Add or edit notes for this generation.">${j.notes ? "Notes •" : "Notes"}</button><button data-inspect="${j.id}">View prompt &amp; assets</button><button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
   }).join('') || `<p class="hint">No generations for this ${allProject ? 'project' : 'prompt'} yet.</p>`;
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
 }
@@ -530,6 +530,38 @@ function renderGenerationViewer(job) {
     return `<figure>${/video/i.test(type) ? `<video preload="metadata" muted src="${escape(url)}#t=0.1"></video>` : /audio/i.test(type) ? '<span class="media-icon">♫</span>' : `<img loading="lazy" src="${escape(url)}" alt="${escape(alias.id)}">`}<figcaption>@${escape(alias.id)}</figcaption></figure>`;
   }).join('') || '<p class="hint">No references attached to this take.</p>';
   $('generation-prompt-text').textContent = job ? generationPrompt(job.draft).text : 'Select a take to see its prompt.';
+}
+let flushTakeNotes = () => {};
+let takeNotesQueue = Promise.resolve();
+function editTakeNotes(job) {
+  flushTakeNotes();
+  const owner = project, dialog = $('take-notes-dialog'), input = $('take-notes-text'), status = $('take-notes-status');
+  let timer, revision = 0, pending = false;
+  $('take-notes-name').textContent = job.draft.title || 'Untitled take';
+  input.value = job.notes || ''; status.textContent = 'Changes save automatically.';
+  const save = () => {
+    clearTimeout(timer);
+    if (!pending) return;
+    pending = false;
+    const notes = input.value, version = revision;
+    takeNotesQueue = takeNotesQueue.then(async () => {
+      try {
+        await api(projectUrl('/jobs/' + job.id, owner.id), 'PATCH', { notes });
+        if (version === revision && dialog.open) status.textContent = 'Saved';
+      } catch (error) {
+        if (version === revision) { pending = true; status.textContent = 'Not saved: ' + error.message; }
+        toast('Generation notes were not saved: ' + error.message, true);
+      }
+    });
+  };
+  flushTakeNotes = save;
+  input.oninput = () => {
+    revision++; pending = true; job.notes = input.value;
+    if (project?.id === owner.id) { const current = project.jobs.find(j => j.id === job.id); if (current) current.notes = input.value; }
+    status.textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(save, 400);
+  };
+  dialog.onclose = () => { save(); if (project?.id === owner.id) renderJobs(); };
+  dialog.showModal(); input.focus();
 }
 function inspectGeneration(job) {
   const prompt = generationPrompt(job.draft);
@@ -1627,6 +1659,7 @@ async function start() {
     }
     const view = e.target.closest('[data-view-job]');
     if (view) { selectedJob = view.dataset.viewJob; renderJobs(); playGeneration(); $('generation-video').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    const notes = e.target.closest('[data-notes]'); if (notes) { editTakeNotes(project.jobs.find(j => j.id === notes.dataset.notes)); return; }
     const inspect = e.target.closest('[data-inspect]'); if (inspect) { inspectGeneration(project.jobs.find(j => j.id === inspect.dataset.inspect)); return; }
     const history = e.target.closest('[data-history]'); if (history) return requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft);
     const refresh = e.target.closest('[data-refresh]'); if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } }

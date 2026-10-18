@@ -73,3 +73,18 @@ test('successful takes can be rerun without changing their video, favorite, watc
   const repeated=await f.req(`${f.base}/jobs/${source.id}/retry`,{});
   assert.equal(repeated.data.id,rerun.data.id); assert.equal(sent.length,1);
 });
+
+test('generation notes persist independently from the executed snapshot and accept clearing', async t => {
+  const f=await fixture(t,()=>{throw new Error('Notes must not submit to a provider');});
+  const route=`${f.base}/jobs/${f.failed.id}`;
+  const notes='Breath starts early.\nTry the alternate opening.';
+  assert.equal((await f.req(route,{notes},'PATCH')).status,200);
+  let saved=await f.store.get(f.p.id);
+  assert.equal(saved.jobs[0].notes,notes);
+  assert.deepEqual(saved.jobs[0].draft,f.failed.draft);
+  assert.equal(saved.jobs[0].status,'failed');
+  assert.equal((await f.req(route,{notes:42},'PATCH')).status,400);
+  assert.equal((await f.req(route,{notes:'x'.repeat(20001)},'PATCH')).status,400);
+  assert.equal((await f.req(route,{notes:'',favorite:true},'PATCH')).status,200);
+  saved=await f.store.get(f.p.id);assert.equal(saved.jobs[0].notes,'');assert.equal(saved.jobs[0].favorite,true);
+});
