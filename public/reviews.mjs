@@ -1,0 +1,52 @@
+const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
+export function validateCriteria(input = []) {
+  if (!Array.isArray(input) || input.length > 40) fail('Use up to 40 review criteria.');
+  const ids = new Set();
+  return input.map(c => {
+    if (!c || typeof c.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(c.id) || ids.has(c.id) || ['__proto__', 'constructor', 'prototype'].includes(c.id)) fail('Review criteria need unique IDs.');
+    ids.add(c.id);
+    if (!['binary', 'score'].includes(c.type) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 160) fail('Give each criterion a name and a valid type.');
+    for (const key of ['expected', 'guidance']) if (c[key] !== undefined && (typeof c[key] !== 'string' || c[key].length > 2000)) fail('Review guidance and expected values must be text up to 2,000 characters.');
+    return { id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
+  });
+}
+export function snapshotCriteria(criteria, draft) {
+  const values = new Map((draft.variables || []).map(v => [v.name, v.value || v.defaultValue || '']));
+  const expand = text => text.replace(/\{([a-zA-Z][a-zA-Z0-9_-]*)\}/g, (match, name) => values.get(name) || match);
+  return validateCriteria(criteria).map(c => ({ ...c, name: expand(c.name), expected: expand(c.expected), guidance: expand(c.guidance) }));
+}
+export function criteriaFor(job) { return job.reviewCriteria || snapshotCriteria(job.draft?.reviewCriteria || [], job.draft || {}); }
+export function reviewPatch(job, input) {
+  const criterion = criteriaFor(job).find(c => c.id === input?.criterionId);
+  if (!criterion) fail('Choose a criterion attached to this generation.');
+  const previous = job.reviews?.[criterion.id] || { value: null, comment: '' };
+  if (!Object.keys(input).every(k => ['criterionId', 'value', 'comment'].includes(k))) fail('Invalid review fields.');
+  const value = Object.hasOwn(input, 'value') ? input.value : previous.value;
+  if (!(value === null || value === 'uncertain' || (criterion.type === 'binary' ? ['pass', 'fail'].includes(value) : Number.isInteger(value) && value >= 1 && value <= 5))) fail('Choose Pass, Fail, Can’t tell, or a score from 1–5 for this criterion.');
+  const comment = Object.hasOwn(input, 'comment') ? input.comment : previous.comment;
+  if (typeof comment !== 'string' || comment.length > 4000) fail('Review comments must be text up to 4,000 characters.');
+  return { value, comment, updatedAt: new Date().toISOString() };
+}
+export function reviewSummary(job) {
+  const criteria = criteriaFor(job);
+  if (!criteria.length) return 'No checklist';
+  let failed = 0, passed = 0, unreviewed = 0, uncertain = 0;
+  const scores = [];
+  for (const c of criteria) {
+    const value = job.reviews?.[c.id]?.value;
+    if (value == null) unreviewed++;
+    else if (value === 'uncertain') uncertain++;
+    else if (value === 'fail') failed++;
+    else if (value === 'pass') passed++;
+    else scores.push(`${c.name} ${value}/5`);
+  }
+  return [failed && `${failed} failed`, passed && `${passed} passed`, unreviewed && `${unreviewed} unreviewed`, uncertain && `${uncertain} can’t tell`, ...scores].filter(Boolean).join(' · ');
+}
+export function matchesReviewFilter(job, filter) {
+  const criteria = criteriaFor(job);
+  if (!filter) return true;
+  if (filter === 'unreviewed') return !criteria.length || criteria.some(c => job.reviews?.[c.id]?.value == null);
+  if (filter === 'failed') return criteria.some(c => job.reviews?.[c.id]?.value === 'fail');
+  if (filter.startsWith('criterion:')) return job.reviews?.[filter.slice(10)]?.value === 'fail';
+  return true;
+}

@@ -3,7 +3,7 @@ import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, toast }) {
+export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, editChecklist, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
   const key = () => { const c = context(); return `${c.project?.id}:${c.record?.id}`; };
@@ -131,6 +131,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         editTemplate(version); toast('Editing a template copy. Use Save as template to create the next version.');
       } catch (e) { toast(e.message, true); }
     };
+    $('template-review-checklist').onclick = () => editChecklist(templates.find(v => v.id === $('template-choice').value), version => { templates.unshift(version); $('template-choice').insertAdjacentHTML('afterbegin', `<option value="${version.id}">${escape(version.name)} · v${version.version}</option>`); $('template-choice').value = version.id; templateChanged(); });
     $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { allowRollback: true }).catch(e => toast(e.message, true));
     $('template-switch-current').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { promptId: context().record?.promptId, allowRollback: true }).catch(e => toast(e.message, true));
     $('open-variables').onclick = () => { owner = key(); renderList(); $('variables-dialog').showModal(); };

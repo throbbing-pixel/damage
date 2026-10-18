@@ -1,3 +1,5 @@
+import { createReviewUI } from '/review-ui.mjs';
+import { criteriaFor, reviewSummary, matchesReviewFilter } from '/reviews.mjs';
 import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
@@ -22,7 +24,8 @@ sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
-const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
+const reviewUI = createReviewUI({ context: () => ({ project }), api, refresh: id => refreshProject(id), toast, changed: () => renderJobs() });
+const variableUI = createVariableUI({ editChecklist: (version, saved) => reviewUI.editChecklist(version, saved), context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
   let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
   for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);
   for (const alias of d.assetAliases || []) { alias.elementLinked = false; delete alias.elementSyncPending; }
@@ -71,7 +74,7 @@ function chosenProvider() { return config.providers.find(provider => provider.id
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
-  return { title: $('shot-title').value, variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -92,7 +95,7 @@ function updateDraft() {
 }
 async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); }
 function blankDraft(title, promptId) {
-  return { ...project.draft, variables: [], templateSource: undefined, resolvedPrompt: undefined, submittedPrompt: undefined, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
+  return { ...project.draft, variables: [], reviewCriteria: [], templateSource: undefined, resolvedPrompt: undefined, submittedPrompt: undefined, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
 }
 function newDraftRecord(draft, promptId, history = false) {
   const value = notebookDraft(draft); value.promptId = promptId;
@@ -469,7 +472,12 @@ function renderGenerate() {
 }
 function renderJobs() {
   const allProject = $('all-project-generations').checked;
-  const jobs = jobsForPrompt(project?.jobs || [], project?.draft, { allProject });
+  const scopedJobs = jobsForPrompt(project?.jobs || [], project?.draft, { allProject });
+  const filter = $('review-filter'), selectedFilter = filter.value;
+  const criteria = new Map(scopedJobs.flatMap(job => criteriaFor(job)).filter(c => c.type === 'binary').map(c => [c.id, c.name]));
+  filter.innerHTML = '<option value="">All reviews</option><option value="unreviewed">Unreviewed</option><option value="failed">Any failed check</option>' + [...criteria].map(([id,name]) => `<option value="criterion:${escape(id)}">Failed: ${escape(name)}</option>`).join('');
+  filter.value = [...filter.options].some(o => o.value === selectedFilter) ? selectedFilter : '';
+  const jobs = scopedJobs.filter(job => matchesReviewFilter(job, filter.value));
   const seenKey = 'damage-generation-notifications:' + project?.id;
   const seen = JSON.parse(localStorage.getItem(seenKey) || '{}');
   const notificationState = job => JSON.stringify([job.status, job.assetId || '', job.error || '']);
@@ -486,7 +494,7 @@ function renderJobs() {
     const upscale = upscaleState(j, project.jobs);
     const retryStatus = takeRetryStatus(j, project.jobs, retryingJobs.has(j.id));
     const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
-    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}</button><div class="take-actions">${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-notes="${j.id}" data-hint="Add or edit notes for this generation.">${j.notes ? "Notes •" : "Notes"}</button><button data-inspect="${j.id}">View prompt &amp; assets</button><button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
+    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong>${unwatched(j) ? '<i class="review-dot success" data-hint="Unwatched: this take has not been played yet."></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}${j.batchIndex ? ` · Request ${j.batchIndex}` : ''} · ${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}<span class="take-review-summary">${escape(reviewSummary(j))}</span></button><div class="take-actions">${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>${j.assetId ? `<button data-view-job="${j.id}">View take</button><a class="button quiet" href="${projectUrl(`/assets/${j.assetId}/file`)}?download" download data-hint="Download the original generated video.">↓ Download</a>` : ''}<button data-notes="${j.id}" data-hint="Add or edit notes for this generation.">${j.notes ? "Notes •" : "Notes"}</button><button data-inspect="${j.id}">View prompt &amp; assets</button><button data-history="${j.id}">Open prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}</div>${j.error ? `<p class="error-message">${escape(j.error)}</p>` : ''}</article>`;
   }).join('') || `<p class="hint">No generations for this ${allProject ? 'project' : 'prompt'} yet.</p>`;
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
 }
@@ -522,6 +530,9 @@ function renderGenerationViewer(job) {
   }
   $('generation-references-tab').setAttribute('aria-selected', generationDetailTab === 'references');
   $('generation-prompt-tab').setAttribute('aria-selected', generationDetailTab === 'prompt');
+  $('generation-review-tab').setAttribute('aria-selected', generationDetailTab === 'review');
+  $('generation-review').hidden = generationDetailTab !== 'review';
+  reviewUI.render(job);
   $('generation-reference-tray').hidden = generationDetailTab !== 'references';
   $('generation-prompt-text').hidden = generationDetailTab !== 'prompt';
   $('generation-reference-tray').innerHTML = (job?.draft.assetAliases?.length ? job.draft.assetAliases : (job?.draft.references || []).map((id, i) => ({ id: 'image' + (i + 1), assetId: id, source: 'local' }))).map(alias => {
@@ -1172,7 +1183,7 @@ async function start() {
   document.addEventListener('keydown', () => void generationSounds.arm());
   window.addEventListener('storage', e => { if (e.key === 'damage-generation-sounds') { generationSounds.setEnabled(e.newValue !== 'off'); $('generation-sounds').checked = generationSounds.enabled; $('preview-generation-sounds').disabled = !generationSounds.enabled; } });
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
-  variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
+  reviewUI.setup(); variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
@@ -1665,9 +1676,11 @@ async function start() {
     const refresh = e.target.closest('[data-refresh]'); if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } }
   });
   $('take-details-dialog').addEventListener('close', () => { $('take-details-assets').querySelectorAll('video,audio').forEach(media => media.pause()); });
-  $('generation-references-tab').onclick = () => { generationDetailTab = 'references'; renderJobs(); };
+  $('generation-references-tab').onclick = () => { reviewUI.flush(); generationDetailTab = 'references'; renderJobs(); };
   $('all-project-generations').onchange = renderJobs;
-  $('generation-prompt-tab').onclick = () => { generationDetailTab = 'prompt'; renderJobs(); };
+  $('review-filter').onchange = renderJobs;
+  $('generation-review-tab').onclick = () => { generationDetailTab = 'review'; renderJobs(); };
+  $('generation-prompt-tab').onclick = () => { reviewUI.flush(); generationDetailTab = 'prompt'; renderJobs(); };
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
     const jobs = project.jobs.filter(j => j.providerId && !j.assetId && ['queued', 'running'].includes(j.status));
