@@ -518,7 +518,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(source, 'Take not found.', 404);
         const existing = project.jobs.find(j => j.retryOfJobId === source.id);
         if (existing) return json(res, existing);
-        assert(!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status), 'Only unsuccessful generation requests can be rerun.');
+        assert(source.status === 'succeeded' || (!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status)), 'Only completed or unsuccessful generation requests can be rerun.');
         const { confirmUnknown = false } = await jsonBody(req);
         assert(source.status !== 'submission_unknown' || confirmUnknown === true, 'Check the provider console and confirm before rerunning an unconfirmed submission.', 409);
         const draft = structuredClone(source.draft);

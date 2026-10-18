@@ -39,6 +39,8 @@ test('takes are subdued after leaving their viewing visit, favorites stay promin
   assert.equal(canRetryTake({...failed,retryJobId:'retry'}),false);
   assert.equal(canRetryTake({...failed,status:'running'}),false);
   assert.equal(canRetryTake({...failed,assetId:'video'}),false);
+  assert.equal(canRetryTake({...job,status:'succeeded'}),true);
+  assert.equal(canRetryTake({...job,status:'succeeded',retryJobId:'rerun'}),false);
   assert.equal(takeRetryStatus(failed,[],true),'Retrying');
   const source = {...failed,retryJobId:'retry'}, retry = {id:'retry',status:'queued'};
   assert.equal(takeRetryStatus(source,[retry]),'Retrying');

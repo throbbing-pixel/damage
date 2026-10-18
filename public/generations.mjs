@@ -11,7 +11,7 @@ export function upscaleState(job, jobs) {
 }
 
 export function canRetryTake(job) {
-  return !job.assetId && !job.retryJobId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status);
+  return !job.retryJobId && (job.status === 'succeeded' || (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status)));
 }
 export function takeIsDimmed(job, watchedThisVisit = new Set()) {
   return Boolean(job.error || ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status) || (job.watchedAt && !job.favorite && !watchedThisVisit.has(job.id)));

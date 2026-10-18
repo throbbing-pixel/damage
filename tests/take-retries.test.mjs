@@ -46,13 +46,30 @@ test('unknown submissions require confirmation and retry failures retain their i
   assert.equal((await f.store.get(f.p.id)).jobs[0].status,'submission_unknown');
   await f.req(`${f.base}/jobs/${f.failed.id}/retry`,{confirmUnknown:true}); assert.equal(calls,1);
 });
-test('rerunning a failed native upscale uses the original draft task, and successful or active takes cannot be rerun', async t => {
+test('rerunning a failed native upscale uses the original draft task, and active takes cannot be rerun', async t => {
   const sent=[]; const f=await fixture(t,async (url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'final-retry'});});
   const p=await f.store.get(f.p.id), source={id:id(),providerId:'original-draft-task',status:'succeeded',assetId:'preview-video',draft:{...defaultDraft(),model:'dreamina-seedance-2-5-260628',draftMode:true,resolution:'480p'},createdAt:new Date().toISOString()};
   p.jobs.push(source); p.jobs[0].sourceDraftJobId=source.id; p.jobs[0].draft={...source.draft,draftMode:false,resolution:'1080p'}; await f.store.save(p);
-  assert.equal((await f.req(`${f.base}/jobs/${source.id}/retry`,{})).status,400);
   const retry=await f.req(`${f.base}/jobs/${f.failed.id}/retry`,{}); assert.equal(retry.status,201);
   assert.equal(retry.data.sourceDraftJobId,source.id); assert.deepEqual(sent[0].content,[{type:'draft_task',draft_task:{id:'original-draft-task'}}]);
   assert.equal((await f.req(`${f.base}/jobs/${retry.data.id}/retry`,{})).status,400);
   assert.equal((await f.req(`${f.base}/jobs/${id()}/retry`,{})).status,404);
+});
+
+test('successful takes can be rerun without changing their video, favorite, watched state or original prompt', async t => {
+  const sent=[]; const f=await fixture(t,async (url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'successful-rerun'});});
+  const p=await f.store.get(f.p.id),source=p.jobs[0];
+  source.status='succeeded'; source.assetId='original-output'; source.favorite=true; source.watchedAt='2026-10-18T10:00:00Z'; delete source.error;
+  source.draft.duration=5; source.draft.resolution='480p';
+  const before=structuredClone(source); await f.store.save(p);
+  const rerun=await f.req(`${f.base}/jobs/${source.id}/retry`,{});
+  assert.equal(rerun.status,201); assert.notEqual(rerun.data.id,source.id);
+  assert.equal(rerun.data.retryOfJobId,source.id); assert.equal(rerun.data.assetId,undefined);
+  assert.equal(rerun.data.draft.duration,5); assert.equal(rerun.data.draft.resolution,'480p');
+  assert.equal(rerun.data.draft.seed,42); assert.equal(sent[0].content[0].text,'Original prompt D4');
+  const saved=await f.store.get(p.id),original=saved.jobs.find(j=>j.id===source.id);
+  for(const key of ['assetId','status','favorite','watchedAt','draft'])assert.deepEqual(original[key],before[key]);
+  assert.deepEqual(saved.draft,p.draft);
+  const repeated=await f.req(`${f.base}/jobs/${source.id}/retry`,{});
+  assert.equal(repeated.data.id,rerun.data.id); assert.equal(sent.length,1);
 });
