@@ -3,7 +3,7 @@
 Damage is a local video prompting studio, named for the Iain M. Banks reference, using Outbreak's dark teal panels, mint controls, typography and compact inspector layout. No runtime dependencies. Node 22+.
 
 ```sh
-git clone https://github.com/secretfeature/Damage.git
+git clone https://github.com/secretfeature/damage.git
 cd Damage
 npm start
 ```
