@@ -1,0 +1,69 @@
+/* Studio design system v1. Product-neutral tokens shared by DAMAGE and future OUTBREAK UI. */
+:root {
+  color-scheme: dark;
+  --studio-canvas: #151618;
+  --studio-panel: #1c1d20;
+  --studio-workspace: #202124;
+  --studio-surface: #2b2c30;
+  --studio-surface-hover: #343539;
+  --studio-media: #101113;
+  --studio-border: #36373c;
+  --studio-border-strong: #55565e;
+  --studio-text: #ededeb;
+  --studio-text-secondary: #a5a6ad;
+  --studio-text-subtle: #8e9098;
+  --studio-accent: #eead79;
+  --studio-accent-hover: #f5c399;
+  --studio-on-accent: #272019;
+  --studio-selection: #34302d;
+  --studio-selection-text: #f4c9a6;
+  --studio-selection-tint: #eead791c;
+  --studio-focus: #eead79;
+  --studio-success: #9ac4aa;
+  --studio-warning: #dfc38c;
+  --studio-danger: #efa3a7;
+  --studio-info: #aabedb;
+  --studio-reference-media: #aabedb;
+  --studio-reference-element: #bfb1db;
+  --studio-reference-role: #d9b59a;
+  --studio-reference-section: #d0c09b;
+  --studio-overlay: #101113b8;
+  --studio-shadow: 0 16px 48px #0006;
+  --studio-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --studio-mono: ui-monospace, SFMono-Regular, monospace;
+  --studio-text-xs: 11px;
+  --studio-text-sm: 12px;
+  --studio-text-base: 13px;
+  --studio-text-reading: 14px;
+  --studio-text-title: 21px;
+  --studio-leading: 1.6;
+  --studio-space-1: 4px;
+  --studio-space-2: 8px;
+  --studio-space-3: 12px;
+  --studio-space-4: 16px;
+  --studio-space-5: 24px;
+  --studio-radius-sm: 4px;
+  --studio-radius: 6px;
+  --studio-radius-lg: 10px;
+  --studio-control-height: 32px;
+  --studio-arrow-width: 7px;
+  --studio-motion: 120ms;
+}
+
+/* Navigation points into the workspace; thumbnail selections use a plain ring. */
+.studio-selection-arrow { position: relative; }
+.studio-selection-arrow[aria-current="true"] {
+  background: var(--studio-surface);
+  border-color: transparent;
+  border-radius: var(--studio-radius) 0 0 var(--studio-radius);
+  box-shadow: none;
+  clip-path: polygon(0 0, calc(100% - var(--studio-arrow-width)) 0, 100% 50%, calc(100% - var(--studio-arrow-width)) 100%, 0 100%);
+}
+.studio-selection-arrow[aria-current="true"]::before {
+  content: ""; position: absolute; inset: 0;
+  background: var(--studio-accent); pointer-events: none;
+  clip-path: polygon(calc(100% - var(--studio-arrow-width)) 0, 100% 50%, calc(100% - var(--studio-arrow-width)) 100%, calc(100% - var(--studio-arrow-width) - 2px) 100%, calc(100% - 2px) 50%, calc(100% - var(--studio-arrow-width) - 2px) 0);
+}
+.studio-selection-arrow[aria-current="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--studio-focus); }
+
+@media (prefers-reduced-motion: reduce) { :root { --studio-motion: 0ms; } }

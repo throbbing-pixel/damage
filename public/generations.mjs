@@ -34,3 +34,28 @@ export function generationPrompt(draft = {}) {
   try { return { text: resolvedPrompt(draft), exact: false }; }
   catch { return { text: [draft.prompt, ...(draft.sections || []).map(s => [s.title, s.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n'), exact: false }; }
 }
+
+// A new iteration retains pinned media and variable values, but cannot write back
+// into the reusable elements that supplied the original take's text.
+export function draftFromTake(job) {
+  const draft = structuredClone(job.draft);
+  draft.promptId = null;
+  delete draft.submittedPrompt;
+  delete draft.resolvedPrompt;
+  for (const alias of draft.assetAliases || []) {
+    alias.elementLinked = false;
+    delete alias.elementSyncPending;
+  }
+  for (const section of draft.sections || []) if (section.elementBindingId) section.elementLinked = false;
+  return draft;
+}
+
+export function selectedTakeId(jobs, currentId) {
+  return jobs.some(job => job.id === currentId) ? currentId : jobs[0]?.id || null;
+}
+
+export function takeNumber(job, jobs) {
+  // Number within the prompt, independently of review filters or list order.
+  const siblings = jobsForPrompt(jobs, job.draft).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return siblings.findIndex(item => item.id === job.id) + 1;
+}

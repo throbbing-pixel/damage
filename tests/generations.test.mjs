@@ -58,3 +58,34 @@ test('generation inspection uses the exact submitted text and expands older snap
   assert.equal(generationPrompt(old).text, 'SOUND\nSing D4.');
   assert.equal(old.sections[0].text, 'Sing {note}.');
 });
+
+test('new iteration preserves pinned input versions and variables without modifying the take', async () => {
+  const { draftFromTake } = await import('../public/generations.mjs');
+  const job = { draft: { promptId: 'original', title: 'Shot', submittedPrompt: 'Executed text', resolvedPrompt: 'Resolved text', seed: 12, variables: [{ name: 'note', value: 'C4' }], reviewCriteria: [{ id: 'pitch', expected: '{note}' }], assetAliases: [{ id: 'voice', source: 'element', assetId: 'media-v2', elementId: 'voice-library', elementVersionId: 'version-2', bindingId: 'binding', elementLinked: true, elementSyncPending: true }], sections: [{ id: 'section', text: 'Use @voice on {note}', elementBindingId: 'binding', elementLinked: true }] } };
+  const before = structuredClone(job), draft = draftFromTake(job);
+  assert.deepEqual(job, before);
+  assert.equal(draft.promptId, null);
+  assert.equal(draft.submittedPrompt, undefined);
+  assert.equal(draft.resolvedPrompt, undefined);
+  assert.equal(draft.assetAliases[0].elementVersionId, 'version-2');
+  assert.equal(draft.assetAliases[0].assetId, 'media-v2');
+  assert.equal(draft.assetAliases[0].elementLinked, false);
+  assert.equal(draft.assetAliases[0].elementSyncPending, undefined);
+  assert.equal(draft.sections[0].elementLinked, false);
+  assert.deepEqual(draft.variables, before.draft.variables);
+  assert.equal(draft.seed, 12);
+  draft.sections[0].text = 'Different performance';
+  assert.equal(job.draft.sections[0].text, 'Use @voice on {note}');
+});
+
+test('selected take survives new arrivals and falls back when filtered out', async () => {
+  const { selectedTakeId, takeNumber } = await import('../public/generations.mjs');
+  const old = { id: 'a', createdAt: '2026-01-01', draft: { promptId: 'p' } };
+  const next = { id: 'b', createdAt: '2026-01-02', draft: { promptId: 'p' } };
+  const other = { id: 'c', createdAt: '2025-01-01', draft: { promptId: 'q' } };
+  assert.equal(selectedTakeId([next, old], 'a'), 'a');
+  assert.equal(selectedTakeId([next], 'a'), 'b');
+  assert.equal(selectedTakeId([], 'a'), null);
+  assert.equal(takeNumber(old, [next, other, old]), 1);
+  assert.equal(takeNumber(next, [next, other, old]), 2);
+});
