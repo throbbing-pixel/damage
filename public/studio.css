@@ -65,6 +65,25 @@ main > .workspace { display: flex; flex-direction: column; min-width: 0; min-hei
 .section-header-actions button { min-height: 26px; background: transparent; border-color: transparent; color: var(--muted); }
 #template-origin { padding: 8px 0 12px; }
 
+/* Section actions follow Studio surfaces, including the revealed insert control. */
+.section-add-bar #add-section,
+.section-divider-insert button,
+.section-insert {
+  background: var(--studio-surface);
+  color: var(--studio-text-secondary);
+  border-bottom-color: var(--studio-border);
+}
+.section-add-bar #add-section:hover,
+.section-add-bar #add-section:focus-visible,
+.section-divider-insert button:hover,
+.section-divider-insert button:focus-visible,
+.section-insert:hover,
+.section-insert:focus-visible {
+  background: var(--studio-surface-hover);
+  color: var(--studio-accent);
+  border-bottom-color: var(--studio-accent);
+}
+
 /* One dock owns the editable prompt references or the selected take's immutable inputs. */
 #prompt-asset-panel { position: static; flex: 0 0 auto; padding: 12px 24px; height: auto; min-height: 0; max-height: min(260px, 36dvh); border: 0; border-top: 1px solid var(--line); background: var(--panel); overflow: hidden; }
 #prompt-asset-panel .panel-heading { margin: 0; gap: 12px; flex-wrap: wrap; }
