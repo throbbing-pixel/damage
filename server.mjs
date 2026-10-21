@@ -1,7 +1,7 @@
 import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
-import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria } from './public/reviews.mjs';
+import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria, reviewDigest } from './public/reviews.mjs';
 import { previewReviewChecklist, projectReviewCriteria } from './lib/review-checklists.mjs';
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
@@ -224,7 +224,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       await work;
     })().catch(error => console.error('Could not persist generation submission:', error));
   }
-  async function createGenerationRetry(project,source,automatic) {
+  async function createGenerationRetry(project,source,automatic,reviewRetry = false) {
     const existing = project.jobs.find(j => j.retryOfJobId === source.id);
     if (existing) return existing;
     const draft = structuredClone(source.draft), provider = source.provider || draft.provider || 'modelark';
@@ -236,7 +236,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       payload = {model:draft.model,content:[{type:'draft_task',draft_task:{id:original.providerId}}],resolution:'1080p',output_format:'mp4',watermark:false};
     } else payload = await payloadFor(draft,project);
     draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,retryOfJobId:source.id,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
+    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || 'Manual rerun',batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
     source.retryJobId = job.id; source.retriedAt = job.createdAt; delete source.nextRetryAt; delete source.autoRetryError;
     project.jobs.unshift(job); await store.save(project); scheduleSubmission(project.id,job,payload); return job;
   }
@@ -713,9 +713,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const existing = project.jobs.find(j => j.retryOfJobId === source.id);
         if (existing) return json(res, existing);
         assert(source.status === 'succeeded' || (!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status)), 'Only completed or unsuccessful generation requests can be rerun.');
-        const { confirmUnknown = false } = await jsonBody(req);
+        const { confirmUnknown = false, reviewRetry = false } = await jsonBody(req);
+        assert(typeof reviewRetry === 'boolean', 'Invalid review retry option.');
+        if (reviewRetry) assert(source.overallReview === 'fail', 'This take is no longer marked failed overall.', 409);
         assert(source.status !== 'submission_unknown' || confirmUnknown === true, 'Check the provider console and confirm before rerunning an unconfirmed submission.', 409);
-        const job = await createGenerationRetry(project,source,false);
+        const job = await createGenerationRetry(project,source,false,reviewRetry);
         return json(res, job, 201);
       }
       if (parts[3] === 'jobs' && parts[5] === 'analyze-pitch' && parts.length === 6 && req.method === 'POST') {
@@ -736,7 +738,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'jobs' && parts.length === 6 && parts[5] === 'review') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
-        if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '' });
+        if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '', overallReview: job.overallReview || null });
         if (req.method === 'PATCH') {
           const input = await jsonBody(req), result = reviewPatch(job, input);
           job.reviewCriteria ||= criteriaFor(job); job.reviews ||= {}; job.reviews[input.criterionId] = result;
@@ -746,7 +748,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts[3] === 'jobs' && parts.length === 5 && req.method === 'PATCH') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         const patch = await jsonBody(req);
-        assert(Object.keys(patch).length && Object.keys(patch).every(key => key === 'notes' ? typeof patch.notes === 'string' && patch.notes.length <= 20000 : ['favorite', 'watched'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
+        assert(Object.keys(patch).length && Object.keys(patch).every(key => key === 'overallReview' ? [null, 'pass', 'fail'].includes(patch.overallReview) : key === 'notes' ? typeof patch.notes === 'string' && patch.notes.length <= 20000 : ['favorite', 'watched'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
+        if (Object.hasOwn(patch, 'overallReview')) job.overallReview = patch.overallReview;
         if (patch.notes !== undefined) job.notes = patch.notes;
         if (patch.favorite !== undefined) job.favorite = patch.favorite;
         if (patch.watched !== undefined) { assert(job.assetId, 'This take is not available to watch.'); job.watchedAt = patch.watched ? new Date().toISOString() : null; }

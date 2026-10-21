@@ -105,3 +105,26 @@ test('unfinished takes are muted and status tones distinguish progress and outco
   assert.equal(takeStatusTone({status:'failed'},'Retry scheduled'),'warning');
   assert.equal(takeStatusTone({status:'failed'},'Retry limit reached'),'danger');
 });
+
+test('generation groups retain batch identity across retries and count explicit overall reviews separately from errors', async () => {
+  const { generationGroups } = await import('../public/generations.mjs');
+  const jobs = [
+    {id:'old',batchId:'old-batch',createdAt:'2026-01-01',status:'failed',overallReview:'fail'},
+    {id:'new',batchId:'new-batch',createdAt:'2026-01-02',status:'running'},
+    {id:'retry',retryOfJobId:'old',createdAt:'2026-01-03',status:'succeeded',overallReview:'pass'},
+    {id:'legacy',createdAt:'2025-01-01',status:'succeeded'}
+  ];
+  const groups = generationGroups(jobs);
+  assert.deepEqual(groups.map(g=>g.id),['new-batch','old-batch','earlier-takes']);
+  assert.equal(groups[0].running,1);assert.equal(groups[1].passed,1);assert.equal(groups[1].failed,1);assert.equal(groups[1].errors,1);
+  assert.equal(generationGroups([jobs[2]],jobs)[0].id,'old-batch');
+});
+
+test('review batch reruns target only failed leaf attempts and preserve attempt numbers', async () => {
+  const { reviewRetryCandidates, takeAttempt } = await import('../public/generations.mjs');
+  const first={id:'one',overallReview:'fail',status:'succeeded',retryJobId:'two'}, second={id:'two',retryOfJobId:'one',overallReview:'fail',status:'succeeded'};
+  const jobs=[first,second,{id:'pass',overallReview:'pass',status:'succeeded'},{id:'running',overallReview:'fail',status:'running'}];
+  assert.deepEqual(reviewRetryCandidates(jobs).map(j=>j.id),['two']);
+  assert.equal(takeAttempt(first,jobs),1);assert.equal(takeAttempt(second,jobs),2);
+  assert.deepEqual(reviewRetryCandidates([first],jobs),[]);
+});

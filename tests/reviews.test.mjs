@@ -102,3 +102,33 @@ test('checklist can apply to only the selected generation and preview tokens bin
   assert.equal((await f.req(route,{jobId:'another-project-generation'})).status,404);
   assert.equal((await f.req(route,{jobId:[]})).status,400);
 });
+
+test('overall result persists independently, can be cleared, and rejects invalid values', async t => {
+  const f=await fixture(t), path=`${f.base}/jobs/${f.p.jobs[0].id}`;
+  const saved=await f.req(path,{overallReview:'pass'},'PATCH');assert.equal(saved.status,200);assert.equal(saved.data.overallReview,'pass');assert.equal(saved.data.notes,'Keep these notes');
+  const review=await f.req(path+'/review',undefined,'GET');assert.equal(review.data.overallReview,'pass');
+  assert.equal((await f.req(path,{overallReview:'maybe'},'PATCH')).status,400);
+  assert.equal((await f.req(path,{overallReview:null},'PATCH')).data.overallReview,null);
+  assert.equal((await f.store.get(f.p.id)).jobs[0].overallReview,null);
+});
+test('unified notes expose prior comments and automatic pitch evidence without modifying user notes', async () => {
+  const { generationNotes } = await import('../public/reviews.mjs');
+  const job={notes:'My note',reviewCriteria:criteria,reviews:{pitch:{comment:'A little sharp'}},pitchAnalyses:[{id:'run',status:'fail',targetNote:'C4',measuredNote:'D4',matchPercent:12,voicedCoveragePercent:90,reason:'Sufficient evidence'}]};
+  const notes=generationNotes(job).join('\n');assert.match(notes,/A little sharp/);assert.match(notes,/12% match/);assert.match(notes,/measured D4/);assert.match(notes,/Sufficient evidence/);assert.equal(job.notes,'My note');
+});
+
+test('review digest names passed, failed, scored and pending checks including automated evidence', async () => {
+  const { reviewDigest } = await import('../public/reviews.mjs');
+  const job={assetId:'video',reviewCriteria:[{id:'a',name:'Pitch',type:'binary'},{id:'b',name:'Vowel',type:'binary'},{id:'c',name:'Quality',type:'score'},{id:'d',name:'Timing',type:'binary'}],reviews:{b:{value:'pass'},c:{value:3},d:{value:'uncertain'}},pitchAnalyses:[{criterionId:'a',assetId:'video',status:'fail'}]};
+  assert.deepEqual(reviewDigest(job),{pass:['Vowel'],fail:['Pitch (automatic)'],scores:['Quality: 3/5'],pending:['Timing (can’t tell)']});
+});
+
+test('failed-review reruns capture the reason, retain the batch, and replay without duplication', async t => {
+  const f=await fixture(t), p=await f.store.get(f.p.id), source=p.jobs[0];
+  source.overallReview='fail';source.batchId='review-batch';source.notes='Wrong vowel at opening';source.reviewCriteria=criteria;source.reviews={pitch:{value:'fail',comment:'Sharp'}};await f.store.save(p);
+  const path=`${f.base}/jobs/${source.id}/retry`;
+  const result=await f.req(path,{reviewRetry:true});assert.equal(result.status,201);assert.equal(result.data.batchId,'review-batch');assert.match(result.data.retryReason,/Wrong vowel at opening/);assert.match(result.data.retryReason,/Correct note/);assert.equal(result.data.overallReview,undefined);
+  const again=await f.req(path,{reviewRetry:true});assert.equal(again.data.id,result.data.id);
+  const invalid=await f.req(`${f.base}/jobs/${p.jobs[1].id}/retry`,{reviewRetry:true});assert.equal(invalid.status,409);
+  for(let i=0;i<30;i++){const latest=await f.store.get(p.id);if(latest.jobs.find(j=>j.id===result.data.id)?.status!=='submitting')break;await new Promise(r=>setTimeout(r,10));}
+});

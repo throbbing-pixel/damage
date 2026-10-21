@@ -37,7 +37,7 @@ export function effectiveReview(job, id) {
 }
 export function reviewSummary(job) {
   const criteria = criteriaFor(job);
-  if (!criteria.length) return 'No checklist';
+  if (!criteria.length) return overallReview(job) ? `Overall ${overallReview(job)}` : 'No checklist';
   let failed = 0, passed = 0, unreviewed = 0, uncertain = 0;
   const scores = [];
   for (const c of criteria) {
@@ -48,13 +48,38 @@ export function reviewSummary(job) {
     else if (value === 'pass') passed++;
     else scores.push(`${c.name} ${value}/5`);
   }
-  return [failed && `${failed} failed`, passed && `${passed} passed`, unreviewed && `${unreviewed} unreviewed`, uncertain && `${uncertain} can’t tell`, ...scores].filter(Boolean).join(' · ');
+  return [overallReview(job) && `Overall ${overallReview(job)}`, failed && `${failed} failed`, passed && `${passed} passed`, unreviewed && `${unreviewed} unreviewed`, uncertain && `${uncertain} can’t tell`, ...scores].filter(Boolean).join(' · ');
 }
 export function matchesReviewFilter(job, filter) {
   const criteria = criteriaFor(job);
   if (!filter) return true;
+  if (filter === 'unreviewed' && overallReview(job)) return false;
+  if (filter === 'failed' && overallReview(job) === 'fail') return true;
   if (filter === 'unreviewed') return !criteria.length || criteria.some(c => effectiveReview(job,c.id).value == null);
   if (filter === 'failed') return criteria.some(c => effectiveReview(job,c.id).value === 'fail');
   if (filter.startsWith('criterion:')) return effectiveReview(job,filter.slice(10)).value === 'fail';
   return true;
+}
+
+export function overallReview(job) { return ['pass', 'fail'].includes(job.overallReview) ? job.overallReview : null; }
+export function generationNotes(job) {
+  const notes = [];
+  for (const [id, review] of Object.entries(job.reviews || {})) if (review.comment) notes.push(`${criteriaFor(job).find(c => c.id === id)?.name || id}: ${review.comment}`);
+  for (const run of job.pitchAnalyses || []) {
+    notes.push(`Pitch analysis · ${run.createdAt || ''} · ${run.status}${run.targetNote ? ` · target ${run.targetNote}` : ''}${run.measuredNote ? ` · measured ${run.measuredNote}` : ''}${run.matchPercent != null ? ` · ${run.matchPercent}% match` : ''}${run.voicedCoveragePercent != null ? ` · ${run.voicedCoveragePercent}% voiced` : ''}${run.reason ? ` · ${run.reason}` : ''}${run.error ? ` · ${run.error}` : ''}${run.notes ? ` · ${typeof run.notes === 'string' ? run.notes : JSON.stringify(run.notes)}` : ''}`);
+  }
+  for (const [id, error] of Object.entries(job.pitchSetupErrors || {})) notes.push(`Pitch setup (${id}): ${error}`);
+  return notes;
+}
+
+export function reviewDigest(job) {
+  const groups = { pass: [], fail: [], scores: [], pending: [] };
+  for (const criterion of criteriaFor(job)) {
+    const result = effectiveReview(job, criterion.id), value = result.value;
+    const label = criterion.name + (result.automated ? ' (automatic)' : '');
+    if (value === 'pass' || value === 'fail') groups[value].push(label);
+    else if (typeof value === 'number') groups.scores.push(`${label}: ${value}/5`);
+    else groups.pending.push(label + (value === 'uncertain' ? ' (can’t tell)' : ''));
+  }
+  return groups;
 }

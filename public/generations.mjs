@@ -1,3 +1,4 @@
+import { overallReview } from './reviews.mjs';
 import { resolvedPrompt } from './variables.mjs';
 
 export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
@@ -72,4 +73,41 @@ export function takeNumber(job, jobs) {
   // Number within the prompt, independently of review filters or list order.
   const siblings = jobsForPrompt(jobs, job.draft).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   return siblings.findIndex(item => item.id === job.id) + 1;
+}
+
+export function generationGroups(jobs, allJobs = jobs) {
+  const byId = new Map(allJobs.map(j => [j.id, j])), groups = new Map();
+  const batchFor = job => {
+    const seen = new Set();
+    while (job && !seen.has(job.id)) {
+      seen.add(job.id); if (job.batchId) return job.batchId;
+      job = byId.get(job.retryOfJobId || job.sourceDraftJobId);
+    }
+    return null;
+  };
+  for (const job of jobs) {
+    const id = batchFor(job) || 'earlier-takes';
+    if (!groups.has(id)) groups.set(id, { id, jobs: [], createdAt: job.createdAt || '' });
+    const group = groups.get(id); group.jobs.push(job);
+    if ((job.createdAt || '') < group.createdAt) group.createdAt = job.createdAt;
+  }
+  return [...groups.values()].sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(group => ({...group,
+    passed: group.jobs.filter(j => overallReview(j) === 'pass').length,
+    failed: group.jobs.filter(j => overallReview(j) === 'fail').length,
+    errors: group.jobs.filter(j => j.error || ['failed','expired','submission_unknown'].includes(j.status)).length,
+    running: group.jobs.filter(j => ['queued','running','submitting'].includes(j.status)).length
+  }));
+}
+
+export function reviewRetryCandidates(jobs, allJobs = jobs) {
+  return jobs.filter(job => job.overallReview === 'fail' && job.status !== 'submission_unknown' && canRetryTake(job) && !allJobs.some(other => other.retryOfJobId === job.id));
+}
+export function takeAttempt(job, jobs) {
+  let count = 1; const seen = new Set([job.id]);
+  while (job.retryOfJobId) {
+    const parent = jobs.find(j => j.id === job.retryOfJobId);
+    if (!parent || seen.has(parent.id)) break;
+    seen.add(parent.id); count++; job = parent;
+  }
+  return count;
 }
