@@ -563,3 +563,5 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-variable-values dl>div{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,3fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--studio-border)}
 #generation-variable-values dt{color:var(--studio-reference-element);font-family:ui-monospace,monospace;overflow-wrap:anywhere}
 #generation-variable-values dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#jobs .take-input-change,#generation-history-list .take-input-change{display:inline-block;margin-left:6px;color:var(--studio-accent);font-weight:600}

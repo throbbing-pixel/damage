@@ -254,6 +254,29 @@ export function promptVersionSummary(job, jobs) {
   return result;
 }
 
+// Compare recorded inputs with the immediately preceding take of this prompt.
+export function takeInputChanges(job, jobs) {
+  if (!job) return [];
+  const group = promptsInGeneration(jobs).find(p=>[p.current,...p.previous].some(j=>j.id === job.id));
+  const ordered = group ? [group.current,...group.previous] : [], index = ordered.findIndex(j=>j.id === job.id);
+  const previous = ordered[index+1];
+  if (index < 0 || !previous) return [];
+  const before = previous.draft, after = job.draft, changes = [];
+  const values = draft => new Map((draft.variables || []).map(v=>[v.name,v.value || v.defaultValue || '']));
+  const oldValues = values(before), newValues = values(after);
+  for (const name of [...new Set([...oldValues.keys(),...newValues.keys()])].sort()) {
+    if (oldValues.get(name) !== newValues.get(name)) changes.push(`{${name}}: ${oldValues.has(name) ? JSON.stringify(oldValues.get(name)) : '(not set)'} → ${newValues.has(name) ? JSON.stringify(newValues.get(name)) : '(removed)'}`);
+  }
+  const text = draft => JSON.stringify([draft.prompt || '',(draft.sections || []).map(s=>[s.title || '',s.text || '']),(draft.referenceRoles || []).map(r=>r.snippet || '')]);
+  if (text(before) !== text(after) || (!changes.length && generationPrompt(before).text !== generationPrompt(after).text)) changes.push('Prompt text changed');
+  const references = draft => JSON.stringify(draft.assetAliases?.length ? draft.assetAliases.map(a=>[a.id,a.source,a.assetId || a.url || '',a.mediaType || '']) : draft.references || []);
+  if (references(before) !== references(after)) changes.push('Reference assets changed');
+  for (const key of ['provider','model','duration','resolution','ratio','audio','seed','draftMode']) {
+    if (before[key] !== after[key]) changes.push(`${key}: ${String(before[key] ?? '(not recorded)')} → ${String(after[key] ?? '(not recorded)')}`);
+  }
+  return changes;
+}
+
 export function sortPromptGenerationSections(prompts, key = 'title', direction = 1) {
   const order = ['Running','Error','Failed review','Need review','Succeeded'];
   return sortGenerationPrompts(prompts,key,direction).sort((a,b) => order.indexOf(promptGenerationSummary(a).label) - order.indexOf(promptGenerationSummary(b).label));

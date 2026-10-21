@@ -291,3 +291,22 @@ test('version outcome counts isolate prompt, template family and version and exc
   const legacy={id:'legacy',status:'succeeded',overallReview:'pass',draft:{promptId:'p'}};
   assert.deepEqual(promptVersionSummary(legacy,[...jobs,legacy]),{succeeded:1,failed:0,errors:0});
 });
+
+test('take change markers compare recorded inputs with the preceding take independently of template versions', async () => {
+  const {takeInputChanges}=await import('../public/generations.mjs');
+  const draft={promptId:'p',title:'Singer',templateSource:{version:15},prompt:'Sing {note}',variables:[{name:'note',value:'C4',defaultValue:'B3'}],sections:[{id:'one',title:'Vocal',text:'Ahh'}],assetAliases:[{id:'voice',source:'local',assetId:'voice-a'}],duration:5};
+  const first={id:'a',createdAt:'2026-10-20',draft},same={id:'b',createdAt:'2026-10-21',draft:structuredClone(draft),overallReview:'fail'};
+  assert.deepEqual(takeInputChanges(first,[first,same]),[]);
+  assert.deepEqual(takeInputChanges(same,[first,same]),[]);
+  const changed={id:'c',createdAt:'2026-10-22',draft:structuredClone(draft)};
+  changed.draft.variables[0].value='D4';
+  assert.deepEqual(takeInputChanges(changed,[first,same,changed]),['{note}: "C4" → "D4"']);
+  changed.draft.sections[0].text='Sustain ahh';changed.draft.assetAliases[0].assetId='voice-b';changed.draft.duration=4;
+  assert.deepEqual(takeInputChanges(changed,[first,same,changed]),['{note}: "C4" → "D4"','Prompt text changed','Reference assets changed','duration: 5 → 4']);
+  const other={id:'d',createdAt:'2026-10-23',draft:{...draft,promptId:'other'}};
+  assert.deepEqual(takeInputChanges(other,[first,same,changed,other]),[]);
+  const next={id:'e',createdAt:'2026-10-24',draft:structuredClone(changed.draft)};
+  next.draft.title='Renamed';next.draft.sections[0].id='new-section-id';next.draft.templateSource.version=16;
+  assert.deepEqual(takeInputChanges(next,[next,other,changed,same,first]),[]);
+  assert.equal(takeInputChanges(null,[]).length,0);
+});
