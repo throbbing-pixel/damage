@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jobsForPrompt, upscaleState } from '../public/generations.mjs';
+import { jobsForPrompt, jobsForActivePrompts, upscaleState } from '../public/generations.mjs';
+test('active prompt generations exclude archived, deleted and missing prompts while retaining renamed snapshots', () => {
+  const prompts = [{id:'active',name:'New name'},{id:'archived',name:'Archived',archivedAt:'now'},{id:'deleted',name:'Deleted',deletedAt:'now'}];
+  const jobs = [
+    {id:'renamed',draft:{promptId:'active',title:'Old name'}},
+    {id:'archived',draft:{promptId:'archived',title:'New name'}},
+    {id:'deleted',draft:{promptId:'deleted',title:'Deleted'}},
+    {id:'missing',draft:{promptId:'missing',title:'New name'}},
+    {id:'legacy-active',draft:{title:'New name'}},
+    {id:'legacy-archived',draft:{title:'Archived'}}
+  ];
+  assert.deepEqual(jobsForActivePrompts(jobs,prompts).map(j=>j.id),['renamed','legacy-active']);
+  assert.deepEqual(jobsForActivePrompts(jobs,[]),[]);
+  assert.equal(jobs.length,6);
+});
 test('generations follow prompt IDs across renames, with a title fallback only for legacy jobs', () => {
   const jobs = [{id:'one',draft:{promptId:'a',title:'Old name'}},{id:'two',draft:{promptId:'b',title:'New name'}},{id:'legacy',draft:{title:'New name'}}];
   assert.deepEqual(jobsForPrompt(jobs,{promptId:'a',title:'New name'}).map(j=>j.id), ['one','legacy']);

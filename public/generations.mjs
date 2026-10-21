@@ -1,5 +1,12 @@
 import { overallReview, reviewDigest, criteriaFor } from './reviews.mjs';
 import { resolvedPrompt } from './variables.mjs';
+import { isActivePrompt } from './project-prompts.mjs';
+
+export function jobsForActivePrompts(jobs, prompts) {
+  const active = prompts.filter(isActivePrompt);
+  const ids = new Set(active.map(prompt => prompt.id)), names = new Set(active.map(prompt => prompt.name));
+  return jobs.filter(job => job.draft.promptId ? ids.has(job.draft.promptId) : names.has(job.draft.title));
+}
 
 export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
   if (allProject) return [...jobs];
