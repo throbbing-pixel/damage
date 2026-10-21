@@ -84,3 +84,16 @@ test('template text review shows exact edited, added, removed and renamed conten
   assert.equal(templateTextDiff(local, null)[0].status, 'Added');
   assert.equal(templateTextDiff({ sections: [...version.draft.sections].reverse() }, version)[0].title, 'Section order');
 });
+
+test('word diff highlights changed words and preserves exact source text', async () => {
+  const { highlightTextDiff } = await import('../public/prompt-drafts.mjs');
+  for (const [before, after] of [['Sing softly on C4.', 'Sing clearly on D4.'], ['', '<ah> {note}'], ['Remove me', ''], ['Same\ntext', 'Same\ntext'], ['ɑː on C4', 'ɑː on D4'], ['word '.repeat(1200), 'word '.repeat(1200) + 'new']]) {
+    const result = highlightTextDiff(before, after);
+    assert.equal(result.before.map(s => s.text).join(''), before);
+    assert.equal(result.after.map(s => s.text).join(''), after);
+  }
+  const result = highlightTextDiff('Sing softly on C4.', 'Sing clearly on D4.');
+  assert.deepEqual(result.before.filter(s => s.changed).map(s => s.text), ['softly', 'C4']);
+  assert.deepEqual(result.after.filter(s => s.changed).map(s => s.text), ['clearly', 'D4']);
+  assert.deepEqual(highlightTextDiff('Same', 'Same').after, [{text:'Same',changed:false}]);
+});

@@ -68,3 +68,36 @@ export function templateTextDiff(draft, version) {
   if (order.some((n, i) => i > 0 && n < order[i - 1])) result.push({ title: 'Section order', before: originals.map(s => s.title || 'Untitled section').join(' → '), after: (draft.sections || []).map(s => s.title || 'Untitled section').join(' → ') });
   return result;
 }
+
+// Word-level comparison preserves whitespace and punctuation exactly. Bound the
+// matrix for very long sections, where a common-prefix/suffix diff stays cheap.
+export function highlightTextDiff(before, after) {
+  const tokenize = text => text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) || [];
+  const a = tokenize(before), b = tokenize(after), left = [], right = [];
+  const append = (list, text, changed) => {
+    if (!text) return;
+    if (list.at(-1)?.changed === changed) list.at(-1).text += text;
+    else list.push({ text, changed });
+  };
+  if (a.length * b.length > 1000000) {
+    let start = 0, end = 0;
+    while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
+    while (end < Math.min(a.length, b.length) - start && a[a.length - end - 1] === b[b.length - end - 1]) end++;
+    for (const [tokens, output] of [[a, left], [b, right]]) {
+      append(output, tokens.slice(0, start).join(''), false);
+      append(output, tokens.slice(start, tokens.length - end).join(''), true);
+      append(output, end ? tokens.slice(-end).join('') : '', false);
+    }
+  } else {
+    const rows = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+      rows[i][j] = a[i] === b[j] ? rows[i + 1][j + 1] + 1 : Math.max(rows[i + 1][j], rows[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) { append(left, a[i++], false); append(right, b[j++], false); }
+      else if (i < a.length && (j === b.length || rows[i + 1][j] >= rows[i][j + 1])) append(left, a[i++], true);
+      else append(right, b[j++], true);
+    }
+  }
+  return { before: left, after: right };
+}

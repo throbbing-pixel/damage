@@ -1,5 +1,5 @@
 import { composeNotebookSections } from './prompt-state.mjs';
-import { captureTemplateSource, savedTemplateDiffers, templateContentChanges, templateTextDiff } from './prompt-drafts.mjs';
+import { captureTemplateSource, savedTemplateDiffers, templateContentChanges, templateTextDiff, highlightTextDiff } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
@@ -139,10 +139,17 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       const item = document.createElement('section'); item.className = 'template-text-change';
       const title = document.createElement('h4'); title.textContent = `${change.status || 'Changed'} · ${change.title}`; item.append(title);
       const sides = document.createElement('div'); sides.className = 'template-diff-sides';
-      for (const [label, text, oldTitle] of [['Before', change.before, change.beforeTitle], ['Saving', change.after, null]]) {
+      const highlighted = highlightTextDiff(change.before, change.after);
+      for (const [label, text, oldTitle, segments] of [['Before', change.before, change.beforeTitle, highlighted.before], ['Saving', change.after, null, highlighted.after]]) {
         const side = document.createElement('div');
         const caption = document.createElement('strong'); caption.textContent = label + (oldTitle && oldTitle !== change.title ? ` · ${oldTitle}` : '');
-        const body = document.createElement('pre'); body.textContent = text || '(empty)';
+        const body = document.createElement('pre');
+        body.className = label === 'Before' ? 'template-diff-before' : 'template-diff-after';
+        if (!text) body.textContent = '(empty)';
+        for (const segment of segments) {
+          const span = document.createElement(segment.changed ? 'mark' : 'span');
+          span.textContent = segment.text; body.append(span);
+        }
         side.append(caption, body); sides.append(side);
       }
       item.append(sides); diffPanel.append(item);
