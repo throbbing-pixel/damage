@@ -89,3 +89,19 @@ test('selected take survives new arrivals and falls back when filtered out', asy
   assert.equal(takeNumber(old, [next, other, old]), 1);
   assert.equal(takeNumber(next, [next, other, old]), 2);
 });
+
+test('unfinished takes are muted and status tones distinguish progress and outcomes', async () => {
+  const { takeIsDimmed, takeStatusTone } = await import('../public/generations.mjs');
+  for (const status of ['submitting', 'queued', 'running']) {
+    assert.equal(takeIsDimmed({status}), true);
+    assert.equal(takeStatusTone({status}), 'info');
+  }
+  assert.equal(takeStatusTone({status:'succeeded'}),'success');
+  assert.equal(takeStatusTone({status:'failed'}),'danger');
+  assert.equal(takeStatusTone({status:'submission_unknown'}),'warning');
+  assert.equal(takeStatusTone({status:'cancelled'}),'neutral');
+  assert.equal(takeStatusTone({status:'failed'},'Retrying (1/2)'),'info');
+  assert.equal(takeStatusTone({status:'failed'},'Retried'),'success');
+  assert.equal(takeStatusTone({status:'failed'},'Retry scheduled'),'warning');
+  assert.equal(takeStatusTone({status:'failed'},'Retry limit reached'),'danger');
+});

@@ -16,7 +16,18 @@ export function canRetryTake(job) {
   return !job.retryJobId && (job.status === 'succeeded' || (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status)));
 }
 export function takeIsDimmed(job, watchedThisVisit = new Set()) {
-  return Boolean(job.error || ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status) || (job.watchedAt && !job.favorite && !watchedThisVisit.has(job.id)));
+  return Boolean(['submitting', 'queued', 'running'].includes(job.status) || job.error || ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status) || (job.watchedAt && !job.favorite && !watchedThisVisit.has(job.id)));
+}
+export function takeStatusTone(job, retryStatus = '') {
+  if (/unconfirmed|scheduled/i.test(retryStatus)) return 'warning';
+  if (/failed|stopped|limit reached/i.test(retryStatus)) return 'danger';
+  if (/^Retrying/i.test(retryStatus)) return 'info';
+  if (retryStatus === 'Retried') return 'success';
+  if (job.status === 'submission_unknown' || job.status === 'expired') return 'warning';
+  if (job.error || job.status === 'failed') return 'danger';
+  if (job.status === 'succeeded') return 'success';
+  if (['submitting', 'queued', 'running'].includes(job.status)) return 'info';
+  return 'neutral';
 }
 export function takeRetryStatus(job, jobs, pending = false) {
   if (pending) return 'Retrying';

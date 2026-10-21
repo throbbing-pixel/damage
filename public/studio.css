@@ -295,3 +295,13 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .template-diff-sides mark{color:inherit;border-radius:2px;padding:1px 0;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .template-diff-before mark{background:rgba(235,144,100,.24);text-decoration:line-through;text-decoration-color:rgba(255,189,148,.7)}
 .template-diff-after mark{background:rgba(117,205,163,.25);box-shadow:0 1px 0 rgba(117,205,163,.6)}
+
+/* Subdue unfinished takes while keeping their progress readable. */
+#jobs .generation-row.deemphasized .take-select{opacity:1}
+#jobs .generation-row.deemphasized .take-select> :not(.take-status-line){opacity:.48;transition:opacity .15s}
+#jobs .generation-row.deemphasized:hover .take-select>*,#jobs .generation-row.deemphasized:focus-within .take-select>*{opacity:1}
+#jobs .take-status{display:inline-block;font-size:inherit;color:var(--muted);padding:2px 6px;border-radius:3px;background:var(--studio-surface)}
+#jobs .take-status[data-tone="info"]{color:var(--studio-info);background:color-mix(in srgb,var(--studio-info) 12%,transparent)}
+#jobs .take-status[data-tone="success"]{color:var(--studio-success);background:color-mix(in srgb,var(--studio-success) 12%,transparent)}
+#jobs .take-status[data-tone="warning"]{color:var(--studio-warning);background:color-mix(in srgb,var(--studio-warning) 12%,transparent)}
+#jobs .take-status[data-tone="danger"]{color:var(--studio-danger);background:color-mix(in srgb,var(--studio-danger) 12%,transparent)}
