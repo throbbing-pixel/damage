@@ -167,3 +167,5 @@ Binary checklist criteria support `failOverallOnFail: true`. Configure it indepe
 Review cells use green Passed and red Failed badges, which remain legible on muted takes. Prior attempts never become the current prompt status.
 
 Workspace tabs sit at the top; the editable prompt title, Variables, Templates and Generate video controls live inside Prompt Composer. Generation completion sounds are configured from the header’s App settings button and remain enabled by default.
+
+App settings includes Pause live updates, a browser-local preference that suspends generation, analysis and connection polling, including focus-triggered refreshes. Explicit actions and autosaves remain available; server-side generation and analysis continue. Uncheck to resume.

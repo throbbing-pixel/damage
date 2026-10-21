@@ -3,7 +3,7 @@ import { pitchDefaults } from './pitch-settings.mjs';
 import { criteriaFor, reviewSummary, validateCriteria, effectiveReview, generationNotes, reviewDigest } from './reviews.mjs';
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createReviewUI({ context, api, refresh, toast, changed }) {
+export function createReviewUI({ context, api, refresh, toast, changed, updatesPaused = () => false, backgroundRefresh = refresh }) {
   let shown = '', checklist = [], owner, preview, applyScope = {}, currentJobId, queue = Promise.resolve();
   const timers = new Map(), revisions = new Map();
   function save(job, criterionId, patch, status) {
@@ -112,12 +112,13 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
   function setup() {
     let refreshingAnalysis = false, lastAutoPoll = 0;
     setInterval(async () => {
+      if (updatesPaused()) return;
       const project = context().project;
       const pending = project?.jobs.some(j => (j.pitchAnalyses || []).some(r => ['queued','running'].includes(r.status)));
       const automatic = project?.reviewCriteria?.some(c => c.evaluator?.automatic) && Date.now() - lastAutoPoll >= 5000;
       if (refreshingAnalysis || !project || (!pending && !automatic)) return;
       lastAutoPoll = Date.now();
-      refreshingAnalysis = true; try { await refresh(project.id); } catch(error) { toast(error.message,true); } finally { refreshingAnalysis = false; }
+      refreshingAnalysis = true; try { await backgroundRefresh(project.id); } catch(error) { toast(error.message,true); } finally { refreshingAnalysis = false; }
     },2000);
     $('add-review-criterion').onclick = () => editor([...readEditor(), { id: crypto.randomUUID(), name: '', type: 'binary', expected: '', guidance: '' }]);
     $('singer-review-criteria').onclick = () => {

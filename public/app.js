@@ -15,6 +15,7 @@ let projects = [], project = null, config, folder = 'elements', selected = null,
 let workspaceMode = 'composer';
 const watchedThisVisit = new Set(), retryingJobs = new Set();
 const generationSounds = createGenerationSounds();
+let liveUpdatesPaused = localStorage.getItem('damage-pause-live-updates') === 'true';
 let selectedJob = null, generationViewerKey = '';
 let selectedElement = null, selectedHumanAsset = null;
 let referenceResizeObserver;
@@ -39,7 +40,7 @@ const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promp
     storeWindowDraft(); renderSidebar();
   }, applyTemplate: version => variableUI.applyActiveTemplate(version)
 });
-const reviewUI = createReviewUI({ context: () => ({ project, jobId: selectedJob }), api, refresh: id => refreshProject(id), toast, changed: () => renderJobs() });
+const reviewUI = createReviewUI({ context: () => ({ project, jobId: selectedJob }), api, refresh: id => refreshProject(id), backgroundRefresh: id => refreshProject(id, { background: true }), updatesPaused: () => liveUpdatesPaused, toast, changed: () => renderJobs() });
 const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
   let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
   for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);
@@ -815,9 +816,10 @@ async function selectProject(id) {
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
-async function refreshProject(id = project?.id) {
-  if (!id) return;
+async function refreshProject(id = project?.id, { background = false } = {}) {
+  if (!id || (background && liveUpdatesPaused)) return;
   const fresh = await api(projectUrl('', id)); fresh.prompts ||= [];
+  if (background && liveUpdatesPaused) return;
   projects = projects.map(p => p.id === id ? fresh : p);
   if (project?.id === id) { generationSounds.observe(id, fresh.jobs || []); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); variableUI.render(); }
 }
@@ -851,7 +853,7 @@ function updateMentions(input, menu) {
   menu.hidden = !match;
   menu.innerHTML = match ? project.draft.assetAliases.filter(a => a.id.startsWith(match[1])).map(a => `<button data-section-mention="${escape(a.id)}">@${escape(a.id)}</button>`).join('') || '<p class="hint">Attach an asset on the right to use its @ID.</p>' : '';
 }
-async function refreshJob(id, projectId = project.id) { await api(projectUrl(`/jobs/${id}/refresh`, projectId), 'POST', {}); await refreshProject(projectId); }
+async function refreshJob(id, projectId = project.id, options = {}) { await api(projectUrl(`/jobs/${id}/refresh`, projectId), 'POST', {}); await refreshProject(projectId, options); }
 
 function applyConnectionState(nextConfig) {
   const changed = config && config.connected !== nextConfig.connected;
@@ -872,8 +874,9 @@ function applyConnectionState(nextConfig) {
   renderGenerate();
   if (changed) toast(config.connected ? 'Video service connected.' : 'No video service is currently connected.', !config.connected);
 }
-async function refreshConnection() {
-  try { applyConnectionState(await api('/api/config')); }
+async function refreshConnection({ background = false } = {}) {
+  if (background && liveUpdatesPaused) return;
+  try { const next = await api('/api/config'); if (!background || !liveUpdatesPaused) applyConnectionState(next); }
   catch (error) {
     $('connection-label').textContent = 'Unavailable';
     $('provider-state').textContent = 'Damage cannot reach its local server. Reload after restarting it.';
@@ -1383,6 +1386,10 @@ function finderTarget(node) {
 async function start() {
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   $('open-app-settings').onclick = () => $('app-settings-dialog').showModal();
+  const updatePauseControl = () => { $('pause-live-updates').checked = liveUpdatesPaused; $('open-app-settings').title = liveUpdatesPaused ? 'App settings · live updates paused' : 'App settings'; };
+  updatePauseControl();
+  $('pause-live-updates').onchange = e => { liveUpdatesPaused = e.target.checked; localStorage.setItem('damage-pause-live-updates', String(liveUpdatesPaused)); updatePauseControl(); };
+  window.addEventListener('storage', e => { if (e.key === 'damage-pause-live-updates') { liveUpdatesPaused = e.newValue === 'true'; updatePauseControl(); } });
   $('generation-sounds').checked = generationSounds.enabled;
   $('preview-generation-sounds').disabled = !generationSounds.enabled;
   $('generation-sounds').onchange = e => { generationSounds.setEnabled(e.target.checked); $('preview-generation-sounds').disabled = !generationSounds.enabled; };
@@ -1946,17 +1953,18 @@ async function start() {
   $('reference-tray-toggle').onclick = () => { referenceTrayCollapsed = !referenceTrayCollapsed; localStorage.setItem('studio-reference-collapsed', String(referenceTrayCollapsed)); renderReferenceDock(); };
   $('reference-tray-expand').onclick = () => { referenceTrayExpanded = !referenceTrayExpanded; localStorage.setItem('studio-reference-expanded', String(referenceTrayExpanded)); renderReferenceDock(); };
   setInterval(async () => {
-    if (polling || !config.connected || !project) return;
+    if (liveUpdatesPaused || polling || !config.connected || !project) return;
     const jobs = project.jobs.filter(j => j.providerId && !j.assetId && ['queued', 'running'].includes(j.status));
-    if (!jobs.length) { if (project.jobs.some(j => j.status === 'submitting' || j.retryPolicy?.maxRetries>0 && !j.assetId && !j.retryJobId && !j.autoRetryError && (['queued','running','download_pending'].includes(j.status) || j.status==='failed' && (j.retryAttempt||0)<j.retryPolicy.maxRetries))) await refreshProject(project.id); return; }
+    if (!jobs.length) { if (project.jobs.some(j => j.status === 'submitting' || j.retryPolicy?.maxRetries>0 && !j.assetId && !j.retryJobId && !j.autoRetryError && (['queued','running','download_pending'].includes(j.status) || j.status==='failed' && (j.retryAttempt||0)<j.retryPolicy.maxRetries))) await refreshProject(project.id, { background: true }); return; }
     polling = true; const id = project.id;
-    try { for (const job of jobs) await refreshJob(job.id, id); } catch (e) { toast(`Status update: ${e.message}`, true); } finally { polling = false; }
+    try { for (const job of jobs) { if (liveUpdatesPaused) break; await refreshJob(job.id, id, { background: true }); } } catch (e) { toast(`Status update: ${e.message}`, true); } finally { polling = false; }
   }, 10000);
   // A server restart can load a newly saved key while this page remains open.
   // Recheck on focus and periodically so the UI does not remain stuck on Setup.
-  window.addEventListener('focus', refreshConnection);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshConnection(); });
-  setInterval(refreshConnection, 5000);
+  const pollConnection = () => refreshConnection({ background: true });
+  window.addEventListener('focus', pollConnection);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollConnection(); });
+  setInterval(pollConnection, 5000);
   window.addEventListener('beforeunload', e => { if ($('save-state').textContent === 'SAVING…' || $('save-state').textContent === 'NOT SAVED') { e.preventDefault(); e.returnValue = ''; } });
 }
 start().catch(e => toast(`Could not open the workspace: ${e.message}`, true));
