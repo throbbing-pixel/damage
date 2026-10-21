@@ -305,3 +305,4 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #jobs .take-status[data-tone="success"]{color:var(--studio-success);background:color-mix(in srgb,var(--studio-success) 12%,transparent)}
 #jobs .take-status[data-tone="warning"]{color:var(--studio-warning);background:color-mix(in srgb,var(--studio-warning) 12%,transparent)}
 #jobs .take-status[data-tone="danger"]{color:var(--studio-danger);background:color-mix(in srgb,var(--studio-danger) 12%,transparent)}
+#generation-indicators .generation-spinner{border-color:color-mix(in srgb,var(--studio-accent) 22%,transparent);border-top-color:var(--studio-accent)}
