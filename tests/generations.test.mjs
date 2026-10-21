@@ -310,3 +310,17 @@ test('take change markers compare recorded inputs with the preceding take indepe
   assert.deepEqual(takeInputChanges(next,[next,other,changed,same,first]),[]);
   assert.equal(takeInputChanges(null,[]).length,0);
 });
+
+test('prompt version rows collapse repeated takes while retaining every take and counting before the visible cap', async () => {
+  const {promptVersionGenerations,promptVersionSummary}=await import('../public/generations.mjs');
+  const make=(id,version,createdAt,promptId='p')=>({id,createdAt,status:'succeeded',overallReview:'pass',draft:{promptId,title:'Singer',...(version?{templateSource:{templateId:'t',versionId:'v'+version,version}}:{})}});
+  const jobs=[make('v15-first',15,'2026-10-19'),make('v14',14,'2026-10-18'),make('v15-second',15,'2026-10-20'),make('unversioned',null,'2026-10-17'),make('other',15,'2026-10-21','q')];
+  const p=promptVersionGenerations(jobs).find(p=>p.id==='p');
+  assert.deepEqual(p.versions.map(v=>v.current.id),['v15-second','v14','unversioned']);
+  assert.deepEqual(p.versions[0].jobs.map(j=>j.id),['v15-second','v15-first']);
+  assert.deepEqual(promptVersionSummary(p.versions[0].current,jobs),{succeeded:2,failed:0,errors:0});
+  assert.equal(p.versionCount,3);assert.equal(p.previous.length,3);
+  const limited=promptVersionGenerations(jobs,1).find(p=>p.id==='p');
+  assert.equal(limited.versions.length,1);assert.equal(limited.versionCount,3);
+  assert.equal(jobs[0].id,'v15-first');
+});

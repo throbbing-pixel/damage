@@ -236,12 +236,23 @@ export function takeReviewStatus(job) {
   return {label:'Unreviewed',tone:'neutral'};
 }
 function promptVersionJobs(job, jobs) {
-  const sourceKey = j => {
-    const source = j.draft?.templateSource;
-    return source ? JSON.stringify([source.templateId || '',source.versionId || source.version]) : '';
-  };
   const promptKey = j => j.draft?.promptId || j.draft?.title || j.id;
-  return jobs.filter(j=>promptKey(j) === promptKey(job) && sourceKey(j) === sourceKey(job));
+  return jobs.filter(j=>promptKey(j) === promptKey(job) && templateVersionKey(j) === templateVersionKey(job));
+}
+function templateVersionKey(job) {
+  const source = job.draft?.templateSource;
+  return source ? JSON.stringify([source.templateId || '',source.versionId || source.version]) : '';
+}
+export function promptVersionGenerations(jobs, limit = 20) {
+  return promptsInGeneration(jobs).map(prompt => {
+    const groups = new Map();
+    for (const job of [prompt.current,...prompt.previous]) {
+      const key = templateVersionKey(job);
+      if (!groups.has(key)) groups.set(key,{current:job,jobs:[]});
+      groups.get(key).jobs.push(job);
+    }
+    return {...prompt,versions:[...groups.values()].slice(0,limit),versionCount:groups.size};
+  });
 }
 export function promptVersionSummary(job, jobs) {
   const result = {succeeded:0,failed:0,errors:0};
