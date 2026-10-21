@@ -153,6 +153,7 @@ function renderDraftList() {
   }
   $('draft-list').innerHTML = rows.map(({ prompt, record }) => `<div class="prompt-list-row"><button data-hint="${escape(`Open ${record?.draft.title || prompt?.name || 'Untitled prompt'}.${record?.dirty ? ' Edited draft — changes are kept locally and restored on refresh.' : ''}`)}" aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}"><strong>${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}</strong></button></div>`).join('') || '<p class="hint">Create a prompt to start composing.</p>';
   $('new-prompt').disabled = !project;
+  $('manage-project-prompts').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
 }
 function recoverOtherWindowDraft(promptId) {
@@ -199,7 +200,7 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
-  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Manage active prompts in ${p.name}.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   renderDraftList();
   const assets = project?.assets || [];
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
@@ -1313,6 +1314,7 @@ async function start() {
   };
   $('new-prompt').onclick = () => { $('new-prompt-name').value = ''; $('prompt-name-dialog').showModal(); };
   $('prompt-name-form').onsubmit = safe(async e => { e.preventDefault(); await persistDraft(); const prompt = await api(projectUrl('/prompts'), 'POST', { name: $('new-prompt-name').value }); project.prompts.push(prompt); activateDraft(newDraftRecord(blankDraft(prompt.name, prompt.id), prompt.id)); $('prompt-name-dialog').close(); });
+  $('manage-project-prompts').onclick = safe(() => projectPromptUI.open());
   $('delete-prompt').onclick = safe(async () => {
       const owner = project?.id, id = activeDraft?.promptId;
       if (!project?.prompts.some(p => p.id === id && !p.deletedAt)) return;
@@ -1648,7 +1650,7 @@ async function start() {
     $('project-dialog').close(); toast('Project created. Start with a reference or a prompt.');
     } finally { creatingProject = false; submit.disabled = false; }
   });
-  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) { if (project?.id !== button.dataset.project) await selectProject(button.dataset.project); await projectPromptUI.open(); } const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
+  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) { if (project?.id !== button.dataset.project) await selectProject(button.dataset.project); } const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
   $('folders').onclick = safe(async e => { const button = e.target.closest('[data-folder]'); if (button) { folder = button.dataset.folder; tab = 'assets'; activeTag = ''; renderSidebar(); renderAssets(); if (folder === 'all' && !libraryAssets.length && !humanLoading && !humanError) await loadHumanTray(); } });
   $('tag-list').onclick = e => { const button = e.target.closest('[data-tag]'); if (button) { activeTag = activeTag === button.dataset.tag ? '' : button.dataset.tag; renderSidebar(); renderAssets(); } };
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };
