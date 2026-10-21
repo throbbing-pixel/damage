@@ -76,12 +76,14 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-empty').hidden = Boolean(visible.length); $('template-create-form').hidden = !visible.length;
     templateChanged();
   }
-  async function openTemplates() {
+  async function openTemplates(preferredVersionId) {
     const id = context().project.id;
     await persist(); templates = await api(`/api/projects/${id}/templates?includeDeleted=true`);
     if (id !== context().project?.id) return;
     templateOwner = id;
-    $('template-show-deleted').checked = false; templateChoices(); $('template-dialog').showModal();
+    const preferred = preferredVersionId || draft()?.templateSource?.versionId;
+    $('template-show-deleted').checked = Boolean(templates.find(v => v.id === preferred)?.deletedAt);
+    templateChoices(preferred); $('template-dialog').showModal();
   }
   function templateChanged() {
     const version = templates.find(v => v.id === $('template-choice').value);
@@ -89,6 +91,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     for (const id of ['template-apply-active', 'template-update-prompts', 'template-edit', 'template-review-checklist', 'template-create']) $(id).disabled = deleted;
     $('template-delete-version').disabled = deleted; $('template-restore-version').hidden = !version?.deletedAt;
     const source = draft()?.templateSource;
+    $('template-current-source').textContent = source ? `Current prompt uses ${source.name} · v${source.version}. Choosing another version here does not change the prompt until you apply it.` : 'This prompt is not linked to a template yet.';
     $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || source?.templateId !== version.templateId || source.versionId === version.id;
     $('template-revision-notes').hidden = !version?.changeNotes;
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
@@ -224,7 +227,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         const referenceInputs = [...$('template-save-references').querySelectorAll('[data-configure-reference]:checked')].map(input => ({ id: input.dataset.configureReference, defaultKey: [...$('template-save-references').querySelectorAll('[data-reference-default]')].find(s => s.dataset.referenceDefault === input.dataset.configureReference).value }));
         const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: draft(), referenceInputs, changeNotes: $('template-change-notes').value });
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
-        if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(); }
+        if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(version.id); }
       } catch (error) { $('template-save-error').textContent = error.message; }
       finally { button.disabled = false; }
     };
