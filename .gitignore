@@ -6,3 +6,6 @@ test-results/
 .run/
 node_modules/
 .DS_Store
+
+.venv-pitch/
+__pycache__/

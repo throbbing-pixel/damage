@@ -106,7 +106,7 @@ Agents use the same `template-updates` endpoint with the older `templateVersionI
 
 ## Generation review checklists
 
-For agent-led script integration, pitch analysis, proposed evaluator registration, and the working manual-analysis bridge, read [Checklist evaluators](CHECKLIST_EVALUATORS.md). The evaluator runner and automatic-check UI are not implemented yet.
+For agent-led script integration, pitch analysis, pitch runner setup, configuration, reports and automatic checks, read [Checklist evaluators](CHECKLIST_EVALUATORS.md). Pitch analysis is implemented; arbitrary evaluator plugin installation is not.
 
 Review metadata uses the same localhost/Origin protections as the other project APIs. It never submits generations or edits the executed prompt.
 

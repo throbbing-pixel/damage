@@ -1,3 +1,5 @@
+import { pitchDefaults } from './public/pitch-settings.mjs';
+import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
 import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria } from './public/reviews.mjs';
 import { previewReviewChecklist, projectReviewCriteria } from './lib/review-checklists.mjs';
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
@@ -8,7 +10,7 @@ import { validateReferenceInputs } from './public/template-references.mjs';
 import { agentContract, agentProjectContext, prepareAgentBatch, commitAgentBatch, agentBatchResult } from './lib/agent-api.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
-import { readFile, stat, writeFile, rename, chmod } from 'node:fs/promises';
+import { readFile, stat, writeFile, rename, chmod, mkdir } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
@@ -61,7 +63,7 @@ function downloadedMediaType(bytes, header) {
   const mime = (header || '').split(';')[0].trim().toLowerCase();
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000 } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
   const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
   const hosting = new VideoHosting(dataDir, fetchImpl);
@@ -221,6 +223,87 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       await work;
     })().catch(error => console.error('Could not persist generation submission:', error));
   }
+  let pitchQueue = Promise.resolve();
+  const scheduledPitch = new Set();
+  function mutatePitch(work) { const pending = mutation.then(work); mutation = pending.catch(() => {}); return pending; }
+  function pitchReportPath(projectId, runId) { return path.join(store.dir(projectId), 'analysis-reports', runId + '.json'); }
+  function schedulePitch(projectId, runId) {
+    const identity = projectId + ':' + runId;
+    if (scheduledPitch.has(identity)) return;
+    scheduledPitch.add(identity);
+    pitchQueue = pitchQueue.then(async () => {
+      let run, file;
+      try {
+        await mutatePitch(async () => {
+          const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
+          run = job?.pitchAnalyses.find(r => r.id === runId);
+          if (!run || !['queued','running'].includes(run.status)) { run = null; return; }
+          const asset = latest.assets.find(a => a.id === run.assetId);
+          assert(asset && asset.id === job.assetId, 'Generation media changed before analysis.');
+          file = store.assetPath(latest, asset); run.status = 'running'; run.sourceHash = pitchSourceHash; run.startedAt = new Date().toISOString();
+          await store.save(latest);
+        });
+        if (!run) return;
+        const report = await pitchRunner(file, run.settings);
+        assert(['pass','fail','inconclusive'].includes(report.status), 'Invalid analysis result.');
+        const complete = { ...report, analysisId: run.id, criterionId: run.criterionId, assetId: run.assetId, projectId, jobId: run.jobId, evaluator: 'pitch', version: '1', sourceHash: pitchSourceHash, settings: run.settings };
+        const reportPath = pitchReportPath(projectId, run.id);
+        await mkdir(path.dirname(reportPath), { recursive: true });
+        await writeFile(reportPath + '.tmp', JSON.stringify(complete)); await rename(reportPath + '.tmp', reportPath);
+        await mutatePitch(async () => {
+          const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
+          const saved = job?.pitchAnalyses.find(r => r.id === runId); if (!saved) return;
+          const { frames, spectralChecks, ...summary } = report;
+          Object.assign(saved, summary, { finishedAt: new Date().toISOString() }); await store.save(latest);
+        });
+      } catch (error) {
+        await mutatePitch(async () => {
+          const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
+          const saved = job?.pitchAnalyses.find(r => r.id === runId);
+          if (saved) { Object.assign(saved, { status: 'error', error: error.message, finishedAt: new Date().toISOString() }); await store.save(latest); }
+        }).catch(error => console.error('Could not save pitch error:', error));
+      }
+    }).finally(() => scheduledPitch.delete(identity));
+  }
+  async function queuePitch(project, job, criterionId, overrides = {}, automatic = false) {
+    assert(job.status === 'succeeded' && job.assetId, 'Choose a completed generation with local video.');
+    const asset = project.assets.find(a => a.id === job.assetId);
+    assert(asset?.mime.startsWith('video/'), 'This generation has no local video.');
+    let plan;
+    try { plan = pitchPlan(project, job, criterionId, overrides); }
+    catch (error) {
+      if (!automatic) throw error;
+      job.pitchSetupErrors ||= {}; if (job.pitchSetupErrors[criterionId] !== error.message) { job.pitchSetupErrors[criterionId] = error.message; await store.save(project); } return null;
+    }
+    const existing = (job.pitchAnalyses || []).find(r => r.key === plan.key && (automatic || ['queued','running'].includes(r.status)));
+    if (existing) { if (['queued','running'].includes(existing.status)) schedulePitch(project.id, existing.id); return existing; }
+    const run = { id: randomUUID(), projectId: project.id, jobId: job.id, criterionId, assetId: asset.id, evaluator: 'pitch', version: '1', sourceHash: pitchSourceHash, ...plan, automatic, status: 'queued', createdAt: new Date().toISOString() };
+    job.pitchAnalyses ||= []; job.pitchAnalyses.unshift(run);
+    if (job.pitchSetupErrors) delete job.pitchSetupErrors[criterionId];
+    await store.save(project); schedulePitch(project.id, run.id); return run;
+  }
+  let scanningPitch = false;
+  async function scanPitch() {
+    if (scanningPitch) return; scanningPitch = true;
+    try {
+      for (const summary of await store.list()) await mutatePitch(async () => {
+        const project = await store.get(summary.id);
+        for (const job of project.jobs) {
+          for (const run of job.pitchAnalyses || []) if (['queued','running'].includes(run.status)) schedulePitch(project.id, run.id);
+          if (job.status !== 'succeeded' || !job.assetId) continue;
+          for (const criterion of projectReviewCriteria(project).filter(c => c.evaluator?.automatic)) {
+            if (!job.createdAt || !project.pitchAutomaticSince?.[criterion.id] || job.createdAt < project.pitchAutomaticSince[criterion.id] || !criteriaFor(job).some(c => c.id === criterion.id)) continue;
+            try { await queuePitch(project, job, criterion.id, {}, true); }
+            catch (error) {
+              job.pitchSetupErrors ||= {};
+              if (job.pitchSetupErrors[criterion.id] !== error.message) { job.pitchSetupErrors[criterion.id] = error.message; await store.save(project); }
+            }
+          }
+        }
+      });
+    } catch (error) { console.error('Pitch scheduling:', error.message); }
+    finally { scanningPitch = false; }
+  }
   async function route(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'api' && parts[1] === 'agent' && parts[2] === 'v1') {
@@ -368,6 +451,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       connected: [...adapters.values()].some(adapter => adapter.connected),
       providers: providers.map(provider => ({ ...provider, connected: adapterFor(provider.id).connected })),
     });
+    if (url.pathname === '/api/evaluators' && req.method === 'GET') return json(res, { evaluators: [{ id: 'pitch', version: '1', sourceHash: pitchSourceHash, name: 'Pitch analysis', defaults: pitchDefaults, requirements: ['Python 3', 'NumPy', 'FFmpeg'], modes: ['manual','automatic'], setup: await pitchDependencies() }] });
     if (url.pathname === '/api/projects') {
       if (req.method === 'GET') return json(res, await store.list());
       if (req.method === 'POST') return json(res, await store.create((await jsonBody(req)).name), 201);
@@ -421,7 +505,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (req.method === 'GET') return json(res, { criteria: projectReviewCriteria(project) });
         if (req.method === 'PATCH') {
           const input = await jsonBody(req);
-          project.reviewCriteria = validateCriteria(input.criteria);
+          const previous = projectReviewCriteria(project), next = validateCriteria(input.criteria);
+          project.pitchAutomaticSince ||= {};
+          for (const c of next) if (c.evaluator?.automatic && !previous.find(p => p.id === c.id)?.evaluator?.automatic) project.pitchAutomaticSince[c.id] = new Date().toISOString();
+          project.reviewCriteria = next;
           await store.save(project); return json(res, { criteria: project.reviewCriteria });
         }
       }
@@ -579,6 +666,22 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         scheduleSubmission(project.id, job, payload);
         return json(res, job, 201);
       }
+      if (parts[3] === 'jobs' && parts[5] === 'analyze-pitch' && parts.length === 6 && req.method === 'POST') {
+        const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
+        const { criterionId, ...overrides } = await jsonBody(req);
+        assert(Object.keys(overrides).every(k => ['targetNote','start','end','toleranceCents','minimumMatchPercent','minimumVoicedPercent'].includes(k)), 'Invalid pitch settings.');
+        const configured = criteriaFor(job).filter(c => c.evaluator?.id === 'pitch' || projectReviewCriteria(project).find(p => p.id === c.id)?.evaluator?.id === 'pitch');
+        const id = criterionId || (configured.length === 1 ? configured[0].id : null);
+        assert(id, 'Choose a pitch criterion.');
+        return json(res, await queuePitch(project, job, id, overrides), 202);
+      }
+      if (parts[3] === 'jobs' && parts[5] === 'pitch-analyses' && req.method === 'GET') {
+        const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
+        if (parts.length === 6) return json(res, { runs: job.pitchAnalyses || [] });
+        const run = job.pitchAnalyses?.find(r => r.id === parts[6]); assert(run, 'Analysis not found.', 404);
+        assert(['pass','fail','inconclusive'].includes(run.status), 'The report is not ready.', 409);
+        return json(res, JSON.parse(await readFile(pitchReportPath(project.id, run.id), 'utf8')));
+      }
       if (parts[3] === 'jobs' && parts.length === 6 && parts[5] === 'review') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '' });
@@ -640,13 +743,13 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }
     assert(false, 'Not found.', 404);
   }
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
     try {
@@ -663,6 +766,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (!error.status) console.error(error);
     }
   });
+  const pitchTimer = setInterval(() => void scanPitch(), pitchScanInterval); pitchTimer.unref();
+  server.on('listening', () => void scanPitch());
+  server.on('close', () => clearInterval(pitchTimer));
+  return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const server = createServer();

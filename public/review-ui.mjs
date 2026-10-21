@@ -1,4 +1,5 @@
-import { criteriaFor, reviewSummary, validateCriteria } from './reviews.mjs';
+import { pitchDefaults } from './pitch-settings.mjs';
+import { criteriaFor, reviewSummary, validateCriteria, effectiveReview } from './reviews.mjs';
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createReviewUI({ context, api, refresh, toast, changed }) {
@@ -7,7 +8,7 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
   function save(job, criterionId, patch, status) {
     const projectId = context().project.id, key = `${projectId}:${job.id}:${criterionId || 'notes'}`;
     const revision = (revisions.get(key) || 0) + 1; revisions.set(key, revision);
-    if (criterionId) { job.reviews ||= {}; job.reviews[criterionId] = { value: null, comment: '', ...job.reviews[criterionId], ...patch }; }
+    if (criterionId) { job.reviews ||= {}; job.reviews[criterionId] = { comment: '', ...job.reviews[criterionId], ...patch }; }
     else job.notes = patch.notes;
     const pending = timers.get(key);
     patch = { ...pending?.patch, ...patch };
@@ -32,15 +33,29 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
   function flush() { for (const pending of [...timers.values()]) { clearTimeout(pending.timer); pending.send(); } }
   function render(job) {
     const panel = $('generation-review');
-    if (shown === job?.id && panel.contains(document.activeElement)) { const summary = panel.querySelector('.review-summary'); if (summary && job) summary.textContent = reviewSummary(job); return; }
+    if (shown === job?.id && panel.contains(document.activeElement) && document.activeElement.matches('textarea,input,select')) { const summary = panel.querySelector('.review-summary'); if (summary && job) summary.textContent = reviewSummary(job); return; }
     shown = job?.id;
     if (!job) { panel.innerHTML = '<p class="hint">Select a take to review it.</p>'; return; }
     const criteria = criteriaFor(job);
     panel.innerHTML = `<p class="review-summary">${esc(reviewSummary(job))}</p>${criteria.length ? '' : '<p class="hint">No checklist yet. Use Checklist above to define project criteria and apply them to existing takes.</p>'}${criteria.map(c => {
-      const result = job.reviews?.[c.id] || {}, value = result.value;
+      const result = effectiveReview(job,c.id), value = result.value;
+      const evaluator = context().project.reviewCriteria?.find(p => p.id === c.id)?.evaluator || c.evaluator;
+      const run = job.pitchAnalyses?.find(r => r.criterionId === c.id && r.assetId === job.assetId);
+      const pending = ['queued','running'].includes(run?.status);
+      const analysis = evaluator?.id === 'pitch' ? `<div class="pitch-result"><button type="button" data-run-pitch="${esc(c.id)}" ${pending || !job.assetId ? 'disabled' : ''}>${pending ? '<i class="generation-spinner" aria-hidden="true"></i>Checking pitch...' : 'Check pitch'}</button><span class="hint">${run ? esc(run.status === 'error' ? 'Check could not run: ' + run.error : `${run.status}${run.measuredNote ? ` / ${run.measuredNote} / ${run.matchPercent}% match / ${run.voicedCoveragePercent}% voiced` : ''}`) : esc(job.pitchSetupErrors?.[c.id] || 'Not checked automatically')}${result.automated ? ' / Automated result' : ''}</span>${run && ['pass','fail','inconclusive'].includes(run.status) ? `<details><summary data-pitch-report="${esc(run.id)}">Analysis report</summary><pre class="pitch-report">Open to load report</pre></details>` : ''}</div>` : '';
       const choices = c.type === 'binary' ? [['pass','Pass'],['fail','Fail']] : [1,2,3,4,5].map(n => [String(n), `${n}/5`]);
-      return `<section class="review-item"><div class="review-item-heading"><strong>${esc(c.name)}</strong><select data-review-value="${esc(c.id)}" aria-label="Result for ${esc(c.name)}"><option value="" ${value == null ? 'selected' : ''}>Unreviewed</option>${choices.map(([v,label]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${label}</option>`).join('')}<option value="uncertain" ${value === 'uncertain' ? 'selected' : ''}>Can’t tell</option></select></div>${c.expected ? `<p class="review-expected">Expected: ${esc(c.expected)}</p>` : ''}${c.guidance ? `<p class="hint">${esc(c.guidance)}</p>` : ''}<textarea data-review-comment="${esc(c.id)}" aria-label="Comment for ${esc(c.name)}" rows="2" maxlength="4000" placeholder="What’s wrong, or what worked? (optional)">${esc(result.comment || '')}</textarea><span class="hint" data-review-status="${esc(c.id)}" role="status"></span></section>`;
+      return `<section class="review-item"><div class="review-item-heading"><strong>${esc(c.name)}</strong><select data-review-value="${esc(c.id)}" aria-label="Result for ${esc(c.name)}"><option value="" ${value == null ? 'selected' : ''}>Unreviewed</option>${choices.map(([v,label]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${label}</option>`).join('')}<option value="uncertain" ${value === 'uncertain' ? 'selected' : ''}>Can’t tell</option></select></div>${c.expected ? `<p class="review-expected">Expected: ${esc(c.expected)}</p>` : ''}${c.guidance ? `<p class="hint">${esc(c.guidance)}</p>` : ''}${analysis}${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).length ? `<details class="pitch-history"><summary>Previous pitch checks</summary>${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).map(r => `<details><summary ${['pass','fail','inconclusive'].includes(r.status) ? `data-pitch-report="${esc(r.id)}"` : ''}>${esc(r.createdAt)} / ${esc(r.status)}</summary><pre class="pitch-report">${esc(r.error || 'Open to load report')}</pre></details>`).join('')}</details>` : ''}<textarea data-review-comment="${esc(c.id)}" aria-label="Comment for ${esc(c.name)}" rows="2" maxlength="4000" placeholder="What’s wrong, or what worked? (optional)">${esc(result.comment || '')}</textarea><span class="hint" data-review-status="${esc(c.id)}" role="status"></span></section>`;
     }).join('')}<label class="review-notes">General notes<textarea id="review-general-notes" rows="3" maxlength="20000" placeholder="Feedback about this take…">${esc(job.notes || '')}</textarea></label><span id="review-notes-status" class="hint" role="status"></span>`;
+    panel.querySelectorAll('[data-run-pitch]').forEach(button => button.onclick = async () => {
+      const ownerId = context().project.id; button.disabled = true;
+      try { await api(`/api/projects/${ownerId}/jobs/${job.id}/analyze-pitch`, 'POST', {criterionId:button.dataset.runPitch}); await refresh(ownerId); }
+      catch(error) { toast(error.message,true); button.disabled = false; }
+    });
+    panel.querySelectorAll('[data-pitch-report]').forEach(summary => summary.parentElement.ontoggle = async () => {
+      if (!summary.parentElement.open) return;
+      try { const report = await api(`/api/projects/${context().project.id}/jobs/${job.id}/pitch-analyses/${summary.dataset.pitchReport}`); summary.parentElement.querySelector('pre').textContent = JSON.stringify(report,null,2); }
+      catch(error) { summary.parentElement.querySelector('pre').textContent = error.message; }
+    });
     const status = id => [...panel.querySelectorAll('[data-review-status]')].find(el => el.dataset.reviewStatus === id);
     panel.querySelectorAll('[data-review-value]').forEach(el => el.onchange = () => {
       const c = criteria.find(c => c.id === el.dataset.reviewValue), value = el.value === '' ? null : c.type === 'score' && el.value !== 'uncertain' ? Number(el.value) : el.value;
@@ -51,15 +66,25 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
     $('review-general-notes').onblur = flush;
   }
   function readEditor() {
-    return [...$('review-criteria-editor').querySelectorAll('[data-criterion]')].map(row => ({ id: row.dataset.criterion, ...Object.fromEntries([...row.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el.value])) }));
+    return [...$('review-criteria-editor').querySelectorAll('[data-criterion]')].map(row => {
+      const criterion = { id:row.dataset.criterion, ...Object.fromEntries([...row.querySelectorAll('[data-field]')].map(el=>[el.dataset.field,el.value])) };
+      if (row.querySelector('[data-evaluator]').value === 'pitch') criterion.evaluator = { ...pitchDefaults, ...Object.fromEntries([...row.querySelectorAll('[data-pitch-setting]')].map(el => [el.dataset.pitchSetting, el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value])) };
+      return criterion;
+    });
+  }
+  function pitchEditor(c) {
+    const e={...pitchDefaults,...c.evaluator};
+    return `<label>Check<select data-evaluator><option value="">Manual</option><option value="pitch" ${c.evaluator ? 'selected' : ''}>Pitch analysis</option></select></label>${c.evaluator ? `<div class="pitch-settings"><label>Target note<input data-pitch-setting="targetNote" value="${esc(e.targetNote)}" placeholder="{note}"></label>${[['start','Start (seconds)'],['end','End (seconds)'],['toleranceCents','Tolerance (cents)'],['minimumMatchPercent','Required match (%)'],['minimumVoicedPercent','Minimum voiced coverage (%)']].map(([key,label])=>`<label>${label}<input type="number" step="any" data-pitch-setting="${key}" value="${e[key]}"></label>`).join('')}<label class="template-next-toggle"><input type="checkbox" data-pitch-setting="automatic" ${e.automatic ? 'checked' : ''}>Run automatically for new generations</label></div>` : ''}`;
   }
   function editor(criteria) {
-    $('review-criteria-editor').innerHTML = criteria.map((c,i) => `<section class="criterion-editor" data-criterion="${esc(c.id)}"><div class="review-item-heading"><label>Criterion<input data-field="name" maxlength="160" value="${esc(c.name)}" placeholder="Correct note"></label><label>Type<select data-field="type"><option value="binary" ${c.type === 'binary' ? 'selected' : ''}>Pass / Fail</option><option value="score" ${c.type === 'score' ? 'selected' : ''}>Score 1–5</option></select></label><button type="button" data-move="${i}" data-direction="-1" aria-label="Move criterion up" ${i ? '' : 'disabled'}>↑</button><button type="button" data-move="${i}" data-direction="1" aria-label="Move criterion down" ${i === criteria.length-1 ? 'disabled' : ''}>↓</button><button type="button" data-remove="${i}" aria-label="Remove criterion">×</button></div><label>Expected value (optional)<input data-field="expected" maxlength="2000" value="${esc(c.expected)}" placeholder="{note}"></label><label>Guidance / score endpoints (optional)<input data-field="guidance" maxlength="2000" value="${esc(c.guidance)}" placeholder="For scores: 1 = poor; 5 = excellent"></label></section>`).join('') || '<p class="hint">Add a criterion, or start with the singer checklist.</p>';
+    $('review-criteria-editor').innerHTML = criteria.map((c,i) => `<section class="criterion-editor" data-criterion="${esc(c.id)}"><div class="review-item-heading"><label>Criterion<input data-field="name" maxlength="160" value="${esc(c.name)}" placeholder="Correct note"></label><label>Type<select data-field="type"><option value="binary" ${c.type === 'binary' ? 'selected' : ''}>Pass / Fail</option><option value="score" ${c.type === 'score' ? 'selected' : ''}>Score 1–5</option></select></label><button type="button" data-move="${i}" data-direction="-1" aria-label="Move criterion up" ${i ? '' : 'disabled'}>↑</button><button type="button" data-move="${i}" data-direction="1" aria-label="Move criterion down" ${i === criteria.length-1 ? 'disabled' : ''}>↓</button><button type="button" data-remove="${i}" aria-label="Remove criterion">×</button></div><label>Expected value (optional)<input data-field="expected" maxlength="2000" value="${esc(c.expected)}" placeholder="{note}"></label><label>Guidance / score endpoints (optional)<input data-field="guidance" maxlength="2000" value="${esc(c.guidance)}" placeholder="For scores: 1 = poor; 5 = excellent"></label>${pitchEditor(c)}</section>`).join('') || '<p class="hint">Add a criterion, or start with the singer checklist.</p>';
   }
   async function editChecklist() {
     flush(); owner = context().project.id; currentJobId = context().jobId;
     $('apply-current-checklist').disabled = !context().project.jobs.some(j => j.id === currentJobId);
     const saved = await api(`/api/projects/${owner}/review-checklist`);
+    const setup = await api('/api/evaluators');
+    $('pitch-setup-status').textContent = setup.evaluators[0].setup.ready ? 'Pitch analysis ready: Python, NumPy and FFmpeg' : setup.evaluators[0].setup.error;
     if (context().project?.id !== owner) return;
     checklist = saved.criteria;
     $('checklist-title').textContent = `${context().project.name} · generation checklist`;
@@ -78,10 +103,26 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
     $('checklist-apply-error').textContent = ''; $('checklist-apply-confirm').disabled = !preview.items.length; $('checklist-apply-dialog').showModal();
   }
   function setup() {
+    let refreshingAnalysis = false, lastAutoPoll = 0;
+    setInterval(async () => {
+      const project = context().project;
+      const pending = project?.jobs.some(j => (j.pitchAnalyses || []).some(r => ['queued','running'].includes(r.status)));
+      const automatic = project?.reviewCriteria?.some(c => c.evaluator?.automatic) && Date.now() - lastAutoPoll >= 5000;
+      if (refreshingAnalysis || !project || (!pending && !automatic)) return;
+      lastAutoPoll = Date.now();
+      refreshingAnalysis = true; try { await refresh(project.id); } catch(error) { toast(error.message,true); } finally { refreshingAnalysis = false; }
+    },2000);
     $('add-review-criterion').onclick = () => editor([...readEditor(), { id: crypto.randomUUID(), name: '', type: 'binary', expected: '', guidance: '' }]);
     $('singer-review-criteria').onclick = () => {
       const defaults = [['Correct assigned note','binary','{note}','Match the assigned pitch throughout.'],['Sings “ahh” /ɑː/','binary','Open vowel /ɑː/, as in father',''],['Opening timing matches','binary','',''],['Closing timing matches','binary','',''],['Vocal quality','score','','1 = unusable; 5 = natural and convincing'],['Visual quality','score','','1 = unusable; 5 = natural and consistent']];
       editor([...readEditor(), ...defaults.map(([name,type,expected,guidance]) => ({id:crypto.randomUUID(),name,type,expected,guidance}))]);
+    };
+    $('review-criteria-editor').onchange = e => {
+      if (!e.target.matches('[data-evaluator]')) return;
+      const criteria = readEditor();
+      const index = [...$('review-criteria-editor').querySelectorAll('[data-criterion]')].indexOf(e.target.closest('[data-criterion]'));
+      if (e.target.value === 'pitch') { criteria[index].type = 'binary'; criteria[index].evaluator ||= {...pitchDefaults}; }
+      editor(criteria);
     };
     $('review-criteria-editor').onclick = e => {
       const move = e.target.closest('[data-move]'), remove = e.target.closest('[data-remove]');

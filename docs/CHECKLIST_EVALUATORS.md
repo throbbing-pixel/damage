@@ -1,104 +1,90 @@
-# Checklist evaluators: agent setup and pitch-analysis integration
+# Checklist evaluators: agent setup and pitch analysis
 
-## Status and entry point
+## Implemented capabilities
 
-This is an agent-facing integration design and setup guide. DAMAGE currently supports project checklists, frozen per-generation criteria, manual review results, and preview/apply of missing criteria. It does **not yet** have an evaluator registry, a script runner, automatic checks, or an `analyze-pitch` endpoint. Do not tell a user an evaluator has been installed or scheduled until those capabilities have been implemented and verified.
+DAMAGE has a built-in **pitch** evaluator (version `1`), an isolated local Python runner, per-take reports, and optional automatic checks for new generations. It does not execute arbitrary uploaded scripts or provide a generic evaluator plugin installer. Read [AGENT_API.md](AGENT_API.md#generation-review-checklists) for project checklist and manual review APIs.
 
-Read [AGENT_API.md](AGENT_API.md#generation-review-checklists) for the working review API. Evaluators belong to generation reviews, independently of prompt template versions. Installing or editing an evaluator must not create a template version or alter prompt text.
+Pitch checks belong to generation reviews, independently of prompt template versions. They never change prompt text or create a template version. Reports are separate from manual ratings: an explicit manual result takes precedence. Otherwise the latest completed pitch result contributes Pass / Fail / Can't tell to the checklist summary and review filters. Runner errors do not mark a take as failing.
 
-## First evaluator: the existing pitch script
+## Install and verify dependencies
 
-The user supplied this implementation in the parent workspace:
+The implementation is `evaluators/pitch/analyze.py`, adapted from the user's original `../output/damage-c4-b4-run-20261018/analyze.py`. The original batch script and its evidence remain untouched. The installed implementation preserves its target-independent YIN estimator and harmonic-based octave correction, while parameterizing evaluation settings and adding coverage checks.
 
-`../output/damage-c4-b4-run-20261018/analyze.py`
+From the repository root:
 
-That path is relative to the `video-prompting` checkout, not an installed evaluator location. Preserve the original script and calibration evidence. Inspect the file in the current workspace before adapting it; another machine may not have this output directory.
+```sh
+python3 -m venv .venv-pitch
+.venv-pitch/bin/python -m pip install -r evaluators/pitch/requirements.txt
+ffmpeg -version
+```
 
-The script depends on Python 3, NumPy, and FFmpeg. It decodes audio to 16 kHz mono float samples and estimates pitch without supplying the target pitch to the estimator. It includes a harmonic-based check intended to reduce octave errors from a loud second harmonic.
+FFmpeg must already be installed or supplied by a known local environment. The runner chooses `PITCH_PYTHON` when set, otherwise `.venv-pitch/bin/python` if present, then `python3`. It uses `PITCH_FFMPEG` when set, otherwise `ffmpeg` from PATH. Set overrides in the local `.env` and restart DAMAGE. Never commit the virtual environment or machine-specific executable paths. Inspect `GET /api/evaluators` to verify actual readiness, including Python, NumPy and FFmpeg; a missing dependency is a setup error, not a failed generation. The local development environment may use an existing NumPy installation through an isolated virtual environment with system site packages.
 
-Its callable interface is currently `analyze(file)`, where `file` is a dictionary containing `path` and `targetMidi` (and optionally identifiers to carry into the result). Example input:
+The fixed Python command receives JSON on stdin and writes JSON on stdout. No settings or prompt text are interpolated into shell commands. Only local generation media resolved by DAMAGE can be analyzed through the HTTP API. Execution is serialized outside the project mutation queue, with a 90-second process timeout, 60-second decode timeout and bounded output. Normal prompting and review edits remain available during analysis.
+
+## Attach pitch analysis to the existing criterion
+
+1. Inspect the project and `GET /api/projects/{projectId}/review-checklist`. Preserve all other criteria and reuse the stable ID of the binary "Correct note" criterion. Do not create duplicate criteria.
+2. PATCH the complete criteria array back to `/review-checklist`, adding `evaluator` to that criterion:
 
 ```json
 {
-  "path": "/absolute/path/to/a/local-generation.mp4",
-  "targetMidi": 60,
-  "jobId": "JOB_UUID",
-  "assetId": "ASSET_UUID"
+  "id": "EXISTING_CRITERION_ID",
+  "name": "Correct note",
+  "type": "binary",
+  "expected": "{note}",
+  "guidance": "Match the assigned pitch and exact octave.",
+  "evaluator": {
+    "id": "pitch",
+    "version": "1",
+    "automatic": false,
+    "targetNote": "{note}",
+    "start": 0.5,
+    "end": 3.1,
+    "toleranceCents": 50,
+    "minimumMatchPercent": 80,
+    "minimumVoicedPercent": 50
+  }
 }
 ```
 
-`C4` is MIDI 60. Frequency is `440 * 2 ** ((midi - 69) / 12)` Hz. Read the target from the **recorded generation's** variables, not today's prompt or template. Values may contain a frequency annotation, for example `C4 (261.63 Hz)`; parse and validate note and octave explicitly. Reject ambiguous or missing notes instead of guessing.
+The example is one criterion, not the entire PATCH body; submit `{ "criteria": [ ...all preserved criteria... ] }`.
 
-The source script's defaults are fixed in its code:
+3. For an old take missing this criterion, preview/apply the checklist with its `jobId` using the existing `/review-checklists` API and preview token. Other takes and their recorded criteria/results stay unchanged. Existing attached criteria can use the current project's evaluator configuration without replacing their recorded expected values.
+4. In the UI, **Generations -> Checklist...** offers Manual / Pitch analysis per criterion, configuration fields and an automatic toggle. Saving persists project settings only. The generation review then offers **Check pitch**, status, measurements, the full analysis report and previous checks.
 
-- Frame sampling: approximately 0.10–3.50 seconds, every 25 ms, subject to available audio.
-- Sustained evaluation interval: 0.5–3.1 seconds.
-- Match statistics: within 50 cents and within 25 cents of the exact target MIDI note.
-- `stableTarget`: at least 80% of reliable voiced frames within 50 cents.
-- Spectral checks: three fixed windows between 1.0 and 2.5 seconds.
+## Run a check and inspect evidence
 
-Returned fields include `measuredHz`, `measuredNote`, `dominantNote`, `centsFromTarget`, `medianMatchesTarget`, `stableTarget`, `within50Pct`, `within25Pct`, `pitchClassMatchPct`, `medianConfidence`, `voicedFrames`, `noteCounts`, `spectralChecks`, and per-frame measurements. It returns an `error` for no reliable sustained voiced frames; decoding failures and very short/silent inputs can also raise exceptions.
+```text
+POST /api/projects/{projectId}/jobs/{jobId}/analyze-pitch
+GET  /api/projects/{projectId}/jobs/{jobId}/pitch-analyses
+GET  /api/projects/{projectId}/jobs/{jobId}/pitch-analyses/{analysisId}
+```
 
-The script's `__main__` is a historical batch workflow: it reads adjacent `files.json` and writes adjacent `pitch-results.json`. `--calibrate` also uses workspace-specific tone files. Do not run this entry point blindly as a single-take integration. Import its functions into a wrapper, pass an explicit local file and target MIDI, and capture the result separately.
-
-## Proposed evaluator contract — not implemented yet
-
-A registered evaluator should declare a stable ID, version, configurable settings, and a local entry point. Prefer a fixed executable and argument array with JSON on stdin/stdout; never interpolate prompt text or user settings into a shell command. The registration should identify required dependencies and have a checkable setup status. A missing dependency is a setup error, not a failed generation.
-
-For pitch analysis, expose these settings:
+POST body:
 
 ```json
-{
-  "targetNote": "{note}",
-  "start": 0.5,
-  "end": 3.1,
-  "toleranceCents": 50,
-  "minimumMatchPercent": 80
-}
+{ "criterionId": "EXISTING_CRITERION_ID" }
 ```
 
-These are **configuration inputs**, not the Python script's response. The current script does not accept these settings directly. The wrapper must resolve the note to `targetMidi`; a parameterized implementation must replace the hardcoded interval, statistics, pass threshold, and spectral windows consistently. Do not silently accept settings that the estimator ignores. Record the resolved settings with every run.
+The criterion may be omitted only when exactly one attached criterion has a pitch evaluator. Optional overrides are `targetNote`, `start`, `end`, `toleranceCents`, `minimumMatchPercent`, and `minimumVoicedPercent`. Overrides apply to that analysis only; every run records the resolved settings. The request cannot supply a file path, executable or command.
 
-The runner should supply project, job, and asset IDs plus the resolved local media path. Resolve media through DAMAGE's own asset storage rather than accepting arbitrary paths in a public request. Apply a timeout, bound concurrency and output size, and report failures without blocking normal generation/review use. Analyze local output; do not upload media or submit a paid generation as part of installation or verification.
+POST returns HTTP 202 with the queued/running analysis record. Poll the runs endpoint until the record reaches `pass`, `fail`, `inconclusive`, or `error`. Repeated submissions while an identical run is pending return that run; explicitly rerunning a completed manual check creates another historical record. Fetch the report only after completion; it includes measurements, frame data and harmonic diagnostics. The browser polls running analyses independently of provider connection state.
 
-A normalized result should distinguish:
+Resolve `{note}` from the **recorded generation's** variables, not today's prompt/template. `C4` is MIDI 60 and frequency is `440 * 2 ** ((midi - 69) / 12)`. Note values can include an annotation such as `C#4 (277.18 Hz)`; unrecognized notes are rejected, never guessed. The estimator supports target frequencies from 50 to 1200 Hz. An interval must start at or after zero, last at least 0.2 seconds and end within 120 seconds; an interval extending beyond available audio is inconclusive.
 
-- `pass`: sufficient reliable voiced evidence meets the exact-note-and-octave match threshold.
-- `fail`: sufficient reliable evidence exists but does not meet that threshold.
-- `inconclusive`: insufficient voiced coverage, ambiguous evidence, or an unsuitable interval.
-- Runner error: decoding, dependency, timeout, or process failure; do not assign Pass or Fail.
+The analysis uses 25 ms frame spacing, the original confidence/RMS filtering, and exact-note-and-octave distance in cents. Pass requires at least eight reliable frames, configured voiced coverage, and the configured percentage of those frames within tolerance. Wrong octaves do not pass merely because their pitch class matches. Silence or insufficient evidence is inconclusive; decode, dependency and timeout failures are errors. Coverage is a reliability safeguard, not proof that the sung vowel or vocal identity is correct.
 
-The existing script computes percentages over accepted voiced frames only. Define and test a minimum voiced-coverage requirement before enabling automatic Pass; a handful of accepted frames must not pass an otherwise silent clip. Preserve the full report and confidence information. `pitchClassMatchPct` alone must never pass a note one octave wrong. Distinguish a median note match from sustained matching throughout the interval.
+Each run records project/job/asset/criterion IDs, source hash, evaluator version, resolved settings and timestamps. Summary metadata is stored on the job; full reports live beneath that project's `analysis-reports/` directory. Use the API, not direct runtime JSON edits. Manual ratings/comments and existing report history are preserved. Reports remain bound to their original take even if selection changes while checking.
 
-Each stored run should include evaluator ID/version (and source hash), criterion ID, media identity, resolved settings, timestamps, status, measurements, and a report reference. A rerun creates a new analysis record rather than overwriting the prior evidence. Automatic results should remain distinct from manual review and human overrides. Bind completed results to the original job even if the user has selected another take.
+## Automatic mode and recovery
 
-## Agent installation and verification workflow
+`automatic: true` opts this criterion into checks for **newly created** generations after it is enabled. It does not bulk-analyze older takes. Use Check pitch or the POST endpoint for existing outputs. New generations must include the criterion in their frozen checklist. Completed local videos, including reruns and final renders, are detected by a background scan approximately every five seconds, without requiring the Generations tab to be open.
 
-1. Inspect the project, its current checklist and the selected generation using the working local API. Identify the stable criterion ID for the intended check. Use the generation's recorded note and output asset, preserving other criteria and review results.
-2. Inspect the supplied script and locate Python, NumPy and FFmpeg. Report actual dependency checks; do not assume a global Python installation includes NumPy.
-3. Adapt the script behind the proposed single-file JSON contract, preserving its target-independent pitch estimator and harmonic correction. Leave the original batch script untouched.
-4. Validate settings: recognizable note/octave, finite positive tolerance, percentage in 0–100, and `0 <= start < end` within available audio. Handle clips with no audio, silence, short duration, and decoding failures explicitly.
-5. Verify against synthetic known tones, a wrong semitone, a wrong octave, silence, and a strong-second-harmonic example. Use any available original calibration tones as additional checks. Test that analysis does not mutate media, prompts, templates or existing review results. A tone calibration does not establish accuracy on every singing voice.
-6. Register the evaluator only after the registry/runner exists. Attach it to the project criterion, with manual **Check now** and optional **Run when generation finishes** modes. Automatic checks should run once per completed asset/configuration, survive restarts without duplicate work, and expose retryable runner errors.
-7. Run an authorized local take, inspect its report, and verify the displayed note, exact octave, match percentage and review linkage. Test manual mode first; enable automatic mode only when requested. Agent setup documentation must state which parts were actually verified.
+Automatic checks deduplicate by media, criterion, resolved configuration and evaluator source hash. Failed analysis runs remain visible and can be retried manually; they do not automatically retry forever. Changing configuration/source can produce a fresh analysis for eligible takes. Queued/running checks resume after a server restart using the same analysis ID. Disabling automatic mode prevents new scheduling; already queued checks finish. Setup errors such as a missing recorded note are exposed on the take.
 
-## Working bridge before the evaluator runner exists
+## Verification for agent changes
 
-An agent can run a deliberate local analysis outside DAMAGE, then record an authorized assessment through the existing review API:
+Run `npm run check` and `npm test`. Tests include synthetic correct tones, wrong semitone, wrong octave, silence, short audio, a loud second harmonic, manual override preservation, scope validation, asynchronous execution and automatic deduplication. Real estimator tests require the dependencies above and explicitly skip with a reason when missing; report skips rather than claiming calibration passed. Do not submit paid generations for setup or tests.
 
-1. Get the project's checklist and the generation's review criteria.
-2. If necessary, add a criterion to the project checklist, preserving its other entries. Preview/apply missing criteria with `jobId` so only the intended take is affected. Reuse an existing pitch criterion ID rather than creating duplicates.
-3. Analyze the output with its recorded target note. Record a concise evidence summary in that criterion's comment. Keep a full report in a separately chosen analysis-output location; there is no evaluator-report storage API yet.
-4. PATCH the generation's `/review` endpoint with the attached `criterionId`, a supported value (`pass`, `fail`, or `uncertain`), and the comment. Map insufficient evidence to `uncertain`; leave the result unchanged for a tool failure. Preserve existing manual assessments unless the requested review explicitly includes replacing them.
-
-For example, after an actual analysis supports the numbers:
-
-```json
-{
-  "criterionId": "EXISTING_PITCH_CRITERION_ID",
-  "value": "pass",
-  "comment": "Local pitch analysis: target C4, measured C4, 94.2% of reliable voiced frames within 50 cents over 0.5–3.1 s. Full report: <actual report location>."
-}
-```
-
-The numbers above are illustrative, not measurements of a user's generation. Never claim this bridge installed a button, automatic check, or endpoint. When implementing the runner, update this guide, the API guide and agent discovery together so future agents can discover the real supported contract.
+For a new estimator version, verify known tones and representative real singing separately. Inspect fundamentals and harmonics; strong second harmonics can mislead octave detection. Synthetic calibration does not establish correctness for every singing voice. Preserve the original implementation/evidence and update the source version, API discovery and this guide together. Future evaluator types should use an explicit registered contract rather than arbitrary script execution from the browser.
