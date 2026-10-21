@@ -10,10 +10,10 @@ const wait=async fn=>{for(let i=0;i<400;i++){const v=await fn();if(v)return v;aw
 const d=(title,note='C4')=>({...defaultDraft(),title,prompt:'Sing {note}',variables:[{name:'note',type:'text',required:true,value:note}],referenceMode:'asset-aliases',assetAliases:[],sections:[]});
 function projectFixture(){const prompts=Array.from({length:12},(_,i)=>{const promptId=id();return{id:promptId,name:'Singer '+i,draft:{...d('Singer '+i,i%2?'D4':'C4'),promptId}};});return {id:id(),prompts:[...prompts,{id:id(),name:'Archived',archivedAt:'2026-01-01',draft:d('Archived')},{id:id(),name:'Deleted',deletedAt:'2026-01-01',draft:d('Deleted')}],jobs:[],draft:d('Keep composer')};}
 async function fixture(t,fetchImpl,options={}){
- const root=await mkdtemp('/tmp/damage-generation-batches-');t.after(()=>rm(root,{recursive:true,force:true}));const store=new Store(root);const p=await store.create('Batch tests');Object.assign(p,projectFixture(),{id:p.id});await store.save(p);
- const server=createServer({dataDir:root,envFile:root+'/.env',apiKey:'mock',fetchImpl,...options});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const root=await mkdtemp('/tmp/damage-generation-batches-');const store=new Store(root);const p=await store.create('Batch tests');Object.assign(p,projectFixture(),{id:p.id});await store.save(p);
+ const server=createServer({dataDir:root,envFile:root+'/.env',apiKey:'mock',fetchImpl,...options});await new Promise(r=>server.listen(0,'127.0.0.1',r));const servers=[server];t.after(async()=>{for(const instance of servers)await new Promise(r=>instance.close(r));await wait(async()=>!(await store.get(p.id)).jobs.some(j=>j.status==='submitting'));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
  const origin='http://127.0.0.1:'+server.address().port,base='/api/projects/'+p.id;
- const req=async(route,data,method='POST')=>{const r=await fetch(origin+route,{method,headers:{Origin:origin,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});return{status:r.status,data:await r.json()};};return{root,store,p,server,origin,base,req};
+ const req=async(route,data,method='POST')=>{const r=await fetch(origin+route,{method,headers:{Origin:origin,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});return{status:r.status,data:await r.json()};};return{root,store,p,server,servers,origin,base,req};
 }
 test('all-active planning validates exact scope, one request per prompt and bounded retries',()=>{
  const project=projectFixture(),promptIds=project.prompts.slice(0,12).map(p=>p.id),input={allActive:true,promptIds,count:1,retryOnError:true,maxRetries:2};
@@ -80,7 +80,7 @@ test('automatic retry monitoring resumes queued provider jobs after a server res
  const f=await fixture(t,fetchImpl,{generationRetryInterval:60000,retryDelayMs:0});
  await f.req(f.base+'/job-batches',{draft:d('Resume'),retryOnError:true,maxRetries:1});
  await wait(async()=>(await f.store.get(f.p.id)).jobs[0].status==='queued');await new Promise(r=>f.server.close(r));
- const resumed=createServer({dataDir:f.root,envFile:f.root+'/.env',apiKey:'mock',fetchImpl,generationRetryInterval:20,retryDelayMs:0});await new Promise(r=>resumed.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>resumed.close(r)));
+ const resumed=createServer({dataDir:f.root,envFile:f.root+'/.env',apiKey:'mock',fetchImpl,generationRetryInterval:20,retryDelayMs:0});await new Promise(r=>resumed.listen(0,'127.0.0.1',r));f.servers.push(resumed);
  await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs.length===2&&p.jobs.every(j=>j.status==='failed');});
  await new Promise(r=>setTimeout(r,60));assert.equal(submissions,2);assert.equal((await f.store.get(f.p.id)).jobs.length,2);
 });
