@@ -51,9 +51,9 @@
     <section id="generation-management" class="panel" role="tabpanel" aria-labelledby="manage-generations" hidden>
       <div class="panel-heading"><h2>Generations <span id="job-count" class="meta"></span></h2><div class="generation-scope-controls"><label class="generation-scope-toggle"><input id="all-project-generations" type="checkbox">All project takes</label><select id="review-filter" aria-label="Filter generation reviews"><option value="">All reviews</option></select><details><summary>Sounds</summary><label class="generation-scope-toggle"><input id="generation-sounds" type="checkbox" checked>Completion sounds</label><button id="preview-generation-sounds" class="quiet">Test sounds</button></details></div></div>
       <div class="generation-layout">
-        <aside class="take-list-panel" aria-label="Generation takes"><div id="jobs"></div></aside>
         <div id="generation-viewer"><div class="selected-take-heading"><h3 id="selected-take-title">Select a take</h3><p id="selected-take-meta"></p></div><div id="generation-video"></div><div id="generation-download-actions" hidden><a id="download-generation" class="button quiet" download>↓ Download video</a></div><div id="selected-take-actions" class="take-actions"></div><details id="executed-prompt-panel"><summary id="executed-prompt-label">Executed prompt</summary><pre id="generation-prompt-text"></pre></details></div>
         <aside id="generation-review-panel" aria-label="Selected take review"><div class="panel-heading"><h3>Review this take</h3><button id="edit-project-checklist" type="button">Checklist…</button></div><div id="generation-review"></div></aside>
+        <aside class="take-list-panel" aria-label="Generation takes"><div id="jobs"></div></aside>
       </div>
     </section>
     <aside class="inspector panel" id="prompt-asset-panel" aria-label="Reference dock">

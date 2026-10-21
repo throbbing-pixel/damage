@@ -125,3 +125,28 @@ export function batchSettings(jobs) {
   const settings = [...new Set(jobs.map(j => `${j.draft.duration}s - ${j.draft.resolution}`))];
   return settings.length === 1 ? settings[0] : `Mixed: ${settings.join(' / ')}`;
 }
+
+// One current state per prompt; prior attempts remain evidence, not batch totals.
+export function promptsInGeneration(jobs) {
+  const groups = new Map();
+  for (const job of jobs) {
+    const key = job.draft.promptId || job.draft.title || job.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(job);
+  }
+  return [...groups].map(([id, attempts]) => {
+    attempts.sort((a,b) => (b.createdAt || '').localeCompare(a.createdAt || '') || b.id.localeCompare(a.id));
+    return { id, current: attempts[0], previous: attempts.slice(1) };
+  });
+}
+export function currentBatchSummary(prompts) {
+  const result = { passed: 0, failed: 0, errors: 0, running: 0, needsReview: 0 };
+  for (const {current:job} of prompts) {
+    if (['queued','running','submitting'].includes(job.status)) result.running++;
+    else if (job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) result.errors++;
+    else if (job.overallReview === 'pass') result.passed++;
+    else if (job.overallReview === 'fail') result.failed++;
+    else result.needsReview++;
+  }
+  return result;
+}

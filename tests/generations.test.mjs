@@ -141,3 +141,25 @@ test('batch take numbering and previous counts stay within the same prompt and b
   assert.equal(batchSettings(jobs),'4s - 480p');
   assert.match(batchSettings([...jobs,{draft:{duration:5,resolution:'1080p'}}]),/^Mixed:/);
 });
+
+test('prompt-grouped batches summarize only latest outcomes while retaining all prior attempts', async () => {
+  const { promptsInGeneration, currentBatchSummary } = await import('../public/generations.mjs');
+  const jobs=[{id:'old-error',draft:{promptId:'a',title:'A'},createdAt:'2026-01',status:'failed'},
+    {id:'old-review',draft:{promptId:'a',title:'A'},createdAt:'2026-02',status:'succeeded',overallReview:'fail'},
+    {id:'recovered',draft:{promptId:'a',title:'Renamed A'},createdAt:'2026-03',status:'succeeded',overallReview:'pass'},
+    {id:'running',draft:{promptId:'b',title:'B'},createdAt:'2026-04',status:'running'},
+    {id:'unreviewed',draft:{promptId:'c',title:'C'},createdAt:'2026-04',status:'succeeded'}];
+  const prompts=promptsInGeneration(jobs);
+  assert.equal(prompts.length,3);assert.equal(prompts[0].current.id,'recovered');assert.deepEqual(prompts[0].previous.map(j=>j.id),['old-review','old-error']);
+  assert.deepEqual(currentBatchSummary(prompts),{passed:1,failed:0,errors:0,running:1,needsReview:1});
+  assert.deepEqual(jobs.map(j=>j.id),['old-error','old-review','recovered','running','unreviewed']);
+});
+
+test('a recovered or currently running prompt never reruns its historical failed reviews', async () => {
+  const { promptsInGeneration, reviewRetryCandidates } = await import('../public/generations.mjs');
+  const jobs=[{id:'old',draft:{promptId:'a'},createdAt:'2026-01',status:'succeeded',overallReview:'fail'},
+    {id:'recovered',draft:{promptId:'a'},createdAt:'2026-02',status:'succeeded',overallReview:'pass'},
+    {id:'old-b',draft:{promptId:'b'},createdAt:'2026-01',status:'succeeded',overallReview:'fail'},
+    {id:'running',draft:{promptId:'b'},createdAt:'2026-02',status:'running'}];
+  assert.deepEqual(reviewRetryCandidates(promptsInGeneration(jobs).map(p=>p.current),jobs),[]);
+});
