@@ -189,7 +189,8 @@ export function generationInfo(job) {
 export function sortGenerationPrompts(prompts, key = 'title', direction = 1) {
   const text = p => key === 'title' ? p.current.draft.title || '' : key === 'generation' ? takeGenerationStatus(p.current).label : key === 'review' ? p.current.overallReview === 'pass' ? 'Passed' : p.current.overallReview === 'fail' ? 'Failed' : 'Unreviewed' : generationInfo(p.current);
   return [...prompts].sort((a,b) => {
-    const comparison = key === 'takes' ? (a.previous.length - b.previous.length) : text(a).localeCompare(text(b),undefined,{numeric:true,sensitivity:'base'});
+    const failures = (p, review) => [p.current,...p.previous].filter(j=>review ? j.overallReview === 'fail' : j.error || ['failed','expired','cancelled','submission_unknown'].includes(j.status)).length;
+    const comparison = key === 'reviewFailures' ? failures(a,true)-failures(b,true) : key === 'genFailures' ? failures(a,false)-failures(b,false) : key === 'takes' ? (a.previous.length - b.previous.length) : text(a).localeCompare(text(b),undefined,{numeric:true,sensitivity:'base'});
     return direction * (comparison || (a.current.draft.title || '').localeCompare(b.current.draft.title || '') || a.id.localeCompare(b.id));
   });
 }

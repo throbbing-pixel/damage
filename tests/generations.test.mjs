@@ -204,3 +204,10 @@ test('batch error reruns only confirmed terminal errors without an existing retr
   const jobs=[{id:'failed',status:'failed'},{id:'unknown',status:'submission_unknown'},{id:'running',status:'running'},{id:'retried',status:'failed',retryJobId:'retry'},{id:'expired',status:'expired'}];
   assert.deepEqual(errorRetryCandidates(jobs).map(j=>j.id),['failed','expired']);
 });
+
+test('batch columns sort failed review and generation counts across all prompt attempts', async () => {
+  const { sortGenerationPrompts } = await import('../public/generations.mjs');
+  const groups=[{id:'a',current:{draft:{title:'A'},status:'succeeded',overallReview:'pass'},previous:[{status:'failed'},{status:'succeeded',overallReview:'fail'}]},{id:'b',current:{draft:{title:'B'},status:'failed'},previous:[{status:'failed'}]},{id:'c',current:{draft:{title:'C'},status:'succeeded',overallReview:'fail'},previous:[{status:'succeeded',overallReview:'fail'}]}];
+  assert.deepEqual(sortGenerationPrompts(groups,'reviewFailures',-1).map(p=>p.id),['c','a','b']);
+  assert.deepEqual(sortGenerationPrompts(groups,'genFailures',-1).map(p=>p.id),['b','a','c']);
+});

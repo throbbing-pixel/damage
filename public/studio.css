@@ -431,3 +431,41 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .generation-batch-list{grid-column:1/-1;grid-row:4}
 .generation-batch-picker{flex-basis:64px}
 @media(max-width:650px){.generation-batch-picker{flex-basis:90px}.batch-fixed-actions{grid-column:1/-1;grid-row:2}.current-batch{grid-template-rows:auto auto auto auto minmax(100px,1fr)}.current-batch>.generation-batch-counts{grid-row:3}.current-batch>.generation-column-headings{grid-row:4}.generation-batch-list{grid-row:5}}
+
+/* Workspace navigation is shared; prompt-specific controls belong to the composer. */
+.workspace>.workspace-tabs{order:0}
+.workspace #prompt-composer{display:flex;flex-direction:column;overflow:hidden}
+#prompt-composer>.prompt-toolbar{flex:none;padding:16px 24px}
+#prompt-composer>.prompt-scroll-area{flex:1;min-height:0}
+.workspace #generation-management{padding-top:14px}
+.generation-layout{grid-template-rows:minmax(150px,.45fr) minmax(360px,1.55fr)}
+.generation-batch-list{display:flex;flex-direction:column;overflow:hidden;gap:3px}
+.generation-status-group{display:flex;flex-direction:column;flex:0 0 auto;min-height:0;overflow:hidden}
+.generation-status-group.open{flex:1 1 0;min-height:28px}
+.generation-status-heading{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--studio-surface);padding:1px 10px;min-height:22px;line-height:18px;font-size:11px;text-align:left}
+.generation-status-heading[data-tone="success"]{color:var(--studio-success)}
+.generation-status-heading[data-tone="info"]{color:var(--studio-info)}
+.generation-status-heading[data-tone="warning"]{color:var(--studio-warning)}
+.generation-status-heading[data-tone="danger"]{color:var(--studio-danger)}
+.generation-status-items{flex:1;min-height:0;overflow:auto}
+.generation-status-heading>span+span{color:var(--muted)}
+.generation-column-headings,#jobs .generation-prompt-group .take-select{grid-template-columns:minmax(120px,1.5fr) 38px 68px 62px 74px 72px minmax(70px,1fr);gap:6px}
+.generation-column-headings{min-width:0}
+.generation-prompt-group{min-width:0}
+#jobs .take-failure-count{color:var(--studio-danger);text-align:center}
+#generation-take-history{padding:0 8px}
+#generation-take-history .generation-row{padding:8px 0;border:0;border-bottom:1px solid var(--line);border-radius:0}
+#generation-take-history .take-select{display:grid;grid-template-columns:minmax(120px,1fr) 35px 80px 80px minmax(80px,1fr);gap:8px;align-items:center;width:100%;padding:6px;border:0;background:transparent;text-align:left}
+#generation-take-history .take-select>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;min-width:0}
+#generation-take-history .take-status{padding:2px 6px;border-radius:3px;background:var(--studio-surface);display:inline-block}
+#generation-take-history .take-status[data-tone="success"]{color:var(--studio-success);background:color-mix(in srgb,var(--studio-success) 12%,transparent)}
+#generation-take-history .take-status[data-tone="danger"]{color:var(--studio-danger);background:color-mix(in srgb,var(--studio-danger) 12%,transparent)}
+#generation-take-history .take-status[data-tone="info"]{color:var(--studio-info)}
+#generation-take-history .generation-row.selected{background:var(--studio-selection);border-color:transparent;box-shadow:none;outline:0}
+@media(max-width:900px){.generation-column-headings,#jobs .generation-prompt-group .take-select{grid-template-columns:minmax(100px,1.4fr) 30px 55px 50px 65px 65px minmax(55px,1fr);gap:4px}.generation-column-headings button{font-size:9px}}
+@media(max-width:650px){.generation-layout{min-height:850px}.take-list-panel{height:440px}.generation-batch-list{min-height:200px}}
+#jobs .generation-prompt-group .generation-row{padding:0 8px}
+#jobs .generation-prompt-group .take-select{min-height:20px;line-height:18px}
+#generation-take-history>.hint{margin:0 0 4px;font-size:10px;line-height:14px}
+#generation-take-history .generation-row{padding:0}
+#generation-take-history .take-select{min-height:24px;padding:1px 6px;line-height:18px}
