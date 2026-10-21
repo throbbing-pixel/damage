@@ -163,13 +163,14 @@ export function promptStatusGroups(prompts) {
     { id: 'succeeded', label: 'Succeeded', tone: 'success', prompts: [] },
     { id: 'running', label: 'Running', tone: 'info', prompts: [] },
     { id: 'review', label: 'Need review', tone: 'warning', prompts: [] },
+    { id: 'review-failed', label: 'Failed review', tone: 'danger', prompts: [] },
     { id: 'error', label: 'Error', tone: 'danger', prompts: [] }
   ];
   for (const prompt of prompts) {
     const job = prompt.current;
     const id = ['queued','running','submitting'].includes(job.status) ? 'running'
       : job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status) ? 'error'
-      : job.overallReview === 'pass' ? 'succeeded' : 'review';
+      : job.overallReview === 'pass' ? 'succeeded' : job.overallReview === 'fail' ? 'review-failed' : 'review';
     groups.find(g => g.id === id).prompts.push(prompt);
   }
   return groups.filter(g => g.prompts.length);

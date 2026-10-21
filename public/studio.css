@@ -298,7 +298,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 /* Subdue unfinished takes while keeping their progress readable. */
 #jobs .generation-row.deemphasized .take-select{opacity:1}
-#jobs .generation-row.deemphasized .take-select> :not(.take-status-line){opacity:.48;transition:opacity .15s}
+#jobs .generation-row.deemphasized .take-select> :not(.take-status-line):not(.take-review-line){opacity:.48;transition:opacity .15s}
 #jobs .generation-row.deemphasized:hover .take-select>*,#jobs .generation-row.deemphasized:focus-within .take-select>*{opacity:1}
 #jobs .take-status{display:inline-block;font-size:inherit;color:var(--muted);padding:2px 6px;border-radius:3px;background:var(--studio-surface)}
 #jobs .take-status[data-tone="info"]{color:var(--studio-info);background:color-mix(in srgb,var(--studio-info) 12%,transparent)}

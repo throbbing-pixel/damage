@@ -177,7 +177,11 @@ test('foldable status groups separate passed reviews, running requests, review f
   const { promptStatusGroups } = await import('../public/generations.mjs');
   const prompts=[{current:{id:'pass',status:'succeeded',overallReview:'pass'}},{current:{id:'running',status:'running'}},{current:{id:'unreviewed',status:'succeeded'}},{current:{id:'review-fail',status:'succeeded',overallReview:'fail'}},{current:{id:'error',status:'failed'}}];
   const groups=promptStatusGroups(prompts);
-  assert.deepEqual(groups.map(g=>[g.label,g.prompts.length]),[['Succeeded',1],['Running',1],['Need review',2],['Error',1]]);
+  assert.deepEqual(groups.map(g=>[g.label,g.prompts.length]),[['Succeeded',1],['Running',1],['Need review',1],['Failed review',1],['Error',1]]);
+  assert.equal(groups.find(g=>g.id==='review').prompts[0].current.id,'unreviewed');
+  assert.equal(groups.find(g=>g.id==='review-failed').tone,'danger');
+  const retries=promptStatusGroups([{current:{status:'running',overallReview:'fail'}},{current:{status:'failed',overallReview:'fail'}}]);
+  assert.deepEqual(retries.map(g=>g.id),['running','error']);
 });
 
 test('batch list info distinguishes errors, review failures and optional successful-take notes', async () => {
