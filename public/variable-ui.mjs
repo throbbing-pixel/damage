@@ -69,19 +69,27 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('variable-options').required = $('variable-type').value === 'list';
     for (const p of ['min', 'max', 'step']) $('variable-' + p).required = $('variable-type').value === 'number';
   }
+  function templateChoices(preferred) {
+    const visible = templates.filter(v => !v.deletedAt || $('template-show-deleted').checked);
+    $('template-choice').innerHTML = visible.map(v => `<option value="${v.id}">${escape(v.name)} · v${v.version}${v.deletedAt ? ' (deleted)' : ''}</option>`).join('');
+    if (visible.some(v => v.id === preferred)) $('template-choice').value = preferred;
+    $('template-empty').hidden = Boolean(visible.length); $('template-create-form').hidden = !visible.length;
+    templateChanged();
+  }
   async function openTemplates() {
     const id = context().project.id;
-    await persist(); templates = await api(`/api/projects/${id}/templates`);
+    await persist(); templates = await api(`/api/projects/${id}/templates?includeDeleted=true`);
     if (id !== context().project?.id) return;
     templateOwner = id;
-    $('template-choice').innerHTML = templates.map(v => `<option value="${v.id}">${escape(v.name)} · v${v.version}</option>`).join('');
-    $('template-empty').hidden = Boolean(templates.length); $('template-create-form').hidden = !templates.length;
-    templateChanged(); $('template-dialog').showModal();
+    $('template-show-deleted').checked = false; templateChoices(); $('template-dialog').showModal();
   }
   function templateChanged() {
     const version = templates.find(v => v.id === $('template-choice').value);
+    const deleted = !version || Boolean(version.deletedAt);
+    for (const id of ['template-apply-active', 'template-update-prompts', 'template-edit', 'template-review-checklist', 'template-create']) $(id).disabled = deleted;
+    $('template-delete-version').disabled = deleted; $('template-restore-version').hidden = !version?.deletedAt;
     const source = draft()?.templateSource;
-    $('template-switch-current').disabled = !context().record?.promptId || !version || source?.templateId !== version.templateId || source.versionId === version.id;
+    $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || source?.templateId !== version.templateId || source.versionId === version.id;
     $('template-revision-notes').hidden = !version?.changeNotes;
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
@@ -117,7 +125,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   }
   async function openSave() {
     saveOwner = context().project.id;
-    templates = await api(`/api/projects/${saveOwner}/templates`);
+    templates = await api(`/api/projects/${saveOwner}/templates?includeDeleted=true`);
     if (saveOwner !== context().project?.id) return;
     const family = draft().templateSource?.templateId;
     saveTarget = templates.filter(v => family ? v.templateId === family : v.name === draft().title).sort((a,b) => b.version - a.version)[0] || null;
@@ -146,6 +154,24 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       } catch (e) { toast(e.message, true); }
     };
     $('template-review-checklist').onclick = () => editChecklist(templates.find(v => v.id === $('template-choice').value), version => { templates.unshift(version); $('template-choice').insertAdjacentHTML('afterbegin', `<option value="${version.id}">${escape(version.name)} · v${version.version}</option>`); $('template-choice').value = version.id; templateChanged(); });
+    $('template-show-deleted').onchange = () => templateChoices($('template-choice').value);
+    $('template-apply-active').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { activeOnly: true, allowRollback: true }).catch(e => toast(e.message, true));
+    $('template-delete-version').onclick = async () => {
+      const version = templates.find(v => v.id === $('template-choice').value), id = templateOwner;
+      if (!version || version.deletedAt) return;
+      $('template-delete-description').textContent = `Delete ${version.name} v${version.version}? Existing prompts, drafts and generations will be kept. You can restore the version using Show deleted versions.`;
+      const dialog = $('template-delete-dialog'); dialog.returnValue = 'cancel';
+      const result = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+      dialog.showModal();
+      if (await result !== 'delete' || id !== context().project?.id) return;
+      try { Object.assign(version, await api(`/api/projects/${id}/templates/${version.id}`, 'DELETE')); templateChoices(); toast('Template version deleted. Existing prompts and generations are unchanged.'); }
+      catch(error) { $('template-create-error').textContent = error.message; }
+    };
+    $('template-restore-version').onclick = async () => {
+      const version = templates.find(v => v.id === $('template-choice').value);
+      try { Object.assign(version, await api(`/api/projects/${templateOwner}/templates/${version.id}`, 'PATCH', { deleted: false })); templateChoices(version.id); toast('Template version restored.'); }
+      catch(error) { $('template-create-error').textContent = error.message; }
+    };
     $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { allowRollback: true }).catch(e => toast(e.message, true));
     $('template-switch-current').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { promptId: context().record?.promptId, allowRollback: true }).catch(e => toast(e.message, true));
     $('open-variables').onclick = () => { owner = key(); renderList(); $('variables-dialog').showModal(); };

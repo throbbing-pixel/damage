@@ -225,7 +225,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     const parts = url.pathname.split('/').filter(Boolean);
     if (parts[0] === 'api' && parts[1] === 'agent' && parts[2] === 'v1') {
       if (parts.length === 3 && req.method === 'GET') return json(res, agentContract);
-      if (parts[3] === 'projects' && parts.length === 4 && req.method === 'GET') return json(res, { apiVersion: '1.0', projects: (await store.list()).map(p => ({ id: p.id, name: p.name, promptCount: (p.prompts || []).filter(x => !x.deletedAt).length, templateCount: (p.templates || []).length })) });
+      if (parts[3] === 'projects' && parts.length === 4 && req.method === 'GET') return json(res, { apiVersion: '1.0', projects: (await store.list()).map(p => ({ id: p.id, name: p.name, promptCount: (p.prompts || []).filter(x => !x.deletedAt).length, templateCount: (p.templates || []).filter(v => !v.deletedAt).length })) });
       if (parts[3] === 'projects' && parts[4]) {
         const project = await store.get(parts[4]);
         if (parts.length === 5 && req.method === 'GET') return json(res, agentProjectContext(project, await elementLibrary.list()));
@@ -408,11 +408,18 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         for (const prompt of prompts) { if (archived) prompt.archivedAt ||= new Date().toISOString(); else delete prompt.archivedAt; }
         await store.save(project); return json(res, { prompts });
       }
+      if (parts[3] === 'templates' && parts.length === 5 && ['DELETE', 'PATCH'].includes(req.method)) {
+        const version = (project.templates || []).find(v => v.id === parts[4]); assert(version, 'Template version not found.', 404);
+        if (req.method === 'DELETE') version.deletedAt ||= new Date().toISOString();
+        else { const input = await jsonBody(req); assert(Object.keys(input).length === 1 && input.deleted === false, 'Use deleted:false to restore this template version.'); version.deletedAt = null; }
+        await store.save(project); return json(res, version);
+      }
       if (parts[3] === 'templates' && parts.length === 6 && parts[5] === 'review-criteria' && req.method === 'POST') {
-        const source = (project.templates || []).find(t => t.id === parts[4]); assert(source, 'Template not found.', 404);
+        const source = (project.templates || []).find(t => t.id === parts[4] && !t.deletedAt); assert(source, 'Template not found.', 404);
         const input = await jsonBody(req), reviewCriteria = validateCriteria(input.criteria);
         const latest = project.templates.filter(t => t.templateId === source.templateId).reduce((a, b) => a.version > b.version ? a : b);
-        assert(source.id === latest.id, 'Select the latest template version before editing its checklist.', 409);
+        const latestActive = project.templates.filter(t => t.templateId === source.templateId && !t.deletedAt).reduce((a,b) => a.version > b.version ? a : b);
+        assert(source.id === latestActive.id, 'Select the latest template version before editing its checklist.', 409);
         const version = { ...structuredClone(source), id: randomUUID(), version: latest.version + 1, createdAt: new Date().toISOString(), changeNotes: 'Updated review checklist.', draft: { ...structuredClone(source.draft), reviewCriteria } };
         project.templates.unshift(version); await store.save(project); return json(res, version, 201);
       }
@@ -425,7 +432,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'templates' && parts.length === 4) {
         project.templates ||= [];
-        if (req.method === 'GET') return json(res, project.templates);
+        if (req.method === 'GET') return json(res, url.searchParams.get('includeDeleted') === 'true' ? project.templates : project.templates.filter(v => !v.deletedAt));
         if (req.method === 'POST') {
           const { name, draft: input, referenceInputs: settings = [], changeNotes = '', nextVersion, templateId, expectedVersionId } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
@@ -452,7 +459,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
           const prompt = { id: randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
           if (templateVersionId) {
-            const version = (project.templates || []).find(v => v.id === templateVersionId);
+            const version = (project.templates || []).find(v => v.id === templateVersionId && !v.deletedAt);
             assert(version, 'Template version not found in this project.', 404);
             assert(values && typeof values === 'object' && !Array.isArray(values), 'Enter template variable values.');
             assert(references && typeof references === 'object' && !Array.isArray(references) && Object.keys(references).length <= 50, 'Choose template reference assets.');

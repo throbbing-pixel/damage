@@ -10,7 +10,7 @@ export function createProjectPromptUI({ context, persist, api, updated, applyTem
     $('manage-prompt-count').textContent = `${all.filter(isActivePrompt).length} active · ${all.filter(p => p.archivedAt).length} archived · ${picks.length} selected`;
     $('archive-prompts').disabled = !picks.some(isActivePrompt);
     $('restore-prompts').disabled = !picks.some(p => p.archivedAt);
-    $('apply-active-template').disabled = !all.some(isActivePrompt) || !project?.templates?.length;
+    $('apply-active-template').disabled = !all.some(isActivePrompt) || !project?.templates?.some(v => !v.deletedAt);
   }
   async function open() {
     await persist(); owner = context().project.id;
@@ -19,7 +19,7 @@ export function createProjectPromptUI({ context, persist, api, updated, applyTem
     selected = project.prompts?.some(p => p.id === context().promptId) ? [context().promptId] : []; anchor = selected[0] || null;
     $('manage-project-title').textContent = `Manage ${project.name}`; $('manage-project-name').value = project.name;
     $('manage-show-archived').checked = true; $('manage-prompt-error').textContent = '';
-    const templates = [...(project.templates || [])].sort((a,b) => b.version - a.version);
+    const templates = (project.templates || []).filter(v => !v.deletedAt).sort((a,b) => b.version - a.version);
     $('manage-template-choice').innerHTML = templates.map(v => `<option value="${v.id}">${esc(v.name)} · v${v.version}</option>`).join('') || '<option value="">No templates yet</option>';
     const source = context().project.draft.templateSource;
     const latest = templates.find(t => t.templateId === source?.templateId);

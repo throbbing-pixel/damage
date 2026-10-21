@@ -60,3 +60,20 @@ test('active-only template previews exclude archived prompts and stale activatio
  const applied=await f.req(`${f.route}/template-updates`,{...activePlan,dryRun:false,previewToken:activePreview.data.previewToken});assert.equal(applied.status,200);
  const saved=await f.store.get(f.p.id);assert.equal(saved.prompts[0].draft.templateSource.version,9);assert.equal(saved.prompts[1].draft.templateSource.version,10);assert.equal(saved.prompts[1].draft.variables[0].value,'D4');assert.deepEqual(saved.jobs,f.p.jobs);
 });
+test('template deletion is reversible and preserves prompt ancestry, numbering and generation history',async t=>{
+ const f=await fixture(t),original=structuredClone(f.p);
+ const target={...structuredClone(f.base),id:id(),version:10};target.draft.sections[0].text='Sing {note} clearly';f.p.templates.unshift(target);await f.store.save(f.p);
+ const deleted=await f.req(`${f.route}/templates/${f.base.id}`,undefined,'DELETE');assert.equal(deleted.status,200);assert.ok(deleted.data.deletedAt);
+ const visible=await f.req(`${f.route}/templates`,undefined,'GET');assert.deepEqual(visible.data.map(v=>v.id),[target.id]);
+ const all=await f.req(`${f.route}/templates?includeDeleted=true`,undefined,'GET');assert.equal(all.data.length,2);
+ assert.equal((await f.req(`${f.route}/prompts`,{name:'Blocked',templateVersionId:f.base.id,values:{note:'C4'}})).status,404);
+ const plan={templateVersionId:target.id,activeOnly:true,items:f.p.prompts.map(p=>({promptId:p.id}))};
+ const preview=await f.req(`${f.route}/template-updates`,plan);assert.equal(preview.data.valid,true); // Deleted base remains available for ancestry/merging.
+ assert.equal((await f.req(`${f.route}/templates/${id()}`,undefined,'DELETE')).status,404);
+ const saved=await f.store.get(f.p.id);assert.deepEqual(saved.prompts,original.prompts);assert.deepEqual(saved.jobs,original.jobs);assert.deepEqual(saved.templates.find(v=>v.id===f.base.id).draft,f.base.draft);
+ assert.equal((await f.req(`${f.route}/templates/${f.base.id}`,{deleted:false},'PATCH')).status,200);
+ assert.equal((await f.req(`${f.route}/templates`,undefined,'GET')).data.length,2);
+ await f.req(`${f.route}/templates/${target.id}`,undefined,'DELETE');
+ assert.equal((await f.req(`${f.route}/template-updates`,{...plan,templateVersionId:target.id})).status,404);
+ const next=await f.req(`${f.route}/templates`,{name:f.base.name,draft:f.base.draft,nextVersion:true,templateId:f.base.templateId,expectedVersionId:target.id});assert.equal(next.status,201);assert.equal(next.data.version,11);
+});
