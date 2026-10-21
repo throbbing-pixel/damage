@@ -439,7 +439,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #prompt-composer>.prompt-scroll-area{flex:1;min-height:0}
 .workspace #generation-management{padding-top:14px}
 .generation-layout{grid-template-rows:minmax(150px,.45fr) minmax(360px,1.55fr)}
-.generation-batch-list{display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;gap:3px}
+.generation-batch-list{display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;gap:0}
 .generation-status-group{display:flex;flex-direction:column;flex:0 0 auto;min-height:0;overflow:hidden}
 .generation-status-group.open{flex:1 1 0;min-height:28px}
 .generation-status-heading{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--studio-surface);padding:1px 10px;min-height:22px;line-height:18px;font-size:11px;text-align:left}
