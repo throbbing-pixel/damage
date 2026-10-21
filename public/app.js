@@ -1282,6 +1282,7 @@ function finderTarget(node) {
 }
 async function start() {
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
+  $('all-project-generations').checked = localStorage.getItem('damage-all-project-takes') === 'true';
   $('generation-sounds').checked = generationSounds.enabled;
   $('preview-generation-sounds').disabled = !generationSounds.enabled;
   $('generation-sounds').onchange = e => { generationSounds.setEnabled(e.target.checked); $('preview-generation-sounds').disabled = !generationSounds.enabled; };
@@ -1788,7 +1789,7 @@ async function start() {
   $('generation-reference-tray').onclick = e => { const button = e.target.closest('[data-inspect-snapshot]'); if (button) inspectGeneration(project.jobs.find(j => j.id === button.dataset.inspectSnapshot)); };
   $('reference-tray-toggle').onclick = () => { referenceTrayCollapsed = !referenceTrayCollapsed; localStorage.setItem('studio-reference-collapsed', String(referenceTrayCollapsed)); renderReferenceDock(); };
   $('reference-tray-expand').onclick = () => { referenceTrayExpanded = !referenceTrayExpanded; localStorage.setItem('studio-reference-expanded', String(referenceTrayExpanded)); renderReferenceDock(); };
-  $('all-project-generations').onchange = renderJobs;
+  $('all-project-generations').onchange = e => { localStorage.setItem('damage-all-project-takes', String(e.target.checked)); renderJobs(); };
   $('review-filter').onchange = renderJobs;
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
