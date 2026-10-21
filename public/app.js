@@ -614,7 +614,7 @@ let historyProjectId = null;
 let takeDetailsTab = 'video';
 function showTakeDetailsTab(name) {
   takeDetailsTab = name;
-  const panels = {video:'generation-video',prompt:'executed-prompt-panel',references:'generation-references-panel'};
+  const panels = {video:'generation-video',prompt:'executed-prompt-panel',references:'generation-references-panel',variables:'generation-variables-panel'};
   for (const [key,id] of Object.entries(panels)) $(id).hidden = key !== name;
   document.querySelectorAll('[data-take-details-tab]').forEach(button => { button.setAttribute('aria-selected',String(button.dataset.takeDetailsTab===name)); button.tabIndex = button.dataset.takeDetailsTab===name ? 0 : -1; });
   if (name !== 'video') $('generation-video').querySelector('video')?.pause();
@@ -744,6 +744,11 @@ function renderGenerationViewer(job) {
     return `<figure><button class="snapshot-reference" data-inspect-snapshot="${job.id}" aria-label="Inspect recorded reference @${escape(alias.id)}">${!alias.assetId ? '<span class="media-icon">◇</span>' : /video/i.test(type) ? `<video preload="metadata" muted src="${escape(url)}#t=0.1"></video>` : /audio/i.test(type) ? '<span class="media-icon">♫</span>' : `<img loading="lazy" src="${escape(url)}" alt="">`}</button><figcaption>@${escape(alias.id)}<small>${alias.elementVersion ? `Version ${escape(alias.elementVersion)}` : 'Recorded input'}</small></figcaption></figure>`;
   }).join('') || '<p class="hint">No references attached to this take.</p>';
   $('generation-prompt-text').textContent = job ? generationPrompt(job.draft).text : 'Select a take to see its prompt.';
+  const variables = job?.draft.variables || [];
+  $('generation-variable-count').textContent = job ? `(${variables.length})` : '';
+  $('generation-variable-values').innerHTML = variables.length
+    ? `<dl>${variables.map(variable => `<div><dt>{${escape(variable.name)}}</dt><dd>${escape(variable.value || variable.defaultValue || '')}</dd></div>`).join('')}</dl>`
+    : `<p class="hint">${job ? 'No variables recorded for this take.' : 'Select a take to see its recorded variables.'}</p>`;
   renderReferenceDock();
   showTakeDetailsTab(takeDetailsTab);
 }
