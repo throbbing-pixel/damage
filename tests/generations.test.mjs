@@ -225,3 +225,13 @@ test('status list heights fit short content and share only the remaining constra
   assert.deepEqual(statusListHeights([],200),[]);
   assert.deepEqual(statusListHeights([20,40],0),[0,0]);
 });
+
+test('prompt generation headers summarize the latest result and relevant lifetime batch count', async () => {
+  const { promptGenerationSummary } = await import('../public/generations.mjs');
+  const previous=[{status:'failed',error:'Oops'},{status:'succeeded',overallReview:'fail'}];
+  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'pass'},previous}),{label:'Succeeded',tone:'success',count:3,unit:'takes'});
+  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'fail'},previous}),{label:'Failed review',tone:'danger',count:2,unit:'failed reviews'});
+  assert.deepEqual(promptGenerationSummary({current:{status:'failed'},previous}),{label:'Error',tone:'danger',count:2,unit:'errors'});
+  assert.equal(promptGenerationSummary({current:{status:'running'},previous}).label,'Running');
+  assert.equal(promptGenerationSummary({current:{status:'succeeded'},previous:[]}).label,'Need review');
+});

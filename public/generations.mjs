@@ -211,3 +211,13 @@ export function statusListHeights(demands, available) {
   }
   return heights;
 }
+
+export function promptGenerationSummary(prompt) {
+  const jobs = [prompt.current, ...prompt.previous], job = prompt.current;
+  const errors = jobs.filter(j => j.error || ['failed','expired','cancelled','submission_unknown'].includes(j.status)).length;
+  const failed = jobs.filter(j => j.overallReview === 'fail').length;
+  if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info',count:jobs.length,unit:'takes'};
+  if (job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) return {label:'Error',tone:'danger',count:errors,unit:'errors'};
+  if (job.overallReview === 'fail') return {label:'Failed review',tone:'danger',count:failed,unit:'failed reviews'};
+  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'warning',count:jobs.length,unit:'takes'};
+}
