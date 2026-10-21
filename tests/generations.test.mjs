@@ -128,3 +128,16 @@ test('review batch reruns target only failed leaf attempts and preserve attempt 
   assert.equal(takeAttempt(first,jobs),1);assert.equal(takeAttempt(second,jobs),2);
   assert.deepEqual(reviewRetryCandidates([first],jobs),[]);
 });
+
+test('batch take numbering and previous counts stay within the same prompt and batch', async () => {
+  const { batchTakeSummary, batchSettings } = await import('../public/generations.mjs');
+  const draft={promptId:'prompt',title:'Voice',duration:4,resolution:'480p'};
+  const jobs=[{id:'old',batchId:'old',draft,createdAt:'2025',status:'succeeded',overallReview:'pass'},
+    {id:'one',batchId:'current',draft,createdAt:'2026-01',status:'succeeded',overallReview:'fail'},
+    {id:'other',batchId:'current',draft:{...draft,promptId:'other'},createdAt:'2026-02',status:'succeeded',overallReview:'pass'},
+    {id:'two',batchId:'current',draft,createdAt:'2026-03',status:'failed'},
+    {id:'three',batchId:'current',draft,createdAt:'2026-04',status:'succeeded'}];
+  assert.deepEqual(batchTakeSummary(jobs[4],jobs),{number:3,generated:1,reviewed:0,reviewFailed:1,errors:1});
+  assert.equal(batchSettings(jobs),'4s - 480p');
+  assert.match(batchSettings([...jobs,{draft:{duration:5,resolution:'1080p'}}]),/^Mixed:/);
+});

@@ -111,3 +111,17 @@ export function takeAttempt(job, jobs) {
   }
   return count;
 }
+
+export function batchTakeSummary(job, jobs) {
+  const group = generationGroups(jobs).find(g => g.jobs.some(j => j.id === job.id));
+  const siblings = jobsForPrompt(group?.jobs || [job], job.draft).sort((a,b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
+  const index = siblings.findIndex(j => j.id === job.id), previous = siblings.slice(0, Math.max(0,index));
+  return { number: index + 1, generated: previous.filter(j => j.status === 'succeeded').length,
+    reviewed: previous.filter(j => j.overallReview === 'pass').length,
+    reviewFailed: previous.filter(j => j.overallReview === 'fail').length,
+    errors: previous.filter(j => j.error || ['failed','expired','submission_unknown'].includes(j.status)).length };
+}
+export function batchSettings(jobs) {
+  const settings = [...new Set(jobs.map(j => `${j.draft.duration}s - ${j.draft.resolution}`))];
+  return settings.length === 1 ? settings[0] : `Mixed: ${settings.join(' / ')}`;
+}

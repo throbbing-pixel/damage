@@ -325,3 +325,10 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 .batch-review-retry{margin:8px;font-size:11px;max-width:calc(100% - 16px)}
 #jobs .take-retry-reason{font-size:10px;color:var(--studio-warning);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+#jobs .take-number-line{display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap}
+#jobs .take-number-line .take-number{font-size:11px;font-weight:500}
+#jobs .take-previous-counts{font-size:9px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+#jobs .take-review-line{font-size:11px}
+#jobs [data-review-result="pass"]{color:var(--studio-success)}#jobs [data-review-result="fail"]{color:var(--studio-danger)}
+.generation-batch .batch-settings{color:var(--studio-text-secondary)}
