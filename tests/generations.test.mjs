@@ -179,7 +179,7 @@ test('foldable status groups separate passed reviews, running requests, review f
   const groups=promptStatusGroups(prompts);
   assert.deepEqual(groups.map(g=>[g.label,g.prompts.length]),[['Succeeded',1],['Running',1],['Need review',1],['Failed review',1],['Error',1]]);
   assert.equal(groups.find(g=>g.id==='review').prompts[0].current.id,'unreviewed');
-  assert.equal(groups.find(g=>g.id==='review-failed').tone,'danger');
+  assert.equal(groups.find(g=>g.id==='review-failed').tone,'review-failed');
   const retries=promptStatusGroups([{current:{status:'running',overallReview:'fail'}},{current:{status:'failed',overallReview:'fail'}}]);
   assert.deepEqual(retries.map(g=>g.id),['running','error','succeeded','review','review-failed']);
   const empty=promptStatusGroups([]);
@@ -230,7 +230,7 @@ test('prompt generation headers summarize the latest result and relevant lifetim
   const { promptGenerationSummary } = await import('../public/generations.mjs');
   const previous=[{status:'failed',error:'Oops'},{status:'succeeded',overallReview:'fail'}];
   assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'pass'},previous}),{label:'Succeeded',tone:'success',count:3,unit:'takes'});
-  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'fail'},previous}),{label:'Failed review',tone:'danger',count:2,unit:'failed reviews'});
+  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'fail'},previous}),{label:'Failed review',tone:'review-failed',count:2,unit:'failed reviews'});
   assert.deepEqual(promptGenerationSummary({current:{status:'failed'},previous}),{label:'Error',tone:'danger',count:2,unit:'errors'});
   assert.equal(promptGenerationSummary({current:{status:'running'},previous}).label,'Running');
   assert.equal(promptGenerationSummary({current:{status:'succeeded'},previous:[]}).label,'Need review');

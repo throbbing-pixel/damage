@@ -25,6 +25,7 @@
   --studio-info: #aabedb;
   --studio-reference-media: #aabedb;
   --studio-reference-element: #bfb1db;
+  --studio-review-failed: var(--studio-reference-element);
   --studio-reference-role: #d9b59a;
   --studio-reference-section: #d0c09b;
   --studio-overlay: #101113b8;
