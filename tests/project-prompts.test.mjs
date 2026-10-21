@@ -77,3 +77,13 @@ test('template deletion is reversible and preserves prompt ancestry, numbering a
  assert.equal((await f.req(`${f.route}/template-updates`,{...plan,templateVersionId:target.id})).status,404);
  const next=await f.req(`${f.route}/templates`,{name:f.base.name,draft:f.base.draft,nextVersion:true,templateId:f.base.templateId,expectedVersionId:target.id});assert.equal(next.status,201);assert.equal(next.data.version,11);
 });
+
+test('already-current prompts are harmless skips, including mixed and all-current update plans',async t=>{
+ const f=await fixture(t),target={...structuredClone(f.base),id:id(),version:10};target.draft.sections[0].text='Sing {note} clearly';
+ f.p.templates.unshift(target);f.p.prompts[0].draft=instantiateTemplate(target,'C4',{note:'C4'});f.p.prompts[0].draft.promptId=f.p.prompts[0].id;await f.store.save(f.p);
+ const plan={templateVersionId:target.id,activeOnly:true,items:f.p.prompts.map(p=>({promptId:p.id}))};
+ const preview=await f.req(`${f.route}/template-updates`,plan);assert.equal(preview.data.valid,true);assert.equal(preview.data.errors.length,0);assert.equal(preview.data.items.length,2);assert.equal(preview.data.skipped[0].promptId,f.p.prompts[0].id);
+ const applied=await f.req(`${f.route}/template-updates`,{...plan,dryRun:false,previewToken:preview.data.previewToken});assert.equal(applied.data.updated.length,2);
+ const saved=await f.store.get(f.p.id);assert.equal(saved.promptRevisions.length,2);assert.deepEqual(saved.prompts[0].draft,f.p.prompts[0].draft);
+ const allCurrent=await f.req(`${f.route}/template-updates`,plan);assert.equal(allCurrent.data.valid,true);assert.equal(allCurrent.data.items.length,0);assert.equal(allCurrent.data.skipped.length,3);assert.deepEqual(allCurrent.data.errors,[]);
+});

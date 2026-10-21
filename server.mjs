@@ -398,7 +398,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           updated.push(prompt);
         }
         await store.save(project);
-        return json(res, { updated });
+        return json(res, { updated, skipped: preview.skipped });
       }
       if (parts[3] === 'prompt-status' && parts.length === 4 && req.method === 'PATCH') {
         const { promptIds, archived } = await jsonBody(req);
