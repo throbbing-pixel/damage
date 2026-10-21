@@ -733,7 +733,7 @@ function renderGenerationViewer(job) {
     });
   }
   $('selected-take-title').textContent = job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
-  $('selected-take-meta').textContent = job ? `${job.status.replaceAll('_', ' ')} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio}` : '';
+  $('selected-take-meta').textContent = job ? `${job.status.replaceAll('_', ' ')} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio}${job.draft.templateSource?.version ? ` · Template v${job.draft.templateSource.version}` : ''}` : '';
   renderTakeActions(job);
   reviewUI.render(job);
   $('executed-prompt-label').title = job && !generationPrompt(job.draft).exact ? 'Reconstructed from the recorded prompt snapshot' : 'Full text sent to the provider';
