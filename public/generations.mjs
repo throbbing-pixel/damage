@@ -173,7 +173,7 @@ export function promptStatusGroups(prompts) {
       : job.overallReview === 'pass' ? 'succeeded' : job.overallReview === 'fail' ? 'review-failed' : 'review';
     groups.find(g => g.id === id).prompts.push(prompt);
   }
-  return groups.filter(g => g.prompts.length);
+  return groups;
 }
 
 export function generationInfo(job) {
