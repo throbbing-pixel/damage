@@ -449,7 +449,8 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .generation-status-heading[data-tone="danger"]{color:var(--studio-danger)}
 .generation-status-items{display:flex;flex-direction:column;justify-content:flex-start;flex:1;min-height:0;overflow:auto}
 .generation-status-items>.generation-prompt-group{flex:none}
-.generation-status-group.empty .generation-status-heading{color:var(--muted);background:transparent;opacity:.45}
+.generation-status-group.empty .generation-status-heading{color:var(--muted);opacity:1}
+.generation-status-group.empty .generation-status-heading>span{opacity:.45}
 .generation-status-heading>span+span{color:var(--muted)}
 .generation-column-headings,#jobs .generation-prompt-group .take-select{grid-template-columns:minmax(120px,1.5fr) 38px 68px 62px 74px 72px minmax(70px,1fr);gap:6px}
 .generation-column-headings{min-width:0}
@@ -472,6 +473,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-take-history .generation-row{padding:0}
 #generation-take-history .take-select{min-height:24px;padding:1px 6px;line-height:18px}
 /* Generation lists use the same neutral selection as the prompt navigation. */
-.generation-status-items,.generation-status-heading,.generation-status-group.empty .generation-status-heading,
-#jobs .generation-row,#generation-take-history .generation-row{background:#000}
+.generation-batch-list,.generation-status-group,.generation-status-items,
+#jobs .generation-row,#generation-take-history .generation-row{background:var(--studio-media)}
+.generation-status-heading,.generation-status-group.empty .generation-status-heading{background:var(--studio-surface-hover)}
 #jobs .generation-row.selected,#generation-take-history .generation-row.selected{background:var(--studio-surface)}

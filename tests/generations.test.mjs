@@ -181,7 +181,7 @@ test('foldable status groups separate passed reviews, running requests, review f
   assert.equal(groups.find(g=>g.id==='review').prompts[0].current.id,'unreviewed');
   assert.equal(groups.find(g=>g.id==='review-failed').tone,'danger');
   const retries=promptStatusGroups([{current:{status:'running',overallReview:'fail'}},{current:{status:'failed',overallReview:'fail'}}]);
-  assert.deepEqual(retries.filter(g=>g.prompts.length).map(g=>g.id),['running','error']);
+  assert.deepEqual(retries.map(g=>g.id),['running','error','succeeded','review','review-failed']);
   const empty=promptStatusGroups([]);
   assert.deepEqual(empty.map(g=>g.id),['succeeded','running','review','review-failed','error']);
   assert.ok(empty.every(g=>g.prompts.length===0));
