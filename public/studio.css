@@ -361,3 +361,27 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .generation-status-group>summary{padding:8px 10px;font-size:11px;background:var(--studio-surface);cursor:pointer;border-top:1px solid var(--line)}
 .generation-status-group>summary span{margin-left:6px;color:var(--muted)}
 .generation-status-group>summary[data-tone="success"]{color:var(--studio-success)}.generation-status-group>summary[data-tone="info"]{color:var(--studio-info)}.generation-status-group>summary[data-tone="warning"]{color:var(--studio-warning)}.generation-status-group>summary[data-tone="danger"]{color:var(--studio-danger)}
+
+/* Compact pinned take details, with aspect-preserving media and folded inputs. */
+#generation-viewer{overflow:hidden;gap:0}
+.selected-take-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto;min-width:0}
+.selected-take-identity{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.selected-take-identity h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#selected-take-favorite{flex:none;display:flex}#selected-take-favorite button{border:0;background:transparent;padding:3px 5px;font-size:17px;color:var(--studio-accent)}
+.selected-take-header-actions{display:flex;align-items:center;gap:6px;flex:none}
+.selected-take-header-actions .take-actions,#generation-download-actions{display:flex;margin:0;padding:0;gap:6px}
+.selected-take-header-actions button,.selected-take-header-actions a{font-size:11px;padding:6px 8px;white-space:nowrap}
+#selected-take-meta{flex:none;margin:4px 0 8px}
+#generation-video{flex:1 1 auto;height:auto;min-height:40px;min-width:0}
+#generation-video video{width:100%;height:100%;object-fit:contain}
+#selected-take-secondary-actions{flex:none;margin:5px 0 0}#selected-take-secondary-actions:empty{display:none}
+.generation-details-disclosures{flex:0 1 auto;min-height:0;max-height:45%;overflow:auto;margin-top:8px;font-size:11px}
+.generation-details-disclosures details{margin:0;padding:3px 0}.generation-details-disclosures summary{cursor:pointer;color:var(--muted)}
+#generation-prompt-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;max-height:180px;overflow:auto}
+#generation-reference-tray{min-height:0;padding:8px 0;overflow:auto;gap:10px}
+#generation-reference-tray .hint{margin:0}
+@media(max-width:650px){.selected-take-heading{flex-wrap:wrap}.selected-take-header-actions{margin-left:auto}#generation-video{height:200px;flex:none}.generation-details-disclosures{max-height:220px}}
+#selected-take-actions{margin:0}
+.generation-details-disclosures{flex:0 0 auto}
+#generation-viewer #executed-prompt-panel{margin:0;padding:3px 0;border-top:0}
+#generation-video video{width:auto;height:100%;max-width:100%;max-height:100%;object-fit:contain}

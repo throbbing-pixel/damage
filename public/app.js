@@ -351,6 +351,7 @@ let referenceTrayCollapsed = localStorage.getItem('studio-reference-collapsed') 
 let referenceTrayExpanded = localStorage.getItem('studio-reference-expanded') === 'true';
 function renderReferenceDock() {
   const snapshot = workspaceMode === 'generations';
+  $('prompt-asset-panel').hidden = snapshot;
   const job = project?.jobs.find(j => j.id === selectedJob);
   const draft = snapshot ? job?.draft : project?.draft;
   const count = draft?.assetAliases?.length || draft?.references?.length || 0;
@@ -639,10 +640,13 @@ function renderJobs() {
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
 }
 function renderTakeActions(j) {
-  if (!j) { $('selected-take-actions').innerHTML = ''; return; }
+  if (!j) { $('selected-take-actions').innerHTML = ''; $('selected-take-favorite').innerHTML = ''; $('selected-take-secondary-actions').innerHTML = ''; return; }
   const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
-  $('selected-take-actions').innerHTML = `${canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : ''}<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button><button data-inspect="${j.id}">View prompt &amp; assets</button><button data-copy-take="${j.id}">Use in new prompt</button>${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
+  $('selected-take-favorite').innerHTML = `<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>`;
+  $('selected-take-actions').innerHTML = canRetryTake(j) && !retryingJobs.has(j.id) ? `<button data-retry="${j.id}" data-hint="Rerun this take using its original prompt, settings and references.">↻ Rerun</button>` : '';
+  $('selected-take-secondary-actions').innerHTML = `${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
 }
+
 async function useTakeInNewPrompt(job) {
   const owner = project;
   await persistDraft(); reviewUI.flush();
@@ -667,6 +671,9 @@ function playGeneration() {
 }
 function renderGenerationViewer(job) {
   const downloadAsset = project?.assets.find(a => a.id === job?.assetId);
+  const referencesPanel = $('generation-references-panel');
+  if (referencesPanel.dataset.take !== (job?.id || '')) { referencesPanel.open = false; referencesPanel.dataset.take = job?.id || ''; }
+  $('generation-reference-count').textContent = job ? `(${job.draft.assetAliases?.length || job.draft.references?.length || 0})` : '';
   $('generation-download-actions').hidden = !downloadAsset;
   if (downloadAsset) { $('download-generation').href = assetUrl(downloadAsset) + '?download'; $('download-generation').download = downloadAsset.name; }
   else { $('download-generation').removeAttribute('href'); $('download-generation').removeAttribute('download'); }
