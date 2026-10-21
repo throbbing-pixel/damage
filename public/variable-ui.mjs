@@ -98,27 +98,6 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-create-error').textContent = '';
     $('template-prompt-name').value = version ? version.name + ' — variation' : '';
     $('template-values').innerHTML = (version?.draft.variables || []).map((v, i) => `<label>{${escape(v.name)}}${v.required ? ' · Required' : ''}${control(v, i, true)}</label>`).join('');
-    $('template-reference-values').innerHTML = (version?.referenceInputs || []).map(input => {
-      const current = input.defaultReference || version.draft.assetAliases.find(a => a.id === input.id);
-      return `<div class="template-reference-row"><div class="template-reference-preview">${preview(current)}</div><label>@${escape(input.id)}<select data-template-reference="${escape(input.id)}" aria-label="Asset for @${escape(input.id)}"><option value="default">Default — ${escape(current?.name || current?.elementTitle || 'Current selection')}</option>${mediaOptions(version.draft)}</select></label></div>`;
-    }).join('');
-    $('template-reference-values').hidden = !version?.referenceInputs?.length;
-  }
-  function mediaChoices(d = draft()) {
-    const { project, elements = [], humans = [] } = context();
-    const choices = new Map();
-    const keyFor = a => `${a.source || 'local'}:${a.source === 'element' ? a.elementId : a.assetId}`;
-    for (const a of d?.assetAliases || []) if (a.assetId) choices.set(keyFor(a), { ...a, label: `${a.source === 'element' ? 'Element' : a.source === 'human' ? 'RH' : 'Asset'} · ${a.elementTitle || a.name || a.id}` });
-    for (const a of project.assets || []) choices.set('local:' + a.id, { source: 'local', assetId: a.id, name: a.name, label: `Asset · ${a.name}`, mediaType: a.mime.startsWith('video/') ? 'Video' : a.mime.startsWith('audio/') ? 'Audio' : 'Image' });
-    for (const a of humans) choices.set('human:' + a.id, { source: 'human', assetId: a.id, name: a.name, label: `RH · ${a.name}`, mediaType: a.type });
-    for (const e of elements) if (e.asset) choices.set('element:' + e.id, { source: 'element', elementId: e.id, elementVersionId: e.versionId, assetId: e.asset.id, name: e.name, label: `Element · ${e.name}`, mediaType: e.asset.mime.startsWith('video/') ? 'Video' : e.asset.mime.startsWith('audio/') ? 'Audio' : 'Image' });
-    return choices;
-  }
-  function mediaOptions(d) { return [...mediaChoices(d)].map(([key, a]) => `<option value="${escape(key)}">${escape(a.label)}</option>`).join(''); }
-  function preview(a) {
-    if (!a?.assetId) return '<span>No asset</span>';
-    const url = a.source === 'element' ? `/api/element-library/${a.elementId}/asset?version=${a.elementVersionId}&asset=${a.assetId}` : a.source === 'human' ? `/api/library/${encodeURIComponent(a.assetId)}/preview` : `/api/projects/${context().project.id}/assets/${a.assetId}/file`;
-    return a.mediaType === 'Audio' ? '<span>Audio</span>' : a.mediaType === 'Video' ? `<video muted preload="metadata" src="${escape(url)}#t=0.1"></video>` : `<img src="${escape(url)}" alt="${escape(a.name || 'Reference asset')}">`;
   }
   function nextVersionChanged() {
     const enabled = $('template-next-version').checked && saveTarget;
@@ -136,11 +115,6 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-next-version').checked = Boolean(saveTarget);
     nextVersionChanged();
     $('template-change-notes').value = '';
-    const source = templates.find(v => v.id === draft().templateSource?.versionId);
-    $('template-save-references').innerHTML = (draft().assetAliases || []).map(a => {
-      const configured = source?.referenceInputs?.some(input => input.id === a.id);
-      return `<div class="template-reference-row"><div class="template-reference-preview">${preview(a)}</div><div class="template-reference-fields"><label class="template-reference-check"><input type="checkbox" data-configure-reference="${escape(a.id)}" ${configured ? 'checked' : ''}>Configure @${escape(a.id)} when creating a prompt</label><label>Default asset<select data-reference-default="${escape(a.id)}" aria-label="Default asset for @${escape(a.id)}" ${configured ? '' : 'disabled'}><option value="current">Current selection — ${escape(a.elementTitle || a.name || 'No asset')}</option>${mediaOptions(draft())}</select></label></div></div>`;
-    }).join('') || '<p class="hint">Add references to this prompt to make their assets configurable.</p>';
     $('template-save-error').textContent = ''; $('save-template-dialog').showModal();
   }
   function setup() {
@@ -203,20 +177,6 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('save-template').onclick = $('template-save-current').onclick = () => openSave().catch(error => toast(error.message, true));
     $('template-choice').onchange = templateChanged;
     $('template-values').onchange = () => { $('template-create-error').textContent = ''; };
-    $('template-save-references').onchange = e => {
-      if (e.target.hasAttribute('data-configure-reference')) {
-        const select = [...$('template-save-references').querySelectorAll('[data-reference-default]')].find(s => s.dataset.referenceDefault === e.target.dataset.configureReference);
-        select.disabled = !e.target.checked;
-      }
-      const row = e.target.closest('.template-reference-row'), select = row?.querySelector('[data-reference-default]');
-      if (select) row.querySelector('.template-reference-preview').innerHTML = preview(select.value === 'current' ? draft().assetAliases.find(a => a.id === select.dataset.referenceDefault) : mediaChoices().get(select.value));
-    };
-    $('template-reference-values').onchange = e => {
-      $('template-create-error').textContent = '';
-      const version = templates.find(v => v.id === $('template-choice').value), id = e.target.dataset.templateReference;
-      const input = version.referenceInputs.find(input => input.id === id);
-      e.target.closest('.template-reference-row').querySelector('.template-reference-preview').innerHTML = preview(e.target.value === 'default' ? input.defaultReference || version.draft.assetAliases.find(a => a.id === id) : mediaChoices(version.draft).get(e.target.value));
-    };
     $('template-prompt-name').oninput = () => { $('template-create-error').textContent = ''; };
     $('save-template-form').onsubmit = async e => {
       e.preventDefault(); const button = e.submitter; button.disabled = true;
@@ -224,8 +184,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         const id = context().project.id; if (id !== saveOwner) throw new Error('Open Save as template again for this project.'); await persist();
         const missing = variableNames(draft()).filter(n => !draft().variables?.some(v => v.name === n));
         if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
-        const referenceInputs = [...$('template-save-references').querySelectorAll('[data-configure-reference]:checked')].map(input => ({ id: input.dataset.configureReference, defaultKey: [...$('template-save-references').querySelectorAll('[data-reference-default]')].find(s => s.dataset.referenceDefault === input.dataset.configureReference).value }));
-        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: draft(), referenceInputs, changeNotes: $('template-change-notes').value });
+
+        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: draft(), referenceInputs: [], changeNotes: $('template-change-notes').value });
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
         if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(version.id); }
       } catch (error) { $('template-save-error').textContent = error.message; }
@@ -239,8 +199,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         const values = Object.fromEntries([...$('template-values').querySelectorAll('[data-template-value]')].map(input => [version.draft.variables[Number(input.dataset.templateValue)].name, input.value]));
         const name = $('template-prompt-name').value.trim();
         instantiateTemplate({ ...version, referenceInputs: [] }, name, values); await persist();
-        const references = Object.fromEntries([...$('template-reference-values').querySelectorAll('[data-template-reference]')].map(input => [input.dataset.templateReference, input.value]));
-        const prompt = await api(`/api/projects/${templateOwner}/prompts`, 'POST', { name, templateVersionId: version.id, values, references });
+
+        const prompt = await api(`/api/projects/${templateOwner}/prompts`, 'POST', { name, templateVersionId: version.id, values });
         if (templateOwner !== context().project?.id) return;
         createPrompt(prompt); $('template-dialog').close(); if ($('variables-dialog').open) $('variables-dialog').close();
       } catch (error) { $('template-create-error').textContent = error.message; }
