@@ -197,3 +197,17 @@ export function sortGenerationPrompts(prompts, key = 'title', direction = 1) {
 export function errorRetryCandidates(jobs, allJobs = jobs) {
   return jobs.filter(job => !job.assetId && ['failed','expired','cancelled'].includes(job.status) && canRetryTake(job) && !allJobs.some(other=>other.retryOfJobId===job.id));
 }
+
+// Cap short lists at their content height, then share the remainder among tall lists.
+export function statusListHeights(demands, available) {
+  const heights = demands.map(() => 0);
+  let pending = demands.map((_, i) => i), remaining = Math.max(0, available);
+  while (pending.length) {
+    const share = remaining / pending.length;
+    const fitting = pending.filter(i => demands[i] <= share);
+    if (!fitting.length) { pending.forEach(i => heights[i] = share); break; }
+    for (const i of fitting) { heights[i] = demands[i]; remaining -= demands[i]; }
+    pending = pending.filter(i => !fitting.includes(i));
+  }
+  return heights;
+}

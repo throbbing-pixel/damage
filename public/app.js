@@ -5,7 +5,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, generationGroups, promptsInGeneration, promptStatusGroups, currentBatchSummary, reviewRetryCandidates, batchTakeSummary, batchSettings, generationInfo, sortGenerationPrompts, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { statusListHeights, upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, generationGroups, promptsInGeneration, promptStatusGroups, currentBatchSummary, reviewRetryCandidates, batchTakeSummary, batchSettings, generationInfo, sortGenerationPrompts, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -593,6 +593,19 @@ function renderGenerate() {
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
 const generationGroupOpen = new Map();
+const generationLayoutObserver = new ResizeObserver(() => fitGenerationGroups());
+function fitGenerationGroups() {
+  const list = $('jobs').querySelector('.generation-batch-list');
+  if (!list?.clientHeight) return;
+  const groups = [...list.querySelectorAll('.generation-status-group')];
+  const open = groups.filter(g => g.classList.contains('open'));
+  const headerHeight = g => g.querySelector('.generation-status-heading').getBoundingClientRect().height;
+  const available = list.clientHeight - groups.reduce((sum,g) => sum + headerHeight(g), 0);
+  const demands = open.map(g => [...g.querySelector('.generation-status-items').children].reduce((sum,row) => sum + row.getBoundingClientRect().height, 0));
+  const heights = statusListHeights(demands, available);
+  groups.forEach(g => { g.style.flex = `0 0 ${headerHeight(g) + (g.classList.contains('open') ? heights[open.indexOf(g)] : 0)}px`; });
+}
+
 let generationSort = { key: 'title', direction: 1 }, selectedGenerationBatch = null, generationBatchProject = null, latestGenerationBatch = null;
 let takeDetailsTab = 'video';
 function showTakeDetailsTab(name) {
@@ -652,6 +665,9 @@ function renderJobs() {
       const date = new Date(batch.createdAt).toLocaleString();
       return `<button type="button" data-select-generation-batch="${escape(batch.id)}" aria-pressed="${batch.id===selectedGenerationBatch}" title="${escape(date)} · ${escape(batchSettings(batch.jobs))}"><span class="batch-history-date">${index===0 ? 'Current batch' : escape(date)}</span><span class="batch-history-size">${batch.jobs.length} takes · ${batchPrompts.length} prompts</span><span class="batch-history-totals"><span data-tone="success">${summary.passed} passed</span><span data-tone="danger">${summary.failed} failed review</span><span data-tone="danger">${summary.errors} errors</span><span data-tone="info">${summary.running} running</span><span>${summary.needsReview} unreviewed</span></span></button>`;
     }).join('')}</div></nav>`;
+    generationLayoutObserver.disconnect();
+    generationLayoutObserver.observe($('jobs').querySelector('.generation-batch-list'));
+    fitGenerationGroups();
     if (previousBatchId === selectedGenerationBatch) $('jobs').querySelectorAll('[data-status-items]').forEach(e=>e.scrollTop=previousGroupScroll.get(e.dataset.statusItems)||0);
     $('jobs').querySelector('.generation-batch-picker>div').scrollTop = previousHistoryScroll;
 

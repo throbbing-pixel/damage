@@ -441,7 +441,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .generation-layout{grid-template-rows:minmax(150px,.45fr) minmax(360px,1.55fr)}
 .generation-batch-list{display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;gap:0}
 .generation-status-group{display:flex;flex-direction:column;flex:0 0 auto;min-height:0;overflow:hidden}
-.generation-status-group.open{flex:1 1 0;min-height:28px}
+.generation-status-group.open{flex:0 1 auto;min-height:0}
 .generation-status-heading{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--studio-surface);padding:1px 10px;min-height:22px;line-height:18px;font-size:11px;text-align:left}
 .generation-status-heading[data-tone="success"]{color:var(--studio-success)}
 .generation-status-heading[data-tone="info"]{color:var(--studio-info)}

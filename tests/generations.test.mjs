@@ -214,3 +214,14 @@ test('batch columns sort failed review and generation counts across all prompt a
   assert.deepEqual(sortGenerationPrompts(groups,'reviewFailures',-1).map(p=>p.id),['c','a','b']);
   assert.deepEqual(sortGenerationPrompts(groups,'genFailures',-1).map(p=>p.id),['b','a','c']);
 });
+
+test('status list heights fit short content and share only the remaining constrained space', async () => {
+  const { statusListHeights } = await import('../public/generations.mjs');
+  assert.deepEqual(statusListHeights([24,24],200),[24,24]);
+  assert.deepEqual(statusListHeights([24,400],200),[24,176]);
+  assert.deepEqual(statusListHeights([24,400,600],224),[24,100,100]);
+  assert.deepEqual(statusListHeights([400,600],200),[100,100]);
+  assert.deepEqual(statusListHeights([400],200),[200]);
+  assert.deepEqual(statusListHeights([],200),[]);
+  assert.deepEqual(statusListHeights([20,40],0),[0,0]);
+});
