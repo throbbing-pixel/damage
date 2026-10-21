@@ -150,3 +150,10 @@ export function currentBatchSummary(prompts) {
   }
   return result;
 }
+
+// A take reports its own outcome even when a later retry succeeds.
+export function takeGenerationStatus(job) {
+  if (job.error || job.autoRetryError || ['failed','expired','submission_unknown'].includes(job.status)) return { label: 'Error', tone: 'danger' };
+  const text = (job.status || 'unknown').replaceAll('_', ' ');
+  return { label: text.replace(/^./, c => c.toUpperCase()), tone: takeStatusTone(job) };
+}

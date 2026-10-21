@@ -163,3 +163,12 @@ test('a recovered or currently running prompt never reruns its historical failed
     {id:'running',draft:{promptId:'b'},createdAt:'2026-02',status:'running'}];
   assert.deepEqual(reviewRetryCandidates(promptsInGeneration(jobs).map(p=>p.current),jobs),[]);
 });
+
+test('generation rows show each take’s actual outcome even after a successful retry', async () => {
+  const { takeGenerationStatus } = await import('../public/generations.mjs');
+  assert.deepEqual(takeGenerationStatus({status:'failed',error:'Provider rejected',retryJobId:'successful-retry'}),{label:'Error',tone:'danger'});
+  assert.deepEqual(takeGenerationStatus({status:'failed',retryJobId:'successful-retry'}),{label:'Error',tone:'danger'});
+  assert.deepEqual(takeGenerationStatus({status:'succeeded',retryOfJobId:'failed'}),{label:'Succeeded',tone:'success'});
+  assert.deepEqual(takeGenerationStatus({status:'running'}),{label:'Running',tone:'info'});
+  assert.deepEqual(takeGenerationStatus({status:'submission_unknown'}),{label:'Error',tone:'danger'});
+});
