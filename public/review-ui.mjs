@@ -2,7 +2,7 @@ import { criteriaFor, reviewSummary, validateCriteria } from './reviews.mjs';
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createReviewUI({ context, api, refresh, toast, changed }) {
-  let shown = '', checklist = [], owner, preview, queue = Promise.resolve();
+  let shown = '', checklist = [], owner, preview, applyScope = {}, currentJobId, queue = Promise.resolve();
   const timers = new Map(), revisions = new Map();
   function save(job, criterionId, patch, status) {
     const projectId = context().project.id, key = `${projectId}:${job.id}:${criterionId || 'notes'}`;
@@ -57,7 +57,8 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
     $('review-criteria-editor').innerHTML = criteria.map((c,i) => `<section class="criterion-editor" data-criterion="${esc(c.id)}"><div class="review-item-heading"><label>Criterion<input data-field="name" maxlength="160" value="${esc(c.name)}" placeholder="Correct note"></label><label>Type<select data-field="type"><option value="binary" ${c.type === 'binary' ? 'selected' : ''}>Pass / Fail</option><option value="score" ${c.type === 'score' ? 'selected' : ''}>Score 1–5</option></select></label><button type="button" data-move="${i}" data-direction="-1" aria-label="Move criterion up" ${i ? '' : 'disabled'}>↑</button><button type="button" data-move="${i}" data-direction="1" aria-label="Move criterion down" ${i === criteria.length-1 ? 'disabled' : ''}>↓</button><button type="button" data-remove="${i}" aria-label="Remove criterion">×</button></div><label>Expected value (optional)<input data-field="expected" maxlength="2000" value="${esc(c.expected)}" placeholder="{note}"></label><label>Guidance / score endpoints (optional)<input data-field="guidance" maxlength="2000" value="${esc(c.guidance)}" placeholder="For scores: 1 = poor; 5 = excellent"></label></section>`).join('') || '<p class="hint">Add a criterion, or start with the singer checklist.</p>';
   }
   async function editChecklist() {
-    flush(); owner = context().project.id;
+    flush(); owner = context().project.id; currentJobId = context().jobId;
+    $('apply-current-checklist').disabled = !context().project.jobs.some(j => j.id === currentJobId);
     const saved = await api(`/api/projects/${owner}/review-checklist`);
     if (context().project?.id !== owner) return;
     checklist = saved.criteria;
@@ -65,11 +66,14 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
     $('checklist-error').textContent = ''; editor(checklist);
     $('review-checklist-dialog').showModal();
   }
-  async function openApply() {
+  async function openApply(currentOnly = false) {
     if (context().project?.id !== owner) throw new Error('The project changed. Reopen the checklist.');
     if (JSON.stringify(validateCriteria(readEditor())) !== JSON.stringify(checklist)) throw new Error('Save the checklist before previewing its application.');
-    preview = await api(`/api/projects/${owner}/review-checklists`, 'POST', {});
-    $('checklist-apply-info').textContent = `${preview.items.length} takes will receive missing criteria from the project checklist. Existing criteria and results stay unchanged. Expected values resolve separately for each take.`;
+    if (currentOnly && !currentJobId) throw new Error('Select a generation first.');
+    applyScope = currentOnly ? { jobId: currentJobId } : {};
+    preview = await api(`/api/projects/${owner}/review-checklists`, 'POST', applyScope);
+    $('checklist-apply-title').textContent = currentOnly ? 'Apply checklist to current generation' : 'Apply checklist to existing generations';
+    $('checklist-apply-info').textContent = `${preview.items.length} ${currentOnly ? 'selected generation will' : 'takes will'} receive missing criteria from the project checklist. Existing criteria and results stay unchanged. Expected values resolve separately for each take.`;
     $('checklist-apply-list').innerHTML = preview.items.map(item => `<li><strong>${esc(item.title || 'Untitled take')}</strong><ul>${item.added.map(c => `<li>${esc(c.name)}${c.expected ? ` — ${esc(c.expected)}` : ''}</li>`).join('')}</ul></li>`).join('');
     $('checklist-apply-error').textContent = ''; $('checklist-apply-confirm').disabled = !preview.items.length; $('checklist-apply-dialog').showModal();
   }
@@ -96,11 +100,12 @@ export function createReviewUI({ context, api, refresh, toast, changed }) {
       } catch(error) { $('checklist-error').textContent = error.message; }
       finally { e.target.disabled = false; }
     };
+    $('apply-current-checklist').onclick = () => openApply(true).catch(e => $('checklist-error').textContent = e.message);
     $('apply-review-checklist').onclick = () => openApply().catch(e => $('checklist-error').textContent = e.message);
     $('checklist-apply-confirm').onclick = async e => {
       e.target.disabled = true;
       try {
-        const result = await api(`/api/projects/${owner}/review-checklists`, 'POST', { dryRun: false, previewToken: preview.previewToken });
+        const result = await api(`/api/projects/${owner}/review-checklists`, 'POST', { ...applyScope, dryRun: false, previewToken: preview.previewToken });
         await refresh(owner); $('checklist-apply-dialog').close(); toast(`Checklist added to ${result.applied} takes.`);
       } catch(error) { $('checklist-apply-error').textContent = error.message; }
       finally { e.target.disabled = false; }

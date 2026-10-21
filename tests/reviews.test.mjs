@@ -85,3 +85,20 @@ test('legacy checklists seed project settings without rewriting templates, and e
   project.reviewCriteria = [];
   assert.deepEqual(projectReviewCriteria(project), []);
 });
+
+test('checklist can apply to only the selected generation and preview tokens bind that scope', async t => {
+  const f=await fixture(t);
+  await f.req(`${f.base}/review-checklist`,{criteria},'PATCH');
+  const original=await f.store.get(f.p.id), jobId=f.p.jobs[0].id;
+  const route=`${f.base}/review-checklists`, preview=await f.req(route,{jobId});
+  assert.equal(preview.data.items.length,1); assert.equal(preview.data.items[0].jobId,jobId);
+  assert.equal((await f.req(route,{dryRun:false,previewToken:preview.data.previewToken})).status,409);
+  const applied=await f.req(route,{jobId,dryRun:false,previewToken:preview.data.previewToken});
+  assert.equal(applied.status,200); assert.equal(applied.data.applied,1);
+  const saved=await f.store.get(f.p.id);
+  assert.equal(saved.jobs[0].reviewCriteria.length,2);
+  assert.deepEqual(saved.jobs.slice(1),original.jobs.slice(1));
+  assert.deepEqual(saved.jobs[0].draft,original.jobs[0].draft);
+  assert.equal((await f.req(route,{jobId:'another-project-generation'})).status,404);
+  assert.equal((await f.req(route,{jobId:[]})).status,400);
+});
