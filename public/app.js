@@ -807,7 +807,7 @@ function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJ
 async function selectProject(id) {
   if (project) await persistDraft();
   const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; libraryAssets = []; humanError = ''; humanLoading = false; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
-  generationSounds.baseline(id, project.jobs || []);
+  generationSounds.baseline(id, project.jobs || [], project);
   draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
   const foreignPromptIds = new Set(projects.filter(p => p.id !== id).flatMap(p => (p.prompts || []).map(prompt => prompt.id)));
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
@@ -828,7 +828,7 @@ async function refreshProject(id = project?.id, { background = false } = {}) {
   const fresh = await api(projectUrl('', id)); fresh.prompts ||= [];
   if (background && liveUpdatesPaused) return;
   projects = projects.map(p => p.id === id ? fresh : p);
-  if (project?.id === id) { generationSounds.observe(id, fresh.jobs || []); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); variableUI.render(); }
+  if (project?.id === id) { generationSounds.observe(id, fresh.jobs || [], fresh); const draft = project.draft; project = fresh; project.draft = draft; renderSidebar(); renderAssets(); renderJobs(); renderReferences(); variableUI.render(); }
 }
 function downloadJSON(value, name) { const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 async function importFiles(files) {

@@ -1,20 +1,35 @@
+import { criteriaFor } from './reviews.mjs';
 const preferenceKey = 'damage-generation-sounds';
-export function generationOutcome(job) {
-  if (job.assetId) return 'success';
-  if (['failed', 'cancelled', 'expired', 'submission_unknown', 'download_pending'].includes(job.status)) return 'failure';
-  return job.status === 'succeeded' ? 'success' : null;
+export function generationOutcome(job, project) {
+  if (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown', 'download_pending'].includes(job.status)) return 'failure';
+  if (!job.assetId && job.status !== 'succeeded') return null;
+  const criteria = criteriaFor(job), configured = project?.reviewCriteria || criteria;
+  const automatic = new Set(criteria.filter(c => configured.find(p=>p.id === c.id)?.evaluator?.automatic
+    && (!project || (project.pitchAutomaticSince?.[c.id] && job.createdAt >= project.pitchAutomaticSince[c.id]))).map(c=>c.id));
+  const runs = (job.pitchAnalyses || []).filter(run=>run.assetId === job.assetId);
+  for (const run of runs) if (run.automatic) automatic.add(run.criterionId);
+  if (!automatic.size) return 'success';
+  if (!job.assetId) return null;
+  let failed = false;
+  for (const id of automatic) {
+    if (job.pitchSetupErrors?.[id]) { failed = true; continue; }
+    const run = runs.find(r=>r.criterionId === id);
+    if (!run || ['queued','running'].includes(run.status)) return null;
+    if (run.status !== 'pass') failed = true;
+  }
+  return failed ? 'failure' : 'success';
 }
 export function createCompletionTracker() {
   const projects = new Map();
   return {
-    baseline(projectId, jobs) { projects.set(projectId, new Map(jobs.map(j => [j.id, generationOutcome(j)]))); },
-    observe(projectId, jobs) {
+    baseline(projectId, jobs, project) { projects.set(projectId, new Map(jobs.map(j => [j.id, generationOutcome(j, project)]))); },
+    observe(projectId, jobs, project) {
       const previous = projects.get(projectId), outcomes = [];
       for (const job of jobs) {
-        const outcome = generationOutcome(job);
+        const outcome = generationOutcome(job, project);
         if (previous && outcome && previous.get(job.id) !== outcome) outcomes.push(outcome);
       }
-      projects.set(projectId, new Map(jobs.map(j => [j.id, generationOutcome(j)])));
+      projects.set(projectId, new Map(jobs.map(j => [j.id, generationOutcome(j, project) || previous?.get(j.id) || null])));
       return outcomes;
     },
   };
@@ -64,7 +79,7 @@ export function createGenerationSounds({ storage = globalThis.localStorage, Audi
     get enabled() { return enabled; },
     arm,
     baseline: tracker.baseline,
-    observe(projectId, jobs) { queue(tracker.observe(projectId, jobs)); },
+    observe(projectId, jobs, project) { queue(tracker.observe(projectId, jobs, project)); },
     setEnabled(value) {
       enabled = Boolean(value); storage.setItem(preferenceKey, enabled ? 'on' : 'off');
       clearTimeout(timer); pending = null;

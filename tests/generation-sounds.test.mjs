@@ -62,3 +62,56 @@ test('nearby completions coalesce and failures take priority; unavailable browse
   t.mock.timers.tick(200); await Promise.resolve(); assert.deepEqual(f.oscillators.map(o=>o.frequencyValue),[330,220]);
   assert.equal(await createGenerationSounds({storage:f.storage,AudioContext:null}).arm(),false);
 });
+
+test('automatic checks defer the bell through scheduling and running, then report the final result', async () => {
+  const {generationOutcome}=await import('../public/generation-sounds.mjs');
+  const criterion={id:'pitch',type:'binary',name:'Pitch',evaluator:{automatic:true}};
+  const project={reviewCriteria:[criterion],pitchAutomaticSince:{pitch:'2026-10-20'}};
+  const take={id:'one',createdAt:'2026-10-21',status:'succeeded',assetId:'video',reviewCriteria:[criterion]};
+  const run=status=>({criterionId:'pitch',assetId:'video',automatic:true,status});
+  const tracker=createCompletionTracker();tracker.baseline('p',[{...take,status:'running',assetId:undefined}],project);
+  assert.equal(generationOutcome(take,project),null);
+  assert.deepEqual(tracker.observe('p',[take],project),[]);
+  for(const status of ['queued','running']) assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run(status)]}],project),[]);
+  assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('pass')]}],project),['success']);
+  assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('pass')]}],project),[]);
+  // Rechecking a completed take does not ring its bell a second time.
+  assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('running')]}],project),[]);
+  assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('pass')]}],project),[]);
+  for(const status of ['fail','inconclusive','error']) assert.equal(generationOutcome({...take,pitchAnalyses:[run(status)]},project),'failure');
+  assert.equal(generationOutcome({...take,pitchSetupErrors:{pitch:'Missing target note'}},project),'failure');
+  assert.equal(generationOutcome({...take,pitchAnalyses:[{...run('pass'),assetId:'old-video'}]},project),null);
+  assert.equal(generationOutcome({...take,createdAt:'2026-10-19'},project),'success');
+  assert.equal(generationOutcome({...take,status:'failed',assetId:undefined},project),'failure');
+});
+test('all automatic checks finish before the final sound and failed analysis never produces a success bell', async () => {
+  const {generationOutcome}=await import('../public/generation-sounds.mjs');
+  const criteria=['pitch','second'].map(id=>({id,type:'binary',name:id,evaluator:{automatic:true}}));
+  const take={id:'one',status:'succeeded',assetId:'video',reviewCriteria:criteria};
+  const run=(criterionId,status)=>({criterionId,status,assetId:'video',automatic:true});
+  assert.equal(generationOutcome({...take,pitchAnalyses:[run('pitch','pass'),run('second','running')]}),null);
+  assert.equal(generationOutcome({...take,pitchAnalyses:[run('pitch','fail'),run('second','running')]}),null);
+  assert.equal(generationOutcome({...take,pitchAnalyses:[run('pitch','pass'),run('second','pass')]}),'success');
+  const tracker=createCompletionTracker();tracker.baseline('p',[{...take,status:'queued',assetId:undefined}]);
+  assert.deepEqual(tracker.observe('p',[take]),[]);
+  assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('pitch','fail'),run('second','pass')]}]),['failure']);
+});
+
+test('audio stays silent during automatic analysis and plays only its final bell or failure beep', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f=audioFixture(),sounds=createGenerationSounds(f);await sounds.arm();
+  const criterion={id:'pitch',type:'binary',name:'Pitch',evaluator:{automatic:true}},project={reviewCriteria:[criterion],pitchAutomaticSince:{pitch:'2026-10-20'}};
+  const take={id:'one',status:'succeeded',createdAt:'2026-10-21',assetId:'video',reviewCriteria:[criterion]};
+  const checked=(id,status)=>({...take,id,pitchAnalyses:[{criterionId:'pitch',assetId:'video',automatic:true,status}]});
+  sounds.baseline('p',[],project);
+  sounds.observe('p',[take],project);t.mock.timers.tick(1000);await Promise.resolve();
+  assert.equal(f.oscillators.length,0);
+  sounds.observe('p',[checked('one','running')],project);t.mock.timers.tick(1000);await Promise.resolve();
+  assert.equal(f.oscillators.length,0);
+  sounds.observe('p',[checked('one','pass')],project);t.mock.timers.tick(200);await Promise.resolve();
+  assert.deepEqual(f.oscillators.map(o=>o.frequencyValue),[880,880*2.76,1174.66,1174.66*2.76]);
+  sounds.observe('p',[checked('one','pass'),{...take,id:'two'}],project);t.mock.timers.tick(1000);await Promise.resolve();
+  assert.equal(f.oscillators.length,4);
+  sounds.observe('p',[checked('one','pass'),checked('two','fail')],project);t.mock.timers.tick(200);await Promise.resolve();
+  assert.deepEqual(f.oscillators.slice(4).map(o=>o.frequencyValue),[330,220]);
+});
