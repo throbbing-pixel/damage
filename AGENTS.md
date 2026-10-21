@@ -8,3 +8,5 @@ Damage is the standalone video prompting app in this repository. Its GitHub remo
 - After completing a meaningful feature, verify, commit, and push completed changes automatically. Ask the user if publishing is questionable due to unresolved issues or uncertain scope. Do not offer a push-button follow-up; it does not render as a button for this user.
 - When the user explicitly requests a push, complete it and report the branch and resulting commit. Do not replace the requested push with another approval button.
 - For agent-driven prompt creation, read `docs/AGENT_API.md` and use the versioned local API or `scripts/agent.mjs`. Preview batches before applying, preserve the returned prompt IDs, and reuse batch keys on retries. Do not edit runtime project JSON or submit paid generations as part of prompt creation.
+
+- For checklist evaluator setup or automated analysis, read `docs/CHECKLIST_EVALUATORS.md` and the review section of `docs/AGENT_API.md`. The evaluator registry/runner is a proposed design, not an existing API. Preserve original scripts and take evidence; do not create template versions for checklist changes.

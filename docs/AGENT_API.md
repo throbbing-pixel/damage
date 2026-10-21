@@ -106,6 +106,8 @@ Agents use the same `template-updates` endpoint with the older `templateVersionI
 
 ## Generation review checklists
 
+For agent-led script integration, pitch analysis, proposed evaluator registration, and the working manual-analysis bridge, read [Checklist evaluators](CHECKLIST_EVALUATORS.md). The evaluator runner and automatic-check UI are not implemented yet.
+
 Review metadata uses the same localhost/Origin protections as the other project APIs. It never submits generations or edits the executed prompt.
 
 - `GET /api/projects/{projectId}/review-checklist` returns the current project `criteria`. Existing projects initially use their latest saved template checklist as a migration fallback, including a soft-deleted version so deleting a template does not discard its review criteria. `PATCH` the same endpoint with `{ "criteria": [...] }` saves it independently, without creating or editing a template version. Each criterion has a stable `id`, `name`, `type` (`binary` or `score`), optional `expected` and `guidance`. Use `{note}` or other prompt variables in expected values/guidance. Retain an ID for the same check; use a new ID for a different meaning or type. An explicit empty checklist disables defaults. The old template checklist edit endpoint returns 410.
