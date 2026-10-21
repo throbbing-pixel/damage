@@ -44,6 +44,12 @@ Map OUTBREAK's existing workflow onto these roles before changing layouts:
 
 Carry the typography, spacing, controls, focus rules and selection shapes across. Decide dock contents from OUTBREAK's actual selection model. Editable current inputs and recorded output inputs must remain visibly distinct wherever both are present. Preserve OUTBREAK's own viewport, camera, timeline and keyboard interactions.
 
+## Dialog panels
+
+Every modal uses `dialog.studio-dialog` with three regions: `.dialog-panel-header`, `.dialog-panel-body`, and `.dialog-panel-footer`. The header and bottom actions remain visible; the body is the scroll container, bounded by the viewport height. Preserve each dialog's appropriate width. Put primary actions, cancel/done controls, and submission status or errors in the footer. Avoid adding a second height-limited scrollbar to lists within the body.
+
+For a dialog containing one form, keep that form as the direct child with `.dialog-panel-form`, with all three regions inside it. Native `method="dialog"` confirmations keep their button values and normal close behavior. If a form is inside the body, associate its footer submit button explicitly using `form="the-form-id"`; use `type="button"` for unrelated actions. Existing labels, required validation, and event handler IDs must remain intact.
+
 ## Verification
 
 Run `npm run check`, `npm test`, and `git diff --check`. Browser-check all three workspaces, read-only generation references, filtering and take selection, dock modes, library preview/add interactions, and narrow layouts. No paid generation is needed for these checks.
