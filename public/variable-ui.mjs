@@ -1,11 +1,12 @@
-import { savedTemplateDiffers } from './prompt-drafts.mjs';
+import { composeNotebookSections } from './prompt-state.mjs';
+import { captureTemplateSource, savedTemplateDiffers } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, editChecklist, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
-  let saveTarget = null, saveOwner = null;
+  let saveTarget = null, saveOwner = null, saveSource = null;
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
   const key = () => { const c = context(); return `${c.project?.id}:${c.record?.id}`; };
   const draft = () => context().project?.draft;
@@ -102,18 +103,25 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   function nextVersionChanged() {
     const enabled = $('template-next-version').checked && saveTarget;
     $('template-save-name').disabled = Boolean(enabled);
-    $('template-save-name').value = enabled ? `${saveTarget.name} · v${saveTarget.version + 1}` : saveTarget?.name || draft().title || '';
+    $('template-save-name').value = enabled ? `${saveTarget.name} · v${saveTarget.version + 1}` : saveTarget?.name || saveSource?.draft.title || '';
     $('template-version-hint').textContent = enabled ? 'Adds a version to this template; older versions remain available.' : 'Enter a new template name to create a separate template.';
   }
   async function openSave() {
-    saveOwner = context().project.id;
+    const openingKey = key();
+    await persist();
+    if (key() !== openingKey) throw new Error('The selected prompt changed. Reopen Save as template.');
+    saveSource = captureTemplateSource(context().project, context().record);
+    saveOwner = saveSource.projectId;
     templates = await api(`/api/projects/${saveOwner}/templates?includeDeleted=true`);
-    if (saveOwner !== context().project?.id) return;
-    const family = draft().templateSource?.templateId;
-    saveTarget = templates.filter(v => family ? v.templateId === family : v.name === draft().title).sort((a,b) => b.version - a.version)[0] || null;
+    if (key() !== openingKey) throw new Error('The selected prompt changed. Reopen Save as template.');
+    const family = saveSource.draft.templateSource?.templateId;
+    saveTarget = templates.filter(v => family ? v.templateId === family : v.name === saveSource.draft.title).sort((a,b) => b.version - a.version)[0] || null;
     $('template-next-version').disabled = !saveTarget;
     $('template-next-version').checked = Boolean(saveTarget);
     nextVersionChanged();
+    $('template-save-source').textContent = `Source prompt: ${saveSource.draft.title || 'Untitled prompt'} · current local draft`;
+    $('template-save-preview').textContent = [saveSource.draft.prompt, ...composeNotebookSections(saveSource.draft.sections || [])].filter(Boolean).join('\n\n');
+    $('template-save-assets').textContent = (saveSource.draft.assetAliases || []).map(a => `@${a.id} — ${a.elementTitle || a.name || a.assetId || 'No asset'}`).join('\n') || 'No reference assets.';
     $('template-change-notes').value = '';
     $('template-save-error').textContent = ''; $('save-template-dialog').showModal();
   }
@@ -181,11 +189,12 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('save-template-form').onsubmit = async e => {
       e.preventDefault(); const button = e.submitter; button.disabled = true;
       try {
-        const id = context().project.id; if (id !== saveOwner) throw new Error('Open Save as template again for this project.'); await persist();
-        const missing = variableNames(draft()).filter(n => !draft().variables?.some(v => v.name === n));
+        const id = context().project.id; if (id !== saveOwner || context().record?.id !== saveSource?.recordId) throw new Error('The selected prompt changed. Reopen Save as template.');
+        const sourceDraft = saveSource.draft;
+        const missing = variableNames(sourceDraft).filter(n => !sourceDraft.variables?.some(v => v.name === n));
         if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
 
-        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: draft(), referenceInputs: [], changeNotes: $('template-change-notes').value });
+        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: sourceDraft, referenceInputs: [], changeNotes: $('template-change-notes').value });
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
         if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(version.id); }
       } catch (error) { $('template-save-error').textContent = error.message; }

@@ -48,3 +48,13 @@ test('intentional rollback remains authoritative across refresh and newer genera
   assert.equal(reconcilePromptRecord({...oldRecord,dirty:true},rolledBack).draft.templateSource.version,6);
   assert.equal(reconcilePromptRecord({...oldRecord,explicitHistory:true},rolledBack).draft.templateSource.version,6);
 });
+
+test('template source captures the selected composer draft, preserves unsaved edits and refuses mismatched selection', async () => {
+  const { captureTemplateSource } = await import('../public/prompt-drafts.mjs');
+  const project={id:'project',draft:{promptId:'selected',title:'Selected older prompt',sections:[{title:'VOICE',text:'My unsaved edit'}],variables:[{name:'note',value:'C4'}],assetAliases:[{id:'pitch',assetId:'selected-audio'}]},prompts:[{id:'newest',draft:{title:'Newest unrelated prompt'}}]};
+  const record={id:'window-record',promptId:'selected'};
+  const source=captureTemplateSource(project,record);
+  project.draft.sections[0].text='Changed later';project.draft.assetAliases[0].assetId='different-audio';
+  assert.equal(source.draft.title,'Selected older prompt');assert.equal(source.draft.sections[0].text,'My unsaved edit');assert.equal(source.draft.assetAliases[0].assetId,'selected-audio');
+  assert.throws(()=>captureTemplateSource(project,{id:'other-record',promptId:'newest'}),/selected prompt changed/);
+});

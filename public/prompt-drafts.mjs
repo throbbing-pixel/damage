@@ -28,3 +28,8 @@ export function reconcilePromptRecord(record, prompt) {
   // latest-saved action in the composer. Clean cached drafts can advance safely.
   return savedTemplateDiffers(prompt, record.draft) && !record.dirty && !record.explicitHistory ? openSavedPromptRecord(record, prompt) : record;
 }
+
+export function captureTemplateSource(project, record) {
+  if (!project?.draft || !record || (project.draft.promptId || null) !== (record.promptId || null)) throw new Error('The selected prompt changed. Reopen Save as template for the prompt you want.');
+  return { projectId: project.id, recordId: record.id, promptId: record.promptId || null, draft: structuredClone(project.draft) };
+}
