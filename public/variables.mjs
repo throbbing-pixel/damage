@@ -55,7 +55,7 @@ export function resolvedPrompt(draft) {
 }
 export function instantiateTemplate(version, title, values = {}, references = {}) {
   const draft = applyTemplateReferences(version, references);
-  draft.title = title; draft.promptId = null;
+  draft.title = title; draft.promptId = null; draft.reviewCriteria = [];
   draft.variables = validateVariables((draft.variables || []).map(v => ({ ...v, value: Object.hasOwn(values, v.name) ? values[v.name] : v.defaultValue || '' })));
   expandVariables(draft);
   const sectionIds = new Map((draft.sections || []).map(s => [s.id, crypto.randomUUID()]));

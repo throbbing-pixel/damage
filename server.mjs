@@ -1,5 +1,5 @@
 import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria } from './public/reviews.mjs';
-import { previewReviewChecklist } from './lib/review-checklists.mjs';
+import { previewReviewChecklist, projectReviewCriteria } from './lib/review-checklists.mjs';
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
@@ -415,18 +415,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project); return json(res, version);
       }
       if (parts[3] === 'templates' && parts.length === 6 && parts[5] === 'review-criteria' && req.method === 'POST') {
-        const source = (project.templates || []).find(t => t.id === parts[4] && !t.deletedAt); assert(source, 'Template not found.', 404);
-        const input = await jsonBody(req), reviewCriteria = validateCriteria(input.criteria);
-        const latest = project.templates.filter(t => t.templateId === source.templateId).reduce((a, b) => a.version > b.version ? a : b);
-        const latestActive = project.templates.filter(t => t.templateId === source.templateId && !t.deletedAt).reduce((a,b) => a.version > b.version ? a : b);
-        assert(source.id === latestActive.id, 'Select the latest template version before editing its checklist.', 409);
-        const version = { ...structuredClone(source), id: randomUUID(), version: latest.version + 1, createdAt: new Date().toISOString(), changeNotes: 'Updated review checklist.', draft: { ...structuredClone(source.draft), reviewCriteria } };
-        project.templates.unshift(version); await store.save(project); return json(res, version, 201);
+        assert(false, 'Checklists are project settings now. Use PATCH /api/projects/{projectId}/review-checklist.', 410);
+      }
+      if (parts[3] === 'review-checklist' && parts.length === 4) {
+        if (req.method === 'GET') return json(res, { criteria: projectReviewCriteria(project) });
+        if (req.method === 'PATCH') {
+          const input = await jsonBody(req);
+          project.reviewCriteria = validateCriteria(input.criteria);
+          await store.save(project); return json(res, { criteria: project.reviewCriteria });
+        }
       }
       if (parts[3] === 'review-checklists' && parts.length === 4 && req.method === 'POST') {
         const input = await jsonBody(req), preview = previewReviewChecklist(project, input);
         if (input.dryRun !== false) return json(res, preview);
-        assert(input.previewToken === preview.previewToken, 'Preview this checklist application again; the template or takes changed.', 409);
+        assert(input.previewToken === preview.previewToken, 'Preview this checklist application again; the checklist or takes changed.', 409);
         for (const item of preview.items) project.jobs.find(j => j.id === item.jobId).reviewCriteria = item.criteria;
         await store.save(project); return json(res, { applied: preview.items.length });
       }
@@ -446,6 +448,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           } else if (nextVersion === false) { assert(!previous, 'A template with this name already exists. Choose a new name or enable Next version.', 409); }
 
           const draft = await elementLibrary.snapshots(validateDraft(input));
+          draft.reviewCriteria = [];
           const referenceInputs = validateReferenceInputs(draft, settings);
           for (let i = 0; i < referenceInputs.length; i++) referenceInputs[i].defaultReference = settings[i].defaultKey && settings[i].defaultKey !== 'current' ? await templateMedia(project, draft, settings[i].defaultKey) : null;
           const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), changeNotes: changeNotes.trim(), draft, referenceInputs };
@@ -526,7 +529,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
         draft = await entities.prepare(draft, project, true);
         const batchId = randomUUID();
-        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(draft.reviewCriteria || [], draft), draft: structuredClone(draft), createdAt: new Date().toISOString() }));
+        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft: structuredClone(draft), createdAt: new Date().toISOString() }));
         project.draft = draft; project.jobs.unshift(...jobs);
         await store.save(project);
         // Provider I/O runs outside the mutation queue. Merge each result into
@@ -540,7 +543,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
-        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(draft.reviewCriteria || [], draft), draft, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
@@ -570,7 +573,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           payload = { model: draft.model, content: [{ type: 'draft_task', draft_task: { id: original.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false };
         } else payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-        const job = { id: randomUUID(), status: 'submitting', provider, reviewCriteria: structuredClone(criteriaFor(source)), draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
         source.retryJobId = job.id; source.retriedAt = job.createdAt;
         project.jobs.unshift(job); await store.save(project);
         scheduleSubmission(project.id, job, payload);
@@ -604,7 +607,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(source.provider || source.draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const draft = { ...structuredClone(source.draft), resolution: '1080p', draftMode: false };
-        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, reviewCriteria: structuredClone(criteriaFor(source)), draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
         project.jobs.unshift(job); await store.save(project);
         try {
           const result = await adapter.submit({ model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });

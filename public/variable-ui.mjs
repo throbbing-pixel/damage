@@ -4,7 +4,7 @@ import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, editChecklist, toast }) {
+export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
   let saveTarget = null, saveOwner = null, saveSource = null;
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
@@ -89,7 +89,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
   function templateChanged() {
     const version = templates.find(v => v.id === $('template-choice').value);
     const deleted = !version || Boolean(version.deletedAt);
-    for (const id of ['template-apply-active', 'template-update-prompts', 'template-edit', 'template-review-checklist', 'template-create']) $(id).disabled = deleted;
+    for (const id of ['template-apply-active', 'template-update-prompts', 'template-edit', 'template-create']) $(id).disabled = deleted;
     $('template-delete-version').disabled = deleted; $('template-restore-version').hidden = !version?.deletedAt;
     const source = draft()?.templateSource;
     $('template-current-source').textContent = source ? `Current prompt uses ${source.name} · v${source.version}. Choosing another version here does not change the prompt until you apply it.` : 'This prompt is not linked to a template yet.';
@@ -144,7 +144,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         editTemplate(version); toast('Editing a template copy. Use Save as template to create the next version.');
       } catch (e) { toast(e.message, true); }
     };
-    $('template-review-checklist').onclick = () => editChecklist(templates.find(v => v.id === $('template-choice').value), version => { templates.unshift(version); $('template-choice').insertAdjacentHTML('afterbegin', `<option value="${version.id}">${escape(version.name)} · v${version.version}</option>`); $('template-choice').value = version.id; templateChanged(); });
+
     $('template-show-deleted').onchange = () => templateChoices($('template-choice').value);
     $('template-apply-active').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { activeOnly: true, allowRollback: true }).catch(e => toast(e.message, true));
     $('template-delete-version').onclick = async () => {

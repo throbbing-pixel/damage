@@ -14,7 +14,7 @@ test('criteria validate and freeze variable values independently of future templ
   d.variables[0].value='E4'; criteria[0].name='Correct note'; assert.equal(frozen[0].expected,'D4');
   assert.deepEqual(validateDraft(d).reviewCriteria,validateCriteria(criteria));
   const version={id:crypto.randomUUID(),templateId:crypto.randomUUID(),name:'Voice',version:1,draft:d,referenceInputs:[]};
-  assert.deepEqual(instantiateTemplate(version,'Voice D4',{note:'F4'}).reviewCriteria,d.reviewCriteria);
+  assert.deepEqual(instantiateTemplate(version,'Voice D4',{note:'F4'}).reviewCriteria,[]);
   for (const input of [[...criteria,criteria[0]],[{...criteria[0],type:'other'}],[{...criteria[0],name:''}],[{...criteria[0],guidance:5}]]) assert.throws(()=>validateCriteria(input));
 });
 test('binary and optional scores have distinct values, comments and explicit uncertain/unreviewed states', () => {
@@ -37,34 +37,51 @@ async function fixture(t) {
   const p=await store.create('Review checks'),template={id:crypto.randomUUID(),templateId:crypto.randomUUID(),version:1,name:'Singer',draft:draft(),referenceInputs:[],changeNotes:'Original'};
   template.draft.reviewCriteria=[];p.templates=[template];
   p.jobs=['C4','D4'].map((note,i)=>({id:crypto.randomUUID(),status:'succeeded',assetId:'old-video',notes:'Keep these notes',draft:{...draft(),reviewCriteria:[],title:note,variables:[{name:'note',type:'text',value:note,required:true}],templateSource:{templateId:template.templateId,versionId:template.id,name:'Singer',version:1}}}));
-  p.jobs.push({id:crypto.randomUUID(),draft:{...draft(),templateSource:{templateId:crypto.randomUUID()}},status:'failed'});
+  p.jobs.push({id:crypto.randomUUID(),draft:{...draft(),reviewCriteria:[],templateSource:{templateId:crypto.randomUUID()}},status:'failed'});
   await store.save(p);return {store,p,template,req,base:`/api/projects/${p.id}`};
 }
-test('checklist revisions preserve template content; preview/apply is scoped, immutable, additive and rejects stale approval', async t => {
-  const f=await fixture(t),route=`${f.base}/templates/${f.template.id}/review-criteria`;
-  const updated=await f.req(route,{criteria});assert.equal(updated.status,201);assert.equal(updated.data.version,2);
-  assert.equal(updated.data.draft.prompt,f.template.draft.prompt);assert.deepEqual(updated.data.referenceInputs,[]);
-  assert.equal((await f.req(route,{criteria})).status,409);
-  const input={templateVersionId:updated.data.id},before=await f.store.get(f.p.id),preview=await f.req(`${f.base}/review-checklists`,input);
-  assert.equal(preview.data.items.length,2);assert.equal(preview.data.items[0].added[0].expected,'C4');assert.equal(preview.data.items[1].added[0].expected,'D4');
+test('project checklist saves independently; application preserves results, drafts and templates', async t => {
+  const f=await fixture(t), route=`${f.base}/review-checklist`;
+  const before=await f.store.get(f.p.id);
+  const updated=await f.req(route,{criteria},'PATCH'); assert.equal(updated.status,200);
+  assert.deepEqual((await f.req(route,undefined,'GET')).data.criteria,validateCriteria(criteria));
+  assert.deepEqual((await f.store.get(f.p.id)).templates,before.templates);
+  const preview=await f.req(`${f.base}/review-checklists`,{});
+  assert.equal(preview.data.items.length,3); assert.equal(preview.data.items[0].added[0].expected,'C4'); assert.equal(preview.data.items[1].added[0].expected,'D4');
   assert.deepEqual((await f.store.get(f.p.id)).jobs,before.jobs);
-  assert.equal((await f.req(`${f.base}/review-checklists`,{...input,dryRun:false,previewToken:'stale'})).status,409);
-  assert.equal((await f.req(`${f.base}/review-checklists`,{...input,dryRun:false,previewToken:preview.data.previewToken})).data.applied,2);
+  assert.equal((await f.req(`${f.base}/review-checklists`,{dryRun:false,previewToken:'stale'})).status,409);
+  assert.equal((await f.req(`${f.base}/review-checklists`,{dryRun:false,previewToken:preview.data.previewToken})).data.applied,3);
   const jobRoute=`${f.base}/jobs/${f.p.jobs[0].id}/review`;
-  assert.equal((await f.req(jobRoute,{criterionId:'pitch',value:'fail',comment:'Wrong note'},'PATCH')).status,200);
-  const review=await f.req(jobRoute,undefined,'GET');assert.equal(review.data.criteria[0].expected,'C4');assert.equal(review.data.reviews.pitch.value,'fail');assert.equal(review.data.notes,'Keep these notes');
-  assert.equal((await f.req(jobRoute,{criterionId:'quality',value:'pass'},'PATCH')).status,400);
-  const v3=await f.req(`${f.base}/templates/${updated.data.id}/review-criteria`,{criteria:[{...criteria[0],expected:'Changed'},criteria[1],{id:'vowel',name:'Says ahh',type:'binary'}]});
-  const next=await f.req(`${f.base}/review-checklists`,{templateVersionId:v3.data.id});assert.equal(next.data.items[0].added.length,1);
-  await f.req(`${f.base}/review-checklists`,{templateVersionId:v3.data.id,dryRun:false,previewToken:next.data.previewToken});
-  const saved=await f.store.get(f.p.id);assert.equal(saved.jobs[0].reviewCriteria[0].expected,'C4');assert.equal(saved.jobs[0].reviews.pitch.value,'fail');assert.deepEqual(saved.jobs[0].draft,before.jobs[0].draft);
-  assert.equal(saved.templates.find(v=>v.id===f.template.id).draft.reviewCriteria.length,0);
+  await f.req(jobRoute,{criterionId:'pitch',value:'fail',comment:'Wrong note'},'PATCH');
+  await f.req(route,{criteria:[{...criteria[0],expected:'Changed'},criteria[1],{id:'vowel',name:'Says ahh',type:'binary'}]},'PATCH');
+  const next=await f.req(`${f.base}/review-checklists`,{}); assert.equal(next.data.items[0].added.length,1);
+  await f.req(`${f.base}/review-checklists`,{dryRun:false,previewToken:next.data.previewToken});
+  const saved=await f.store.get(f.p.id); assert.equal(saved.jobs[0].reviewCriteria[0].expected,'C4'); assert.equal(saved.jobs[0].reviews.pitch.value,'fail'); assert.deepEqual(saved.jobs[0].draft,before.jobs[0].draft);
+  assert.deepEqual(saved.templates,before.templates);
+  const newTemplate=await f.req(`${f.base}/templates`,{name:'Independent template',draft:draft()});
+  assert.equal(newTemplate.status,201); assert.deepEqual(newTemplate.data.draft.reviewCriteria,[]);
+  assert.deepEqual((await f.store.get(f.p.id)).reviewCriteria,saved.reviewCriteria);
+  assert.equal((await f.req(`${f.base}/templates/${f.template.id}/review-criteria`,{criteria})).status,410);
 });
 test('new generations snapshot criteria and reruns start with fresh reviews', async t => {
   const f=await fixture(t),d=draft();
+  await f.req(`${f.base}/review-checklist`,{criteria},'PATCH');
+  d.reviewCriteria=[{id:'ignored',name:'Old template checklist',type:'binary'}];
   const submitted=await f.req(`${f.base}/jobs`,d);assert.equal(submitted.status,201);assert.equal(submitted.data.reviewCriteria[0].expected,'D4');
   const p=await f.store.get(f.p.id),job=p.jobs[0];job.status='succeeded';job.assetId='video';job.reviews={pitch:{value:'fail',comment:'Original'}};job.notes='Old notes';await f.store.save(p);
-  const retry=await f.req(`${f.base}/jobs/${job.id}/retry`,{});assert.equal(retry.status,201);assert.deepEqual(retry.data.reviewCriteria,job.reviewCriteria);assert.equal(retry.data.reviews,undefined);assert.equal(retry.data.notes,undefined);
+  await f.req(`${f.base}/review-checklist`,{criteria:[{id:'current',name:'Current generation check',type:'binary'}]},'PATCH');
+  const retry=await f.req(`${f.base}/jobs/${job.id}/retry`,{});assert.equal(retry.status,201);assert.equal(retry.data.reviewCriteria[0].id,'current');assert.equal(retry.data.reviews,undefined);assert.equal(retry.data.notes,undefined);
   for(let n=0;n<50;n++){if((await f.store.get(f.p.id)).jobs.find(j=>j.id===retry.data.id).status==='queued') break; await new Promise(r=>setTimeout(r,5));}
   const original=(await f.store.get(f.p.id)).jobs.find(j=>j.id===job.id);assert.equal(original.reviews.pitch.value,'fail');
+});
+
+test('legacy checklists seed project settings without rewriting templates, and empty project checklists override legacy ones', async () => {
+  const { projectReviewCriteria } = await import('../lib/review-checklists.mjs');
+  const older = { id: 'old', version: 6, createdAt: '2026-10-20', draft: { reviewCriteria: criteria } };
+  const newer = { id: 'new', version: 12, createdAt: '2026-10-21', deletedAt: '2026-10-21', draft: { reviewCriteria: [{id:'vowel',name:'Says ahh',type:'binary'}] } };
+  const project = { templates: [older, newer], jobs: [] }, original = structuredClone(project);
+  assert.equal(projectReviewCriteria(project)[0].id, 'vowel');
+  assert.deepEqual(project, original);
+  project.reviewCriteria = [];
+  assert.deepEqual(projectReviewCriteria(project), []);
 });

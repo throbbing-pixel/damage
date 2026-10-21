@@ -41,7 +41,7 @@ const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promp
   }, applyTemplate: version => variableUI.applyActiveTemplate(version)
 });
 const reviewUI = createReviewUI({ context: () => ({ project }), api, refresh: id => refreshProject(id), toast, changed: () => renderJobs() });
-const variableUI = createVariableUI({ editChecklist: (version, saved) => reviewUI.editChecklist(version, saved), context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
+const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
   let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
   for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);
   for (const alias of d.assetAliases || []) { alias.elementLinked = false; delete alias.elementSyncPending; }
@@ -1745,6 +1745,7 @@ async function start() {
   $('reuse-prompt').onclick = safe(() => requestHistory(project.assets.find(a => a.id === selected).generation));
 
   $('export-payload').onclick = safe(async () => { const payload = await api(projectUrl('/payload'), 'POST', readDraft()); downloadJSON(payload, 'model-request.json'); toast('Model request exported, including attached image data.'); });
+  $('edit-project-checklist').onclick = safe(() => reviewUI.editChecklist());
   $('generation-management').onclick = safe(async e => {
     const version = e.target.closest('[data-job-element]'); if (version) return openElementEditor(version.dataset.jobElement, version.dataset.jobElementVersion);
     const finalize = e.target.closest('[data-finalize]');
