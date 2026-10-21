@@ -244,3 +244,22 @@ test('prompt sections prioritize current status and retain chosen sorting within
   assert.deepEqual(sortPromptGenerationSections(prompts,'title',-1).map(p=>p.id),['run-z','run-e','error','failed','review','pass']);
   assert.equal(prompts[0].id,'pass');
 });
+
+test('recent prompt generations combine batches, preserve full history and cap visible rows at twenty', async () => {
+  const { recentPromptGenerations,promptTakeSummary } = await import('../public/generations.mjs');
+  const jobs=Array.from({length:25},(_,i)=>({id:'j'+i,batchId:i<10?'old':'new',createdAt:new Date(Date.UTC(2026,9,1,0,i)).toISOString(),draft:{promptId:'p',title:i<10?'Old prompt name':'New prompt name'},status:i===0?'failed':'succeeded',overallReview:i===1?'fail':null}));
+  const groups=recentPromptGenerations([...jobs,{id:'other',createdAt:jobs[0].createdAt,draft:{promptId:'q',title:'Other'},status:'running'}]);
+  assert.equal(groups.length,2);const prompt=groups.find(p=>p.id==='p');
+  assert.equal(prompt.recent.length,20);assert.equal(prompt.previous.length,24);
+  assert.equal(prompt.recent[0].id,'j24');assert.equal(prompt.recent.at(-1).id,'j5');
+  assert.equal(prompt.previous.at(-1).id,'j0');
+  assert.deepEqual(promptTakeSummary(jobs[24],jobs),{number:25,reviewFailed:1,errors:1});
+  assert.equal(jobs[0].id,'j0');
+});
+test('generation error display distinguishes failures from successful output and preserves full errors', async () => {
+  const { generationErrorMessage } = await import('../public/generations.mjs');
+  assert.equal(generationErrorMessage({status:'failed',error:'Provider rejected\nSafety details'}),'Provider rejected\nSafety details');
+  assert.match(generationErrorMessage({status:'expired'}),/expired/);
+  assert.equal(generationErrorMessage({status:'succeeded',assetId:'video'}),'');
+  assert.equal(generationErrorMessage(null),'');
+});

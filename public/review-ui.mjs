@@ -1,4 +1,4 @@
-import { takeAttempt } from './generations.mjs';
+import { takeAttempt, generationErrorMessage } from './generations.mjs';
 import { pitchDefaults } from './pitch-settings.mjs';
 import { criteriaFor, reviewSummary, validateCriteria, effectiveReview, generationNotes, reviewDigest } from './reviews.mjs';
 const $ = id => document.getElementById(id);
@@ -34,7 +34,15 @@ export function createReviewUI({ context, api, refresh, toast, changed, updatesP
   function flush() { for (const pending of [...timers.values()]) { clearTimeout(pending.timer); pending.send(); } }
   function render(job) {
     const panel = $('generation-review');
-    if (shown === job?.id && panel.contains(document.activeElement) && document.activeElement.matches('textarea,input,select')) { const summary = panel.querySelector('.review-summary'); if (summary && job) summary.textContent = reviewSummary(job); const overall = panel.querySelector('#review-overall'); if (overall && document.activeElement !== overall) overall.value = job.overallReview || ''; const digest = panel.querySelector('.review-digest'); if (digest) { const groups = reviewDigest(job); digest.innerHTML = [['pass','Passed'],['fail','Failed'],['scores','Scores'],['pending','Needs review']].filter(([key]) => groups[key].length).map(([key,label]) => `<p data-result="${key}"><strong>${label}:</strong> ${esc(groups[key].join(' · '))}</p>`).join(''); } return; }
+    const error = generationErrorMessage(job), failures = job ? reviewDigest(job).fail : [];
+    const reason = failures.join(' · ') || (job?.overallReview === 'fail' ? job.overallReviewReason || 'Marked failed overall' : '');
+    $('generation-review-heading').textContent = error ? 'Generation error' : 'Review this take';
+    $('edit-project-checklist').hidden = Boolean(error);
+    $('generation-review-failure').hidden = Boolean(error) || !reason;
+    $('generation-review-failure').innerHTML = reason ? `<strong>Failed:</strong> ${esc(reason)}` : '';
+    if (error) { shown = job.id; panel.innerHTML = `<div class="generation-error-message"><p>${esc(error)}</p>${job.errorCode ? `<p class="hint">Code: ${esc(job.errorCode)}</p>` : ''}</div>`; return; }
+
+    if (shown === job?.id && panel.contains(document.activeElement) && document.activeElement.matches('textarea,input,select')) { const summary = panel.querySelector('.review-summary'); if (summary && job) summary.textContent = reviewSummary(job); const overall = panel.querySelector('#review-overall'); if (overall && document.activeElement !== overall) overall.value = job.overallReview || ''; const digest = panel.querySelector('.review-digest'); if (digest) { const groups = reviewDigest(job); digest.innerHTML = [['pass','Passed'],['scores','Scores'],['pending','Needs review']].filter(([key]) => groups[key].length).map(([key,label]) => `<p data-result="${key}"><strong>${label}:</strong> ${esc(groups[key].join(' · '))}</p>`).join(''); } return; }
     shown = job?.id;
     if (!job) { panel.innerHTML = '<p class="hint">Select a take to review it.</p>'; return; }
     const criteria = criteriaFor(job), digest = reviewDigest(job);
@@ -42,7 +50,7 @@ export function createReviewUI({ context, api, refresh, toast, changed, updatesP
     const ancestry = []; let ancestor = job; const seen = new Set();
     while (ancestor && !seen.has(ancestor.id)) { seen.add(ancestor.id); ancestry.unshift(ancestor); ancestor = allJobs.find(j => j.id === ancestor.retryOfJobId); }
     const historyHtml = ancestry.length > 1 ? `<details class="review-attempt-history"><summary>Attempt history (${takeAttempt(job, allJobs)} runs)</summary>${ancestry.map(attempt => `<p><strong>Attempt ${takeAttempt(attempt, allJobs)} · ${esc(attempt.status)}${attempt.overallReview ? ` · review ${esc(attempt.overallReview)}` : ''}</strong><br>${esc([attempt.retryReason, ...reviewDigest(attempt).fail, attempt.notes, attempt.error].filter(Boolean).join(' · ') || 'No failure reason recorded.')}</p>`).join('')}</details>` : '';
-    const digestHtml = `<div class="review-digest" aria-label="Review summary">${[['pass','Passed'],['fail','Failed'],['scores','Scores'],['pending','Needs review']].filter(([key]) => digest[key].length).map(([key,label]) => `<p data-result="${key}"><strong>${label}:</strong> ${esc(digest[key].join(' · '))}</p>`).join('')}</div>`;
+    const digestHtml = `<div class="review-digest" aria-label="Review summary">${[['pass','Passed'],['scores','Scores'],['pending','Needs review']].filter(([key]) => digest[key].length).map(([key,label]) => `<p data-result="${key}"><strong>${label}:</strong> ${esc(digest[key].join(' · '))}</p>`).join('')}</div>`;
     panel.innerHTML = `<div class="review-item-heading overall-review"><strong>Overall result</strong><select id="review-overall" aria-label="Overall review result"><option value="">Unreviewed</option><option value="pass" ${job.overallReview === 'pass' ? 'selected' : ''}>Pass</option><option value="fail" ${job.overallReview === 'fail' ? 'selected' : ''}>Fail</option></select></div><span id="review-overall-status" class="hint" role="status"></span><p class="review-summary">${esc(reviewSummary(job))}</p>${criteria.length ? '' : '<p class="hint">No checklist yet. Use Checklist above to define project criteria and apply them to existing takes.</p>'}${criteria.map(c => {
       const result = effectiveReview(job,c.id), value = result.value;
       const evaluator = context().project.reviewCriteria?.find(p => p.id === c.id)?.evaluator || c.evaluator;

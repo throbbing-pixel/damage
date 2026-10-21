@@ -226,3 +226,18 @@ export function sortPromptGenerationSections(prompts, key = 'title', direction =
   const order = ['Running','Error','Failed review','Need review','Succeeded'];
   return sortGenerationPrompts(prompts,key,direction).sort((a,b) => order.indexOf(promptGenerationSummary(a).label) - order.indexOf(promptGenerationSummary(b).label));
 }
+
+export function recentPromptGenerations(jobs, limit = 20) {
+  return promptsInGeneration(jobs).map(prompt => ({ ...prompt, recent: [prompt.current,...prompt.previous].slice(0,limit) }));
+}
+export function promptTakeSummary(job, jobs) {
+  const group = promptsInGeneration(jobs).find(p => [p.current,...p.previous].some(j => j.id === job.id));
+  const ordered = group ? [...group.previous].reverse().concat(group.current) : [job];
+  const index = ordered.findIndex(j => j.id === job.id), previous = ordered.slice(0,index);
+  return { number:index+1, reviewFailed:previous.filter(j=>j.overallReview === 'fail').length,
+    errors:previous.filter(j=>generationErrorMessage(j)).length };
+}
+export function generationErrorMessage(job) {
+  if (!job) return '';
+  return job.error || (!job.assetId && job.autoRetryError) || (['failed','expired','cancelled','submission_unknown'].includes(job.status) ? `Generation ${job.status.replaceAll('_',' ')}. No further error details were recorded.` : '');
+}

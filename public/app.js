@@ -5,7 +5,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { promptGenerationSummary, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, generationGroups, promptsInGeneration, currentBatchSummary, reviewRetryCandidates, batchTakeSummary, batchSettings, generationInfo, sortPromptGenerationSections, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { promptGenerationSummary, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, recentPromptGenerations, promptsInGeneration, currentBatchSummary, reviewRetryCandidates, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -358,7 +358,7 @@ function renderReferenceDock() {
   $('reference-tray-title').textContent = snapshot ? 'References used' : 'Prompt references';
   $('reference-tray-count').textContent = String(count);
   $('reference-tray-context').textContent = snapshot
-    ? job ? `Take ${batchTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'} · Read-only snapshot` : 'Select a take to see its recorded inputs'
+    ? job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'} · Read-only snapshot` : 'Select a take to see its recorded inputs'
     : `${draft?.title || 'Current prompt'} · Drop to add; drop onto a reference to replace`;
   $('prompt-reference-actions').hidden = snapshot;
   $('prompt-reference-content').hidden = snapshot;
@@ -610,29 +610,40 @@ function fitGenerationGroups() {
   groups.forEach(g => { g.style.flex = `0 0 ${headerHeight(g) + (g.classList.contains('open') ? heights[open.indexOf(g)] : 0)}px`; });
 }
 
-let generationSort = { key: 'title', direction: 1 }, selectedGenerationBatch = null, generationBatchProject = null, latestGenerationBatch = null;
+let historyProjectId = null;
 let takeDetailsTab = 'video';
 function showTakeDetailsTab(name) {
   takeDetailsTab = name;
-  const panels = {video:'generation-video',prompt:'executed-prompt-panel',references:'generation-references-panel',history:'generation-take-history'};
+  const panels = {video:'generation-video',prompt:'executed-prompt-panel',references:'generation-references-panel'};
   for (const [key,id] of Object.entries(panels)) $(id).hidden = key !== name;
   document.querySelectorAll('[data-take-details-tab]').forEach(button => { button.setAttribute('aria-selected',String(button.dataset.takeDetailsTab===name)); button.tabIndex = button.dataset.takeDetailsTab===name ? 0 : -1; });
   if (name !== 'video') $('generation-video').querySelector('video')?.pause();
 }
+
+function renderGenerationRow(j) {
+  const upscale = upscaleState(j, project.jobs), counts = promptTakeSummary(j, project.jobs), status = takeGenerationStatus(j);
+  return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><strong class="take-title" title="${escape(j.draft.title || 'Untitled prompt')}">${j.assetId && !j.watchedAt ? '<i class="review-dot success" title="Unwatched"></i>' : ''}${escape(j.draft.title || 'Untitled prompt')}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label" title="${escape(upscale)}">1080p</small>` : ''}</strong><span class="take-number">${counts.number}</span><span class="take-failure-count" data-review-failures>${counts.reviewFailed + (j.overallReview === 'fail' ? 1 : 0)}</span><span class="take-failure-count">${counts.errors + (status.label === 'Error' ? 1 : 0)}</span><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${escape(status.label)}</span></span><span class="take-review-line"><span class="take-status" data-tone="${j.overallReview === 'pass' ? 'success' : j.overallReview === 'fail' ? 'review-failed' : 'neutral'}">${j.overallReview === 'pass' ? 'Passed' : j.overallReview === 'fail' ? 'Failed' : 'Unreviewed'}</span></span><time class="take-date" datetime="${escape(j.createdAt)}" title="${escape(new Date(j.createdAt).toLocaleString())}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
+}
+function activeGenerationLeaves() {
+  return promptsInGeneration(project?.jobs || []).map(p=>p.current).filter(j=>!j.draft.promptId || project.prompts.some(p=>p.id===j.draft.promptId && isActivePrompt(p)));
+}
+function openGenerationHistory(key) {
+  const prompt = promptsInGeneration(project.jobs).find(p=>p.id===key);
+  if (!prompt) return;
+  reviewUI.flush(); historyProjectId = project.id;
+  $('generation-history-title').textContent = `Take history · ${prompt.current.draft.title || 'Untitled prompt'}`;
+  $('generation-history-count').textContent = `${prompt.previous.length+1} generations · newest first`;
+  $('generation-history-list').innerHTML = `<div class="generation-history-columns">${['Prompt used','Takes','Failed review','Failed gen','Gen status','Review','Generated'].map(label=>`<span>${label}</span>`).join('')}</div>` + [prompt.current,...prompt.previous].map(renderGenerationRow).join('');
+  $('generation-history-dialog').showModal();
+  const body = $('generation-history-dialog').querySelector('.dialog-panel-body');
+  body.scrollTop = 0; body.scrollLeft = 0;
+}
 function renderJobs() {
-  const previousBatchId = $('jobs').querySelector('.current-batch')?.dataset.batchId;
+  const previousProject = $('jobs').dataset.project;
   const previousGroupScroll = new Map([...$('jobs').querySelectorAll('[data-status-items]')].map(e=>[e.dataset.statusItems,e.scrollTop]));
-  const previousTakeHistoryScroll = $('generation-take-history').scrollTop;
-  const previousHistoryPrompt = $('generation-take-history').dataset.prompt;
-  const previousHistoryScroll = $('jobs').querySelector('.generation-batch-picker>div')?.scrollTop || 0;
-  const scopedJobs = project?.jobs || [];
-  const batches = generationGroups(scopedJobs, project?.jobs || []);
-  if (generationBatchProject !== project?.id) { generationBatchProject = project?.id; selectedGenerationBatch = null; latestGenerationBatch = null; }
-  if (selectedGenerationBatch === latestGenerationBatch && batches[0]?.id !== latestGenerationBatch) selectedGenerationBatch = batches[0]?.id;
-  if (!batches.some(b => b.id === selectedGenerationBatch)) selectedGenerationBatch = batches[0]?.id;
-  latestGenerationBatch = batches[0]?.id;
-  const activeBatch = batches.find(b => b.id === selectedGenerationBatch);
-  const jobs = activeBatch?.jobs || [];
+  const previousListScroll = $('jobs').querySelector('.generation-batch-list')?.scrollTop || 0;
+  const jobs = project?.jobs || [], prompts = recentPromptGenerations(jobs);
+  $('jobs').dataset.project = project?.id || '';
   const seenKey = 'damage-generation-notifications:' + project?.id;
   const seen = JSON.parse(localStorage.getItem(seenKey) || '{}');
   const notificationState = job => JSON.stringify([job.status, job.assetId || '', job.error || '']);
@@ -641,50 +652,34 @@ function renderJobs() {
     localStorage.setItem(seenKey, JSON.stringify(seen));
   }
   const unseen = job => seen[job.id] !== notificationState(job);
-  const unwatched = job => job.assetId && !job.watchedAt;
-  $('generation-indicators').innerHTML = `${generating || jobs.some(j => ['queued', 'running', 'submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j => j.assetId && unseen(j)) ? '<i class="review-dot success" title="New takes"></i>' : ''}${jobs.some(j => j.error && unseen(j)) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
-  const nextSelected = selectedTakeId(jobs, selectedJob);
+  $('generation-indicators').innerHTML = `${generating || jobs.some(j=>['queued','running','submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j=>j.assetId && unseen(j)) ? '<i class="review-dot success" title="New takes"></i>' : ''}${jobs.some(j=>j.error && unseen(j)) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
+  const nextSelected = selectedTakeId(jobs,selectedJob);
   if (nextSelected !== selectedJob) reviewUI.flush();
   selectedJob = nextSelected;
-  const renderTakeRow = (j, history = false, timestamp = false) => {
-    const upscale = upscaleState(j, project.jobs);
-    const counts = batchTakeSummary(j, project.jobs), status = takeGenerationStatus(j);
-    const info = generationInfo(j);
-    return `<article class="job generation-row ${history ? 'generation-history-row' : ''} ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}" ${j.retryReason ? `title="Rerun reason: ${escape(j.retryReason)}"` : ''}><strong class="take-title" title="${escape(j.draft.title || 'Untitled take')}">${unwatched(j) ? '<i class="review-dot success" title="Unwatched"></i>' : ''}${escape(timestamp ? new Date(j.createdAt).toLocaleString() : j.draft.title || 'Untitled take')}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label" title="${escape(upscale)}">1080p</small>` : ''}</strong><span class="take-number">${counts.number}</span>${history ? '' : `<span class="take-failure-count" data-review-failures title="Failed reviews across this prompt’s batch attempts">${counts.reviewFailed + (j.overallReview === 'fail' ? 1 : 0)}</span><span class="take-failure-count" title="Generation errors across this prompt’s batch attempts">${counts.errors + (j.error || ['failed','expired','cancelled','submission_unknown'].includes(j.status) ? 1 : 0)}</span>`}<span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${escape(status.label)}</span></span><span class="take-review-line" data-review-result="${j.overallReview === 'pass' ? 'pass' : j.overallReview === 'fail' ? 'fail' : 'pending'}"><span class="take-status" data-tone="${j.overallReview === 'pass' ? 'success' : j.overallReview === 'fail' ? 'review-failed' : 'neutral'}">${j.overallReview === 'pass' ? 'Passed' : j.overallReview === 'fail' ? 'Failed' : 'Unreviewed'}</span></span><span class="take-info-message ${info.startsWith('Error:') ? 'is-error' : ''}" title="${escape(info)}">${escape(info)}</span></button></article>`;
-  };
-  if (activeBatch) {
-    const group = activeBatch, key = `${project.id}:${group.id}`;
-    const prompts = promptsInGeneration(group.jobs), totals = currentBatchSummary(prompts);
-    const current = prompts.map(p => p.current), reviewCandidates = reviewRetryCandidates(current,project.jobs), errors = errorRetryCandidates(current,project.jobs);
-    const busy = group.jobs.some(j => retryingJobs.has(j.id));
-    const headings = ['Takes','Failed review','Failed gen','Gen status','Review','Info'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
-    const cards = sortPromptGenerationSections(prompts,generationSort.key,generationSort.direction).map(p => {
-      const promptKey = `${key}:prompt:${p.id}`, expanded = generationGroupOpen.get(promptKey) ?? false;
+  generationLayoutObserver.disconnect();
+  if (prompts.length) {
+    const totals = currentBatchSummary(prompts), current = activeGenerationLeaves();
+    const reviewCandidates = reviewRetryCandidates(current,jobs), errors = errorRetryCandidates(current,jobs), busy = retryingJobs.size > 0;
+    const headings = ['Takes','Failed review','Failed gen','Gen status','Review','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
+    const cards = sortPromptGenerationSections(prompts).map(p=>{
+      const promptKey = `${project.id}:prompt:${p.id}`, expanded = generationGroupOpen.get(promptKey) ?? false;
       const summary = promptGenerationSummary(p), title = p.current.draft.title || 'Untitled prompt';
-      const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob);
-      const panelId = `prompt-takes-${escape(p.current.id)}`;
-      return `<section class="generation-status-group prompt-take-section ${expanded ? 'open' : ''} ${selectedSection ? 'section-selected' : ''}"><div class="generation-status-heading" data-generation-group="${escape(promptKey)}" aria-expanded="${expanded}"><div class="prompt-section-identity"><button class="prompt-section-toggle" aria-expanded="${expanded}" aria-controls="${panelId}" aria-label="${expanded ? 'Collapse' : 'Expand'} ${escape(title)}"><span class="prompt-take-fold">${expanded ? '▾' : '▸'}</span></button><button class="prompt-take-title" data-view-job="${p.current.id}" title="View newest take for ${escape(title)}">${escape(title)}</button>${expanded ? '' : `<span class="prompt-take-summary"><span class="prompt-take-outcome" data-tone="${summary.tone}">${summary.label}</span><span class="prompt-take-count">${summary.count}</span></span>`}</div>${expanded ? headings : ''}</div><div id="${panelId}" class="generation-status-items" data-status-items="${escape(promptKey)}" ${expanded ? '' : 'hidden'}>${[p.current,...p.previous].map(j=>`<section class="generation-prompt-group" role="listitem" aria-label="${escape(title)} · ${escape(new Date(j.createdAt).toLocaleString())}">${renderTakeRow(j,false,true)}</section>`).join('')}</div></section>`;
-
+      const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob), panelId = `prompt-takes-${p.current.id}`;
+      return `<section class="generation-status-group prompt-take-section ${expanded ? 'open' : ''} ${selectedSection ? 'section-selected' : ''}"><div class="generation-status-heading" data-generation-group="${escape(promptKey)}" aria-expanded="${expanded}"><div class="prompt-section-identity"><button class="prompt-section-toggle" aria-expanded="${expanded}" aria-controls="${panelId}" aria-label="${expanded ? 'Collapse' : 'Expand'} ${escape(title)}"><span class="prompt-take-fold">${expanded ? '▾' : '▸'}</span></button><button class="prompt-take-title" data-view-job="${p.current.id}" title="View newest take for ${escape(title)}">${escape(title)}</button>${expanded ? '' : `<span class="prompt-take-summary"><span class="prompt-take-outcome" data-tone="${summary.tone}">${summary.label}</span><span class="prompt-take-count">${summary.count}</span></span>`}</div>${expanded ? headings : ''}</div><div id="${panelId}" class="generation-status-items" data-status-items="${escape(promptKey)}" ${expanded ? '' : 'hidden'}>${p.recent.map(j=>`<section class="generation-prompt-group" role="listitem">${renderGenerationRow(j)}</section>`).join('')}<button class="prompt-history-link" data-open-prompt-history="${escape(p.id)}">Take history · ${p.previous.length+1} total</button></div></section>`;
     }).join('');
-    const retryButton = (kind,candidates,label) => `<button type="button" data-retry-${kind}-batch="${escape(group.id)}" data-retry-jobs="${candidates.map(j=>j.id).join(',')}" ${!candidates.length || busy ? 'disabled' : ''}>↻ ${label} (${candidates.length})</button>`;
-    $('jobs').innerHTML = `<section class="current-batch" data-batch-id="${escape(group.id)}" aria-label="Batch details"><div class="batch-details-heading"><h3>Batch details</h3><span class="batch-current-label">${group.id===latestGenerationBatch ? 'Current batch' : 'Previous batch'}</span><small>${escape(new Date(group.createdAt).toLocaleString())} · ${group.jobs.length} takes · ${escape(batchSettings(group.jobs))}</small></div><div class="generation-batch-counts"><span>${prompts.length} prompts:</span><span data-tone="success">${totals.passed} passed review</span><span data-tone="danger">${totals.failed} failed review</span><span data-tone="danger">${totals.errors} errors</span><span data-tone="info">${totals.running} running</span><span>${totals.needsReview} unreviewed</span></div><div class="batch-fixed-actions">${retryButton('review',reviewCandidates,'Rerun failed reviews')}${retryButton('error',errors,'Rerun errors')}</div><div class="generation-batch-list by-prompt" role="list" aria-label="Batch prompts">${cards || '<p class="hint">No takes in this batch.</p>'}</div></section><nav class="generation-batch-picker" aria-label="Select batch"><strong>Batch history</strong><div>${batches.map((batch,index)=>{
-      const batchPrompts = promptsInGeneration(batch.jobs), summary = currentBatchSummary(batchPrompts);
-      const date = new Date(batch.createdAt).toLocaleString();
-      return `<button type="button" data-select-generation-batch="${escape(batch.id)}" aria-pressed="${batch.id===selectedGenerationBatch}" title="${escape(date)} · ${escape(batchSettings(batch.jobs))}"><span class="batch-history-date">${index===0 ? 'Current batch' : escape(date)}</span><span class="batch-history-size">${batch.jobs.length} takes · ${batchPrompts.length} prompts</span><span class="batch-history-totals"><span data-tone="success">${summary.passed} passed</span><span data-tone="danger">${summary.failed} failed review</span><span data-tone="danger">${summary.errors} errors</span><span data-tone="info">${summary.running} running</span><span>${summary.needsReview} unreviewed</span></span></button>`;
-    }).join('')}</div></nav>`;
-    generationLayoutObserver.disconnect();
-    generationLayoutObserver.observe($('jobs').querySelector('.generation-batch-list'));
-    fitGenerationGroups();
-    if (previousBatchId === selectedGenerationBatch) $('jobs').querySelectorAll('[data-status-items]').forEach(e=>e.scrollTop=previousGroupScroll.get(e.dataset.statusItems)||0);
-    $('jobs').querySelector('.generation-batch-picker>div').scrollTop = previousHistoryScroll;
-
+    const retryButton = (kind,candidates,label)=>`<button type="button" data-retry-${kind}-project data-retry-jobs="${candidates.map(j=>j.id).join(',')}" ${!candidates.length || busy ? 'disabled' : ''}>↻ ${label} (${candidates.length})</button>`;
+    $('jobs').innerHTML = `<section class="project-generations-dashboard" aria-label="Project generations"><div class="project-generations-heading"><h3>Prompt generations</h3><small>Latest 20 per prompt</small><div class="project-generation-actions">${retryButton('review',reviewCandidates,'Rerun failed reviews')}${retryButton('error',errors,'Rerun errors')}</div></div><div class="generation-batch-counts"><span>${prompts.length} prompts:</span><span data-tone="success">${totals.passed} passed review</span><span data-tone="review-failed">${totals.failed} failed review</span><span data-tone="danger">${totals.errors} errors</span><span data-tone="info">${totals.running} running</span><span>${totals.needsReview} unreviewed</span></div><div class="generation-batch-list by-prompt" role="list" aria-label="Prompt generations">${cards}</div></section>`;
+    const list = $('jobs').querySelector('.generation-batch-list');
+    generationLayoutObserver.observe(list); fitGenerationGroups();
+    if (previousProject === project.id) {
+      $('jobs').querySelectorAll('[data-status-items]').forEach(e=>e.scrollTop=previousGroupScroll.get(e.dataset.statusItems)||0);
+      list.scrollTop=previousListScroll;
+    }
   } else $('jobs').innerHTML = '<p class="hint">No generations for this project yet.</p>';
-  renderGenerationViewer(jobs.find(j => j.id === selectedJob));
-  const attempts = activeBatch && promptsInGeneration(activeBatch.jobs).find(p=>[p.current,...p.previous].some(j=>j.id===selectedJob));
-  $('generation-take-history').innerHTML = attempts ? `<p class="hint">All attempts for ${escape(attempts.current.draft.title)} in this batch</p>${[attempts.current,...attempts.previous].map(j=>renderTakeRow(j,true)).join('')}` : '<p class="hint">Select a take to see its history.</p>';
-  $('generation-take-history').dataset.prompt = attempts?.id || '';
-  if (previousBatchId === selectedGenerationBatch && previousHistoryPrompt === attempts?.id) $('generation-take-history').scrollTop = previousTakeHistoryScroll;
+  renderGenerationViewer(jobs.find(j=>j.id===selectedJob));
+  $('open-take-history').disabled = !selectedJob;
 }
+
 function renderTakeActions(j) {
   if (!j) { $('selected-take-actions').innerHTML = ''; $('selected-take-favorite').innerHTML = ''; $('selected-take-secondary-actions').innerHTML = ''; return; }
   const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
@@ -725,7 +720,7 @@ function renderGenerationViewer(job) {
   if (key !== generationViewerKey) {
     generationViewerKey = key;
     const asset = project?.assets.find(a => a.id === job?.assetId);
-    $('generation-video').innerHTML = asset ? `<video controls playsinline preload="metadata" src="${assetUrl(asset)}" aria-label="Selected generation"></video>` : `<p class="hint">${job ? escape(job.error || 'This take is ' + job.status.replaceAll('_', ' ') + '.') : 'Select a take to preview it here.'}</p>`;
+    $('generation-video').innerHTML = asset ? `<video controls playsinline preload="metadata" src="${assetUrl(asset)}" aria-label="Selected generation"></video>` : `<p class="hint">${job ? escape(generationErrorMessage(job) ? 'No video available. See the error details on the right.' : 'This take is ' + job.status.replaceAll('_', ' ') + '.') : 'Select a take to preview it here.'}</p>`;
     const video = $('generation-video').querySelector('video');
     const ownerId = project?.id;
     if (video) video.onplay = safe(async () => {
@@ -737,7 +732,7 @@ function renderGenerationViewer(job) {
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); }
     });
   }
-  $('selected-take-title').textContent = job ? `Take ${batchTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
+  $('selected-take-title').textContent = job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
   $('selected-take-meta').textContent = job ? `${job.status.replaceAll('_', ' ')} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio}` : '';
   renderTakeActions(job);
   reviewUI.render(job);
@@ -1881,16 +1876,19 @@ async function start() {
     e.preventDefault(); const next = e.key==='Home' ? 0 : e.key==='End' ? tabs.length-1 : (index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
     showTakeDetailsTab(tabs[next].dataset.takeDetailsTab); tabs[next].focus();
   };
+  $('open-take-history').onclick = () => { const prompt = promptsInGeneration(project.jobs).find(p=>[p.current,...p.previous].some(j=>j.id===selectedJob)); if (prompt) openGenerationHistory(prompt.id); };
+  $('generation-history-dialog').onclick = safe(e => {
+    const take = e.target.closest('[data-view-job]');
+    if (!take || historyProjectId !== project?.id || !project.jobs.some(j=>j.id===take.dataset.viewJob)) return;
+    reviewUI.flush(); selectedJob = take.dataset.viewJob; $('generation-history-dialog').close(); renderJobs(); playGeneration();
+  });
   $('generation-management').onclick = safe(async e => {
     const detailsTab = e.target.closest('[data-take-details-tab]');
     if (detailsTab) { showTakeDetailsTab(detailsTab.dataset.takeDetailsTab); return; }
     const statusGroup = e.target.closest('[data-generation-group]');
     if (statusGroup && !e.target.closest('[data-view-job]')) { generationGroupOpen.set(statusGroup.dataset.generationGroup,statusGroup.getAttribute('aria-expanded') !== 'true'); renderJobs(); return; }
-    const sort = e.target.closest('[data-generation-sort]');
-    if (sort) { $('jobs').querySelectorAll('[data-status-items]').forEach(e=>e.scrollTop=0); generationSort = { key:sort.dataset.generationSort, direction:generationSort.key===sort.dataset.generationSort ? -generationSort.direction : 1 }; renderJobs(); return; }
-    const batchSelection = e.target.closest('[data-select-generation-batch]');
-    if (batchSelection) { reviewUI.flush(); selectedGenerationBatch = batchSelection.dataset.selectGenerationBatch; selectedJob = null; renderJobs(); return; }
-
+    const historyLink = e.target.closest('[data-open-prompt-history]');
+    if (historyLink) return openGenerationHistory(historyLink.dataset.openPromptHistory);
     const version = e.target.closest('[data-job-element]'); if (version) return openElementEditor(version.dataset.jobElement, version.dataset.jobElementVersion);
     const finalize = e.target.closest('[data-finalize]');
     if (finalize) {
@@ -1901,13 +1899,13 @@ async function start() {
       finally { generating = false; renderGenerate(); renderJobs(); }
       return;
     }
-    const errorBatch = e.target.closest('[data-retry-error-batch]');
-    const batchRetry = e.target.closest('[data-retry-review-batch]') || errorBatch;
+    const errorBatch = e.target.closest('[data-retry-error-project]');
+    const batchRetry = e.target.closest('[data-retry-review-project]') || errorBatch;
     if (batchRetry) {
       reviewUI.flush();
-      const id = project.id, group = generationGroups(project.jobs).find(g => g.id === (errorBatch ? batchRetry.dataset.retryErrorBatch : batchRetry.dataset.retryReviewBatch));
+      const id = project.id;
       const allowed = new Set(batchRetry.dataset.retryJobs.split(','));
-      const candidates = (errorBatch ? errorRetryCandidates : reviewRetryCandidates)(promptsInGeneration(group?.jobs || []).map(p => p.current), project.jobs).filter(j=>allowed.has(j.id));
+      const candidates = (errorBatch ? errorRetryCandidates : reviewRetryCandidates)(activeGenerationLeaves(), project.jobs).filter(j=>allowed.has(j.id));
       if (!candidates.length || candidates.some(j => retryingJobs.has(j.id))) return;
       candidates.forEach(j => retryingJobs.add(j.id)); renderJobs();
       let submitted = 0;
