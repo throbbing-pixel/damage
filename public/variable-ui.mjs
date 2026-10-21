@@ -1,5 +1,5 @@
 import { composeNotebookSections } from './prompt-state.mjs';
-import { captureTemplateSource, savedTemplateDiffers, templateContentChanges } from './prompt-drafts.mjs';
+import { captureTemplateSource, savedTemplateDiffers, templateContentChanges, templateTextDiff } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
@@ -126,6 +126,27 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-save-differences').hidden = !sourceVersion;
     $('template-save-differences').textContent = sourceVersion ? differences.length ? `Includes current text changes from v${sourceVersion.version}: ${differences.join(', ')}. Review the snapshot below before saving.` : `Prompt text matches v${sourceVersion.version}. Current variable definitions and references will also be saved.` : '';
 
+    const diffPanel = $('template-save-changes');
+    diffPanel.replaceChildren();
+    const heading = document.createElement('h3');
+    heading.textContent = sourceVersion ? `Prompt changes since v${sourceVersion.version} (this prompt’s source)` : 'New template content';
+    diffPanel.append(heading);
+    const changes = templateTextDiff(saveSource.draft, sourceVersion);
+    if (!changes.length) {
+      const message = document.createElement('p'); message.className = 'hint'; message.textContent = 'No prompt text changes.'; diffPanel.append(message);
+    }
+    for (const change of changes) {
+      const item = document.createElement('section'); item.className = 'template-text-change';
+      const title = document.createElement('h4'); title.textContent = `${change.status || 'Changed'} · ${change.title}`; item.append(title);
+      const sides = document.createElement('div'); sides.className = 'template-diff-sides';
+      for (const [label, text, oldTitle] of [['Before', change.before, change.beforeTitle], ['Saving', change.after, null]]) {
+        const side = document.createElement('div');
+        const caption = document.createElement('strong'); caption.textContent = label + (oldTitle && oldTitle !== change.title ? ` · ${oldTitle}` : '');
+        const body = document.createElement('pre'); body.textContent = text || '(empty)';
+        side.append(caption, body); sides.append(side);
+      }
+      item.append(sides); diffPanel.append(item);
+    }
     $('template-save-preview').textContent = [saveSource.draft.prompt, ...composeNotebookSections(saveSource.draft.sections || [])].filter(Boolean).join('\n\n');
     $('template-save-assets').textContent = (saveSource.draft.assetAliases || []).map(a => `@${a.id} — ${a.elementTitle || a.name || a.assetId || 'No asset'}`).join('\n') || 'No reference assets.';
     $('template-change-notes').value = '';

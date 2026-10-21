@@ -70,3 +70,17 @@ test('template save identifies leftover text despite an unchanged version label,
   local.sections = [];
   assert.deepEqual(templateContentChanges(local, { draft: base }), ['Sing (removed)']);
 });
+
+test('template text review shows exact edited, added, removed and renamed content', async () => {
+  const { templateTextDiff } = await import('../public/prompt-drafts.mjs');
+  const version = { draft: { sections: [{ id: 'a', title: 'Voice', text: 'Sing {note}\nSoftly' }, { id: 'b', title: 'Removed', text: 'Old text' }] } };
+  const local = { sections: [{ templateSectionId: 'a', title: 'Vocal', text: 'Sing {note}\nClearly <ah>' }, { id: 'c', title: 'Camera', text: 'Hold' }] };
+  const diff = templateTextDiff(local, version);
+  assert.equal(diff[0].before, 'Sing {note}\nSoftly');
+  assert.equal(diff[0].after, 'Sing {note}\nClearly <ah>');
+  assert.equal(diff[0].beforeTitle, 'Voice');
+  assert.equal(diff[1].status, 'Added'); assert.equal(diff[2].status, 'Removed');
+  assert.deepEqual(templateTextDiff(version.draft, version), []);
+  assert.equal(templateTextDiff(local, null)[0].status, 'Added');
+  assert.equal(templateTextDiff({ sections: [...version.draft.sections].reverse() }, version)[0].title, 'Section order');
+});
