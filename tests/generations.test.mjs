@@ -179,3 +179,24 @@ test('foldable status groups separate passed reviews, running requests, review f
   const groups=promptStatusGroups(prompts);
   assert.deepEqual(groups.map(g=>[g.label,g.prompts.length]),[['Succeeded',1],['Running',1],['Need review',2],['Error',1]]);
 });
+
+test('batch list info distinguishes errors, review failures and optional successful-take notes', async () => {
+  const { generationInfo } = await import('../public/generations.mjs');
+  assert.equal(generationInfo({status:'failed',error:'Provider rejected'}),'Error: Provider rejected');
+  assert.equal(generationInfo({status:'succeeded',overallReview:'pass'}),'');
+  assert.equal(generationInfo({status:'succeeded',overallReview:'pass',notes:'Keep this one'}),'Keep this one');
+  assert.match(generationInfo({status:'succeeded',overallReview:'fail',reviewCriteria:[{id:'vowel',name:'Sings ahh',type:'binary'}],reviews:{vowel:{value:'fail'}}}),/^Review: Sings ahh/);
+});
+test('batch columns sort titles and take counts without mutating prompt groups', async () => {
+  const { sortGenerationPrompts } = await import('../public/generations.mjs');
+  const groups=[{id:'b',current:{draft:{title:'Voice 10'},status:'failed'},previous:[]},{id:'a',current:{draft:{title:'Voice 2'},status:'succeeded',overallReview:'pass'},previous:[{}]}];
+  assert.deepEqual(sortGenerationPrompts(groups,'title',1).map(p=>p.id),['a','b']);
+  assert.deepEqual(sortGenerationPrompts(groups,'title',-1).map(p=>p.id),['b','a']);
+  assert.deepEqual(sortGenerationPrompts(groups,'takes',1).map(p=>p.id),['b','a']);
+  assert.deepEqual(groups.map(p=>p.id),['b','a']);
+});
+test('batch error reruns only confirmed terminal errors without an existing retry', async () => {
+  const { errorRetryCandidates } = await import('../public/generations.mjs');
+  const jobs=[{id:'failed',status:'failed'},{id:'unknown',status:'submission_unknown'},{id:'running',status:'running'},{id:'retried',status:'failed',retryJobId:'retry'},{id:'expired',status:'expired'}];
+  assert.deepEqual(errorRetryCandidates(jobs).map(j=>j.id),['failed','expired']);
+});

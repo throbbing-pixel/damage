@@ -1,4 +1,4 @@
-import { overallReview } from './reviews.mjs';
+import { overallReview, reviewDigest, criteriaFor } from './reviews.mjs';
 import { resolvedPrompt } from './variables.mjs';
 
 export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
@@ -173,4 +173,25 @@ export function promptStatusGroups(prompts) {
     groups.find(g => g.id === id).prompts.push(prompt);
   }
   return groups.filter(g => g.prompts.length);
+}
+
+export function generationInfo(job) {
+  const error = job.error || job.autoRetryError;
+  if (error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) return `Error: ${error || job.status.replaceAll('_', ' ')}`;
+  const failed = reviewDigest(job).fail;
+  if (job.overallReview !== 'pass' && (job.overallReview === 'fail' || failed.length)) {
+    const reason = failed.join(' · ') || job.overallReviewReason || 'Marked failed overall';
+    return `Review: ${reason}${job.notes ? ` · ${job.notes}` : ''}`;
+  }
+  return job.notes || Object.entries(job.reviews || {}).filter(([,r])=>r.comment).map(([id,r])=>`${criteriaFor(job).find(c=>c.id===id)?.name || id}: ${r.comment}`).join(' · ');
+}
+export function sortGenerationPrompts(prompts, key = 'title', direction = 1) {
+  const text = p => key === 'title' ? p.current.draft.title || '' : key === 'generation' ? takeGenerationStatus(p.current).label : key === 'review' ? p.current.overallReview === 'pass' ? 'Passed' : p.current.overallReview === 'fail' ? 'Failed' : 'Unreviewed' : generationInfo(p.current);
+  return [...prompts].sort((a,b) => {
+    const comparison = key === 'takes' ? (a.previous.length - b.previous.length) : text(a).localeCompare(text(b),undefined,{numeric:true,sensitivity:'base'});
+    return direction * (comparison || (a.current.draft.title || '').localeCompare(b.current.draft.title || '') || a.id.localeCompare(b.id));
+  });
+}
+export function errorRetryCandidates(jobs, allJobs = jobs) {
+  return jobs.filter(job => !job.assetId && ['failed','expired','cancelled'].includes(job.status) && canRetryTake(job) && !allJobs.some(other=>other.retryOfJobId===job.id));
 }

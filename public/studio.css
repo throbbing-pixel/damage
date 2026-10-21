@@ -385,3 +385,49 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .generation-details-disclosures{flex:0 0 auto}
 #generation-viewer #executed-prompt-panel{margin:0;padding:3px 0;border-top:0}
 #generation-video video{width:auto;height:100%;max-width:100%;max-height:100%;object-fit:contain}
+
+/* A fixed batch dashboard with independently scrolling items and history. */
+.take-list-panel{overflow:hidden;display:flex;flex-direction:column}
+#jobs{flex:1;min-height:0;height:100%;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.current-batch{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.batch-details-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;flex:none}
+.batch-details-heading h3{font-size:12px;margin:0;font-weight:550}.batch-details-heading small,.batch-current-label{font-size:10px;color:var(--muted)}
+.batch-current-label{border:1px solid var(--line);padding:2px 5px;border-radius:3px}
+.current-batch>.generation-batch-counts{flex:none;padding:5px 0;gap:4px 10px}
+.batch-fixed-actions{flex:none;display:flex;gap:8px;padding:6px 0}
+.batch-fixed-actions button{font-size:10px;padding:5px 8px}
+.current-batch>.generation-column-headings{flex:none}
+.generation-batch-list{flex:1;min-height:0;overflow:auto}
+.generation-column-headings,#jobs .generation-prompt-group .take-select{grid-template-columns:minmax(140px,1.6fr) 76px 82px 82px minmax(80px,1fr)}
+.generation-column-headings button{min-width:0;justify-content:flex-start;padding:0;border:0;border-radius:0;background:transparent;font-size:10px;color:var(--muted);white-space:nowrap}
+.generation-column-headings button[aria-pressed="true"]{color:var(--text)}
+#jobs .generation-row.selected{border-color:transparent;outline:none;box-shadow:none;background:var(--studio-selection)}
+#jobs .take-info-message{color:var(--muted)}#jobs .take-info-message.is-error{color:var(--studio-danger)}
+.generation-batch-picker{display:flex;gap:8px;flex:0 0 76px;min-height:0;border-top:1px solid var(--line);padding-top:5px;font-size:10px}
+.generation-batch-picker>strong{flex:0 0 65px;padding-top:7px;font-weight:500;color:var(--muted)}
+.generation-batch-picker>div{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden}
+.generation-batch-picker button{width:100%;justify-content:flex-start;align-items:center;gap:8px;padding:6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;font-size:10px;min-height:31px;text-align:left}
+.generation-batch-picker button[aria-pressed="true"]{background:var(--studio-surface)}
+.batch-history-date{flex:0 1 145px;min-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.batch-history-size{white-space:nowrap;font-size:9px;color:var(--muted)}
+.batch-history-totals{display:flex;flex-wrap:wrap;gap:3px 8px;font-size:9px}
+.batch-history-totals [data-tone="success"]{color:var(--studio-success)}.batch-history-totals [data-tone="danger"]{color:var(--studio-danger)}.batch-history-totals [data-tone="info"]{color:var(--studio-info)}
+.take-details-tabs{display:flex;gap:16px;flex:none;border-bottom:1px solid var(--line);margin-bottom:8px}
+.take-details-tabs button{border:0;border-radius:0;background:transparent;padding:5px 0 7px;font-size:11px;color:var(--muted)}
+.take-details-tabs button[aria-selected="true"]{color:var(--text);box-shadow:inset 0 -2px var(--studio-accent)}
+.generation-details-content{display:flex;flex:1;min-height:0;overflow:hidden}
+.generation-details-content>section,.generation-details-content>#generation-video{flex:1;min-width:0;min-height:0;height:100%;overflow:auto}
+#generation-viewer .generation-details-content #executed-prompt-panel{margin:0;padding:8px;background:var(--studio-media)}
+.generation-details-content #generation-prompt-text{max-height:none;margin:0;overflow:visible}
+.generation-details-content #generation-reference-tray{flex-wrap:wrap;align-content:flex-start;height:100%;padding:8px 0}
+.generation-details-content #generation-reference-tray figure{flex-basis:160px}.generation-details-content #generation-reference-tray :is(img,video){height:95px}
+@media(max-width:650px){#jobs{min-height:320px}.generation-batch-picker{flex-basis:100px}.generation-details-content{min-height:180px}.batch-history-totals{gap:3px 5px}}
+.generation-layout{grid-template-rows:minmax(160px,.8fr) minmax(160px,1.2fr)}
+.current-batch{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto minmax(0,1fr)}
+.batch-details-heading{grid-column:1;grid-row:1;padding:5px 0}
+.batch-fixed-actions{grid-column:2;grid-row:1;padding:5px 0;align-self:start}
+.current-batch>.generation-batch-counts{grid-column:1/-1;grid-row:2}
+.current-batch>.generation-column-headings{grid-column:1/-1;grid-row:3}
+.generation-batch-list{grid-column:1/-1;grid-row:4}
+.generation-batch-picker{flex-basis:64px}
+@media(max-width:650px){.generation-batch-picker{flex-basis:90px}.batch-fixed-actions{grid-column:1/-1;grid-row:2}.current-batch{grid-template-rows:auto auto auto auto minmax(100px,1fr)}.current-batch>.generation-batch-counts{grid-row:3}.current-batch>.generation-column-headings{grid-row:4}.generation-batch-list{grid-row:5}}
