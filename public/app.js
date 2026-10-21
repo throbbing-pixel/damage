@@ -5,7 +5,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { promptGenerationSummary, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, generationGroups, promptsInGeneration, currentBatchSummary, reviewRetryCandidates, batchTakeSummary, batchSettings, generationInfo, sortGenerationPrompts, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { promptGenerationSummary, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, takeGenerationStatus, generationGroups, promptsInGeneration, currentBatchSummary, reviewRetryCandidates, batchTakeSummary, batchSettings, generationInfo, sortPromptGenerationSections, errorRetryCandidates, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -656,7 +656,7 @@ function renderJobs() {
     const prompts = promptsInGeneration(group.jobs), totals = currentBatchSummary(prompts);
     const current = prompts.map(p => p.current), reviewCandidates = reviewRetryCandidates(current,project.jobs), errors = errorRetryCandidates(current,project.jobs);
     const busy = group.jobs.some(j => retryingJobs.has(j.id));
-    const cards = sortGenerationPrompts(prompts,generationSort.key,generationSort.direction).map(p => {
+    const cards = sortPromptGenerationSections(prompts,generationSort.key,generationSort.direction).map(p => {
       const promptKey = `${key}:prompt:${p.id}`, expanded = generationGroupOpen.get(promptKey) ?? true;
       const summary = promptGenerationSummary(p), title = p.current.draft.title || 'Untitled prompt';
       const panelId = `prompt-takes-${escape(p.current.id)}`;

@@ -221,3 +221,8 @@ export function promptGenerationSummary(prompt) {
   if (job.overallReview === 'fail') return {label:'Failed review',tone:'danger',count:failed,unit:'failed reviews'};
   return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'warning',count:jobs.length,unit:'takes'};
 }
+
+export function sortPromptGenerationSections(prompts, key = 'title', direction = 1) {
+  const order = ['Running','Error','Failed review','Need review','Succeeded'];
+  return sortGenerationPrompts(prompts,key,direction).sort((a,b) => order.indexOf(promptGenerationSummary(a).label) - order.indexOf(promptGenerationSummary(b).label));
+}

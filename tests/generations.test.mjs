@@ -235,3 +235,12 @@ test('prompt generation headers summarize the latest result and relevant lifetim
   assert.equal(promptGenerationSummary({current:{status:'running'},previous}).label,'Running');
   assert.equal(promptGenerationSummary({current:{status:'succeeded'},previous:[]}).label,'Need review');
 });
+
+test('prompt sections prioritize current status and retain chosen sorting within each status', async () => {
+  const { sortPromptGenerationSections } = await import('../public/generations.mjs');
+  const make=(id,title,status,overallReview)=>({id,current:{draft:{title},status,overallReview},previous:[]});
+  const prompts=[make('pass','A','succeeded','pass'),make('review','B','succeeded'),make('failed','C','succeeded','fail'),make('error','D','failed'),make('run-z','Z','running'),make('run-e','E','queued')];
+  assert.deepEqual(sortPromptGenerationSections(prompts).map(p=>p.id),['run-e','run-z','error','failed','review','pass']);
+  assert.deepEqual(sortPromptGenerationSections(prompts,'title',-1).map(p=>p.id),['run-z','run-e','error','failed','review','pass']);
+  assert.equal(prompts[0].id,'pass');
+});
