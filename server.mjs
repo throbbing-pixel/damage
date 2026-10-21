@@ -1,3 +1,4 @@
+import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
 import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria } from './public/reviews.mjs';
@@ -63,7 +64,7 @@ function downloadedMediaType(bytes, header) {
   const mime = (header || '').split(';')[0].trim().toLowerCase();
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000 } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000, generationRetryInterval = 5000, retryDelayMs = 5000 } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
   const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
   const hosting = new VideoHosting(dataDir, fetchImpl);
@@ -193,7 +194,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     assert(apiKey, 'Add ARK_API_KEY to .env and restart Damage to connect the current video service.', 503);
     const response = await fetchImpl(apiBase + suffix, { method: payload ? 'POST' : 'GET', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, ...(payload ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(60000) });
     const data = await response.json();
-    assert(response.ok, data.error?.message || 'The video service request failed.', 502);
+    if (!response.ok) throw Object.assign(new Error(data.error?.message || 'The video service request failed.'), {status:502,submissionRejected:Boolean(payload)&&[400,401,402,403,404,405,410,413,415,422,429].includes(response.status)});
     return data;
   }
   const adapters = new Map([['modelark', {
@@ -213,7 +214,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const result = await adapterFor(job.provider).submit(structuredClone(payload));
         assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
         patch = { providerId: result.id, status: 'queued' };
-      } catch (error) { patch = { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
+      } catch (error) { patch = error.submissionRejected ? {status:'failed',error:error.message} : { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
       const work = mutation.then(async () => {
         const latest = await store.get(projectId);
         Object.assign(latest.jobs.find(item => item.id === job.id), patch);
@@ -222,6 +223,62 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       mutation = work.catch(() => {});
       await work;
     })().catch(error => console.error('Could not persist generation submission:', error));
+  }
+  async function createGenerationRetry(project,source,automatic) {
+    const existing = project.jobs.find(j => j.retryOfJobId === source.id);
+    if (existing) return existing;
+    const draft = structuredClone(source.draft), provider = source.provider || draft.provider || 'modelark';
+    assert(adapterFor(provider).connected, 'Connect the selected video service before rerunning.', 503);
+    let payload;
+    if (source.sourceDraftJobId) {
+      const original = project.jobs.find(j => j.id === source.sourceDraftJobId);
+      assert(original?.providerId && Date.now() < Date.parse(original.createdAt) + 7*86400000, 'The source draft has expired. Generate a new 480p draft before rendering a final.');
+      payload = {model:draft.model,content:[{type:'draft_task',draft_task:{id:original.providerId}}],resolution:'1080p',output_format:'mp4',watermark:false};
+    } else payload = await payloadFor(draft,project);
+    draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
+    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,retryOfJobId:source.id,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
+    source.retryJobId = job.id; source.retriedAt = job.createdAt; delete source.nextRetryAt; delete source.autoRetryError;
+    project.jobs.unshift(job); await store.save(project); scheduleSubmission(project.id,job,payload); return job;
+  }
+  async function downloadGeneration(url) {
+    const target = new URL(url); assert(target.protocol === 'https:', 'Invalid output URL.');
+    const response = await fetchImpl(target,{signal:AbortSignal.timeout(120000)});
+    assert(response.ok,'Could not download the generated video.');
+    assert(Number(response.headers.get('content-length')||0)<=100*1024*1024,'Generated video exceeds the 100 MB import limit.');
+    const chunks=[];let size=0;
+    for await(const chunk of response.body){size+=chunk.length;assert(size<=100*1024*1024,'Generated video exceeds the 100 MB import limit.');chunks.push(chunk);}
+    return Buffer.concat(chunks);
+  }
+  let scanningRetries = false;
+  async function scanGenerationRetries() {
+    if(scanningRetries)return;scanningRetries=true;
+    try {
+      for(const snapshot of await store.list()) {
+        for(const original of snapshot.jobs.filter(j=>j.retryPolicy?.maxRetries>0 && !j.assetId && !j.retryJobId)) {
+          try {
+            if(original.providerId && ['queued','running','download_pending','succeeded'].includes(original.status)) {
+              const result = await adapterFor(original.provider||original.draft.provider).retrieve(original.providerId);
+              let bytes,downloadError;
+              if(result.status==='succeeded' && result.content?.video_url) try{bytes=await downloadGeneration(result.content.video_url);}catch(error){downloadError=error.message;}
+              await mutatePitch(async()=>{
+                const latest=await store.get(snapshot.id),job=latest.jobs.find(j=>j.id===original.id);
+                if(!job||job.assetId||job.retryJobId||!['queued','running','download_pending','succeeded'].includes(job.status))return;
+                job.status=downloadError?'download_pending':result.status;job.error=downloadError||result.error?.message||'';
+                if(bytes){const asset=await store.addAsset(latest,{name:(job.draft.title||'Untitled take')+'.mp4',mime:'video/mp4',bytes,tags:job.draft.tags||[],generation:{...job.draft,providerId:job.providerId}});job.assetId=asset.id;}
+                await store.save(latest);
+              });
+            }
+            await mutatePitch(async()=>{
+              const latest=await store.get(snapshot.id),job=latest.jobs.find(j=>j.id===original.id);
+              if(!job||job.status!=='failed'||job.assetId||job.retryJobId||job.autoRetryError||(job.retryAttempt||0)>=job.retryPolicy.maxRetries||latest.jobs.some(j=>j.retryOfJobId===job.id))return;
+              if(!job.nextRetryAt){job.nextRetryAt=new Date(Date.now()+Math.min(60000,retryDelayMs*2**(job.retryAttempt||0))).toISOString();await store.save(latest);}
+              if(Date.now()<Date.parse(job.nextRetryAt))return;
+              try {await createGenerationRetry(latest,job,true);} catch(error) {job.autoRetryError=error.message;await store.save(latest);}
+            });
+          } catch(error) {console.error('Generation retry status:',error.message);}
+        }
+      }
+    } catch(error) {console.error('Generation retry scheduling:',error.message);} finally {scanningRetries=false;}
   }
   let pitchQueue = Promise.resolve();
   const scheduledPitch = new Set();
@@ -607,21 +664,29 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, payload);
       }
       if (parts[3] === 'job-batches' && parts.length === 4 && req.method === 'POST') {
-        const { draft: input, count = 1 } = await jsonBody(req);
-        assert(Number.isInteger(count) && count >= 1 && count <= 8, 'Choose between 1 and 8 requests.');
-        let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(input), project));
-        const adapter = adapterFor(draft.provider);
-        assert(adapter.connected, 'Connect the selected video service before generating.', 503);
-        const payload = await payloadFor(draft, project);
-        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
-        draft = await entities.prepare(draft, project, true);
-        const batchId = randomUUID();
-        const jobs = Array.from({ length: count }, (_, index) => ({ id: randomUUID(), batchId, batchIndex: index + 1, status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft: structuredClone(draft), createdAt: new Date().toISOString() }));
-        project.draft = draft; project.jobs.unshift(...jobs);
-        await store.save(project);
-        // Provider I/O runs outside the mutation queue. Merge each result into
-        // fresh project data so concurrent edits and other batches are retained.
-        for (const job of jobs) scheduleSubmission(project.id, job, payload);
+        const input = await jsonBody(req), plan = generationBatchPlan(project, input);
+        // Validate the complete selection before uploads or paid submissions.
+        const validated = [];
+        for (const entry of plan.entries) {
+          const draft = await entities.prepare(entry.draft, project);
+          assert(adapterFor(draft.provider).connected, 'Connect the selected video service before generating.', 503);
+          try { await payloadFor(draft, project, false); } catch(error) { error.message = `${draft.title}: ${error.message}`; throw error; }
+          validated.push({...entry,draft});
+        }
+        const batchId = randomUUID(), jobs = [], payloads = new Map();
+        for (const entry of validated) {
+          let draft = await elementLibrary.snapshots(entry.draft);
+          const payload = await payloadFor(draft, project);
+          draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
+          draft = await entities.prepare(draft, project, true);
+          for (let i = 0; i < entry.count; i++) {
+            const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft:structuredClone(draft),retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
+            jobs.push(job); payloads.set(job.id,payload);
+          }
+        }
+        if (!plan.allActive && (!input.promptId || input.promptId === input.draft?.promptId)) project.draft = structuredClone(jobs[0].draft);
+        project.jobs.unshift(...jobs); await store.save(project);
+        for (const job of jobs) scheduleSubmission(project.id,job,payloads.get(job.id));
         return json(res, { jobs }, 201);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
@@ -638,7 +703,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const result = await adapter.submit(payload);
           assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
           job.providerId = result.id; job.status = 'queued';
-        } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check the provider console before submitting again.`; }
+        } catch (error) { job.status = error.submissionRejected ? 'failed' : 'submission_unknown'; job.error = error.submissionRejected ? error.message : `${error.message} Check the provider console before submitting again.`; }
         await store.save(project);
         return json(res, job, 201);
       }
@@ -650,20 +715,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(source.status === 'succeeded' || (!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status)), 'Only completed or unsuccessful generation requests can be rerun.');
         const { confirmUnknown = false } = await jsonBody(req);
         assert(source.status !== 'submission_unknown' || confirmUnknown === true, 'Check the provider console and confirm before rerunning an unconfirmed submission.', 409);
-        const draft = structuredClone(source.draft);
-        const provider = source.provider || draft.provider || 'modelark';
-        assert(adapterFor(provider).connected, 'Connect the selected video service before rerunning.', 503);
-        let payload;
-        if (source.sourceDraftJobId) {
-          const original = project.jobs.find(j => j.id === source.sourceDraftJobId);
-          assert(original?.providerId && Date.now() < Date.parse(original.createdAt) + 7 * 86400000, 'The source draft has expired. Generate a new 480p draft before rendering a final.');
-          payload = { model: draft.model, content: [{ type: 'draft_task', draft_task: { id: original.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false };
-        } else payload = await payloadFor(draft, project);
-        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-        const job = { id: randomUUID(), status: 'submitting', provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, retryOfJobId: source.id, ...(source.sourceDraftJobId ? { sourceDraftJobId: source.sourceDraftJobId } : {}), createdAt: new Date().toISOString() };
-        source.retryJobId = job.id; source.retriedAt = job.createdAt;
-        project.jobs.unshift(job); await store.save(project);
-        scheduleSubmission(project.id, job, payload);
+        const job = await createGenerationRetry(project,source,false);
         return json(res, job, 201);
       }
       if (parts[3] === 'jobs' && parts[5] === 'analyze-pitch' && parts.length === 6 && req.method === 'POST') {
@@ -716,7 +768,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const result = await adapter.submit({ model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });
           assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
           job.providerId = result.id; job.status = 'queued';
-        } catch (error) { job.status = 'submission_unknown'; job.error = `${error.message} Check the provider console before submitting again.`; }
+        } catch (error) { job.status = error.submissionRejected ? 'failed' : 'submission_unknown'; job.error = error.submissionRejected ? error.message : `${error.message} Check the provider console before submitting again.`; }
         await store.save(project); return json(res, job, 201);
       }
       if (parts[3] === 'jobs' && parts[5] === 'refresh' && req.method === 'POST') {
@@ -767,8 +819,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
   });
   const pitchTimer = setInterval(() => void scanPitch(), pitchScanInterval); pitchTimer.unref();
-  server.on('listening', () => void scanPitch());
-  server.on('close', () => clearInterval(pitchTimer));
+  server.on('listening', () => { void scanPitch(); void scanGenerationRetries(); });
+  const retryTimer = setInterval(() => void scanGenerationRetries(), generationRetryInterval); retryTimer.unref();
+  server.on('close', () => { clearInterval(pitchTimer); clearInterval(retryTimer); });
   return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

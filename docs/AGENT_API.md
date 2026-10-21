@@ -104,6 +104,20 @@ Templates → select an older version → **Use version for current prompt…** 
 
 Agents use the same `template-updates` endpoint with the older `templateVersionId` and `allowRollback:true`. Omitting that explicit flag continues to block backwards changes. Preview and apply the identical plan with its token; independently edited content still requires keep/template choices. The selected template must belong to the same template family, have a different version, and be compatible with the prompt's values and reference IDs.
 
+## Generation batches and automatic retries
+
+`POST /api/projects/{projectId}/job-batches` submits video generation requests and may incur provider charges. Use only the prompt scope, request count and retry budget authorized by the user; do not call it for routine setup or tests.
+
+A single-prompt request retains the existing `{ "draft": {...}, "count": 1 }` format. `count` supports 1-8 variations. To select another saved prompt, include its `promptId`. Optional `drafts: [{ "promptId": "...", "draft": {...} }]` supplies exact local draft snapshots for selected prompts; unrelated/duplicate overrides are rejected. Settings apply uniformly through `settings` (`provider`, `model`, `duration`, `ratio`, `resolution`, `audio`, `seed`, `draftMode`). Prompt text, variables and reference bindings remain per prompt.
+
+For all active prompts, use `allActive:true`, `count:1`, and `promptIds` containing **every current active prompt ID** from inspection. Archived/deleted prompts are excluded. A stale scope returns 409 rather than submitting unexpected requests. The batch supports 1-100 active prompts. All prompt content, variables and references are validated before any provider submission. Existing composer content is preserved when generating other/all prompts.
+
+Optional `retryOnError:true` and `maxRetries:1` through `5` authorize that many additional attempts per initial request. Defaults are retries off and `maxRetries:0`. Each variation has its own bounded retry chain. The UI displays initial request count and maximum attempts including retries before submitting.
+
+Retries apply to confirmed provider `failed` results and explicit validation/authentication/rate-limit submission rejections (HTTP 400, 401, 402, 403, 404, 405, 410, 413, 415, 422 or 429). Network failures, malformed/uncertain submissions and HTTP 408/409 and 5xx submission errors remain `submission_unknown` and are never automatically resubmitted. Cancellations, expiry, output download errors and checklist/pitch failures do not trigger new paid generations. Download failures are retried as downloads by the monitor.
+
+The server monitors opted-in jobs without requiring a browser, saves each retry before submission, and restores monitoring after a restart. Retry delay starts at five seconds and doubles up to sixty seconds. Parent/child links prevent duplicate retries across polling/manual actions. Retries use the recorded prompt and references, with fresh review results; they do not edit prompts or templates. Preparation errors stop automatic retries and appear on the take. Job records include `retryPolicy.maxRetries`, `retryAttempt` (0 for the initial request), and `retryOfJobId`/`retryRootJobId` for automatic attempts.
+
 ## Generation review checklists
 
 For agent-led script integration, pitch analysis, pitch runner setup, configuration, reports and automatic checks, read [Checklist evaluators](CHECKLIST_EVALUATORS.md). Pitch analysis is implemented; arbitrary evaluator plugin installation is not.

@@ -597,7 +597,7 @@ test('batches submit concurrently while edits and other batches remain available
   }
   assert.equal(latest.jobs.length, 4);
   assert.equal(latest.jobs.filter(job => job.status === 'queued').length, 3);
-  assert.equal(latest.jobs.filter(job => job.status === 'submission_unknown').length, 1);
+  assert.equal(latest.jobs.filter(job => job.status === 'failed').length, 1);
   assert.equal(latest.name, 'Edited while submitting');
   assert.equal(latest.draft.prompt, 'Unsaved next take');
   assert.equal(latest.jobs.find(job => job.id === first.jobs[0].id).draft.prompt, 'First composition');

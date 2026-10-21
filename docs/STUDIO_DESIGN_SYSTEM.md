@@ -53,3 +53,7 @@ For a dialog containing one form, keep that form as the direct child with `.dial
 ## Verification
 
 Run `npm run check`, `npm test`, and `git diff --check`. Browser-check all three workspaces, read-only generation references, filtering and take selection, dock modes, library preview/add interactions, and narrow layouts. No paid generation is needed for these checks.
+
+## Generation dialog scope
+
+Generate video opens with the current prompt selected in a prompt picker. Run all prompts disables the picker, shows the exact active prompt count and warning, and forces one request per prompt. Generation settings apply to the selected scope; prompt text, values and references stay separate. Optional Re-run on error accepts 1-5 additional attempts. The fixed footer shows initial requests and maximum attempts including retries. Batch results open with All project takes enabled. Automatic retries are server-managed and apply only to confirmed generation failures, never pitch/review failures or uncertain submissions.

@@ -540,13 +540,48 @@ async function loadHumanTray() {
   catch (error) { if (project?.id === owner) humanError = error.message; }
   finally { if (project?.id === owner) { humanLoading = false; renderSidebar(); renderAssets(); } }
 }
+function generationPromptDraft(prompt) {
+  if (prompt.id === activeDraft?.promptId) return readDraft();
+  const record = [...draftBook].reverse().find(d => d.promptId === prompt.id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === prompt.id);
+  const source = record ? reconcilePromptRecord(record,prompt).draft : preferredPromptSnapshot(prompt,project.jobs).draft;
+  return source ? {...structuredClone(source),promptId:prompt.id,title:prompt.name} : null;
+}
+function renderGenerationScope(reset = false) {
+  const select=$('generation-prompt'),active=(project?.prompts||[]).filter(isActivePrompt);
+  const selected=reset ? activeDraft?.promptId || 'current-draft' : select.value;
+  const options=[...active];
+  const current=(project?.prompts||[]).find(p=>p.id===activeDraft?.promptId&&!p.deletedAt);
+  if(current&&!options.some(p=>p.id===current.id))options.unshift(current);
+  const signature=JSON.stringify([project?.id,options.map(p=>[p.id,p.name]),activeDraft?.promptId,project?.draft.title]);
+  if(reset||select.dataset.options!==signature){
+    select.dataset.options=signature;
+    select.innerHTML=(!current?`<option value="current-draft">${escape(project?.draft.title||'Current draft')}</option>`:'')+options.map(p=>`<option value="${p.id}">${escape(p.name)}</option>`).join('');
+    select.value=[...select.options].some(o=>o.value===selected)?selected:current?.id||'current-draft';
+  }
+  const all=$('generation-all-prompts').checked;
+  select.disabled=all||generating;
+  if(all)$('generation-count').value='1';
+  $('generation-count').disabled=all||generating;
+  $('generation-scope-warning').hidden=!all;
+  $('generation-scope-warning').textContent=`Warning: this will run all active prompts (${active.length}). One request per prompt.`;
+  $('generation-retry-count').disabled=!$('generation-retry-errors').checked||generating;
+  $('generation-retry-hint').hidden=!$('generation-retry-errors').checked;
+  return {all,active,selected:select.value};
+}
 function renderGenerate() {
-  const ready = Boolean(project?.draft.sections?.some(s => s.text.trim()));
-  $('generate').disabled = !project || !ready || generating;
+  const scope=renderGenerationScope();
+  const selectedPrompt=(project?.prompts||[]).find(p=>p.id===scope.selected);
+  const selectedDraft=selectedPrompt ? generationPromptDraft(selectedPrompt) : project?.draft;
+  const ready=scope.all ? scope.active.length>0 : Boolean(selectedDraft?.prompt?.trim()||selectedDraft?.sections?.some(s=>s.text.trim()));
+  $('generate').disabled = !project || generating || (!ready && !scope.active.length);
   $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
-  $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected;
+  const retries=$('generation-retry-errors').checked?Number($('generation-retry-count').value):0;
+  const invalidRetries=$('generation-retry-errors').checked&&(!Number.isInteger(retries)||retries<1||retries>5);
+  $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries;
+  const initial=scope.all?scope.active.length:Number($('generation-count').value);
+  $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
   const count = Number($('generation-count').value);
-  $('submit-generation').textContent = generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
+  $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.active.length} videos` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
   $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' ? 'Each request is billed separately. Higgsfield controls variation automatically; seed selection is unavailable.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
@@ -582,7 +617,7 @@ function renderJobs() {
   $('jobs').innerHTML = jobs.map(j => {
     const upscale = upscaleState(j, project.jobs);
     const retryStatus = takeRetryStatus(j, project.jobs, retryingJobs.has(j.id));
-    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><span class="take-number">Take ${takeNumber(j, project.jobs)} ${j.favorite ? '★' : ''}</span><strong>${unwatched(j) ? '<i class="review-dot success" title="Unwatched"></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))} · ${j.draft.duration}s · ${escape(j.draft.resolution)}</span><span>${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}<span class="take-review-summary">${escape(reviewSummary(j))}</span></button></article>`;
+    return `<article class="job generation-row ${selectedJob === j.id ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${selectedJob === j.id}"><span class="take-number">Take ${takeNumber(j, project.jobs)} ${j.favorite ? '★' : ''}</span><strong>${unwatched(j) ? '<i class="review-dot success" title="Unwatched"></i>' : ''}${escape(j.draft.title || 'Untitled take')}</strong><span>${escape(retryStatus || j.status.replaceAll('_', ' '))}${j.autoRetryError ? ` · ${escape(j.autoRetryError)}` : ''} · ${j.draft.duration}s · ${escape(j.draft.resolution)}</span><span>${escape(new Date(j.createdAt).toLocaleString())}</span>${upscale ? `<span class="upscale-label">${upscale}</span>` : ''}<span class="take-review-summary">${escape(reviewSummary(j))}</span></button></article>`;
   }).join('') || `<p class="hint">${filter.value ? 'No takes match this review filter.' : `No generations for this ${allProject ? 'project' : 'prompt'} yet.`}</p>`;
   renderGenerationViewer(jobs.find(j => j.id === selectedJob));
 }
@@ -1732,11 +1767,30 @@ async function start() {
     renderModels(); renderDurations(); if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
   $('generation-count').onchange = renderGenerate;
-  $('generate').onclick = safe(() => { variableUI.validate(); renderGenerate(); $('generation-dialog').showModal(); });
+  $('generation-prompt').onchange=renderGenerate;
+  $('generation-all-prompts').onchange=renderGenerate;
+  $('generation-retry-errors').onchange=renderGenerate;
+  $('generation-retry-count').oninput=renderGenerate;
+  $('generate').onclick = safe(async () => { const id=project.id;await refreshProject(id);if(project.id!==id)throw new Error('The project changed. Reopen Generate video.');$('generation-all-prompts').checked=false;renderGenerationScope(true);renderGenerate();$('generation-dialog').showModal(); });
   $('submit-generation').onclick = safe(async () => {
     if (!chosenProvider()?.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();
-    try { await persistDraft(); const id = project.id, revision = draftRevision, record = activeDraft; const count = Number($('generation-count').value); const { jobs } = await api(projectUrl('/job-batches', id), 'POST', { draft: readDraft(), count }); const job = jobs[0]; if (project.id === id && activeDraft === record && draftRevision === revision) { activeDraft.history = true; activeDraft.baseline = fingerprint(notebookDraft(job.draft)); loadDraft(job.draft); await persistDraft(); } $('generation-dialog').close(); await refreshProject(id); if (project.id === id) showWorkspace('generations'); toast(`${jobs.length} generation request${jobs.length === 1 ? '' : 's'} submitted. You can start another while these run.`); }
+    try {
+      const id=project.id,record=activeDraft;
+      await persistDraft();
+      if(project.id!==id||activeDraft!==record)throw new Error('The selected prompt changed. Reopen Generate video.');
+      const revision=draftRevision,scope=renderGenerationScope(),selected=(project.prompts||[]).find(p=>p.id===scope.selected),draft=readDraft();
+      const targets=scope.all?scope.active:selected?[selected]:[];
+      const settings=Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
+      const input={draft,count:Number($('generation-count').value),allActive:scope.all,...(scope.all?{promptIds:targets.map(p=>p.id)}:selected?{promptId:selected.id}:{}),drafts:targets.map(p=>({promptId:p.id,draft:generationPromptDraft(p)})),settings,retryOnError:$('generation-retry-errors').checked,maxRetries:$('generation-retry-errors').checked?Number($('generation-retry-count').value):0};
+      const {jobs}=await api(projectUrl('/job-batches',id),'POST',input);
+      const job=jobs.find(j=>j.draft.promptId===(record.promptId||null));
+      if(job&&project.id===id&&activeDraft===record&&draftRevision===revision){activeDraft.history=true;activeDraft.baseline=fingerprint(notebookDraft(job.draft));loadDraft(job.draft);await persistDraft();}
+      if(input.allActive || !job){$('all-project-generations').checked=true;localStorage.setItem('damage-all-project-takes','true');}
+      selectedJob=job?.id||jobs[0]?.id;
+      $('generation-dialog').close();await refreshProject(id);if(project.id===id)showWorkspace('generations');
+      toast(`${jobs.length} generation requests submitted${input.retryOnError?`; up to ${input.maxRetries} retries per request`:''}.`);
+    }
     finally { generating = false; renderGenerate(); renderJobs(); }
   });
   $('save-asset').onclick = safe(async () => { const asset = await api(projectUrl(`/assets/${selected}`), 'PATCH', { name: $('asset-name').value, tags: tagsFrom($('asset-tags').value) }); folder = 'all'; activeTag = ''; $('search').value = ''; await refreshProject(); renderPreview(); renderReferences(); toast('Asset details saved.'); });
@@ -1794,7 +1848,7 @@ async function start() {
   setInterval(async () => {
     if (polling || !config.connected || !project) return;
     const jobs = project.jobs.filter(j => j.providerId && !j.assetId && ['queued', 'running'].includes(j.status));
-    if (!jobs.length) { if (project.jobs.some(j => j.status === 'submitting')) await refreshProject(project.id); return; }
+    if (!jobs.length) { if (project.jobs.some(j => j.status === 'submitting' || j.retryPolicy?.maxRetries>0 && !j.assetId && !j.retryJobId && !j.autoRetryError && (['queued','running','download_pending'].includes(j.status) || j.status==='failed' && (j.retryAttempt||0)<j.retryPolicy.maxRetries))) await refreshProject(project.id); return; }
     polling = true; const id = project.id;
     try { for (const job of jobs) await refreshJob(job.id, id); } catch (e) { toast(`Status update: ${e.message}`, true); } finally { polling = false; }
   }, 10000);

@@ -20,11 +20,14 @@ export function takeIsDimmed(job, watchedThisVisit = new Set()) {
 }
 export function takeRetryStatus(job, jobs, pending = false) {
   if (pending) return 'Retrying';
-  if (!job.retryJobId) return '';
-  const retry = jobs.find(j => j.id === job.retryJobId);
-  if (!retry || ['submitting', 'queued', 'running'].includes(retry.status)) return 'Retrying';
+  if (!job.retryJobId) return job.autoRetryError ? 'Retry stopped' : job.nextRetryAt ? 'Retry scheduled' : job.status==='failed' && job.retryPolicy?.maxRetries>0 && (job.retryAttempt||0)>=job.retryPolicy.maxRetries ? 'Retry limit reached' : '';
+  let retry = jobs.find(j => j.id === job.retryJobId);
+  const seen=new Set([job.id]);
+  while(retry?.retryJobId && !seen.has(retry.id)){seen.add(retry.id);retry=jobs.find(j=>j.id===retry.retryJobId)||retry;}
+  const attempt=retry?.automaticRetry ? ` (${retry.retryAttempt}/${retry.retryPolicy.maxRetries})` : '';
+  if (!retry || ['submitting', 'queued', 'running'].includes(retry.status)) return 'Retrying'+attempt;
   if (retry.status === 'submission_unknown') return 'Retry unconfirmed';
-  if (['failed', 'cancelled', 'expired'].includes(retry.status)) return 'Retry failed';
+  if (['failed', 'cancelled', 'expired'].includes(retry.status)) return 'Retry failed'+attempt;
   return 'Retried';
 }
 

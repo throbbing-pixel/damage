@@ -280,3 +280,5 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 @media(max-width:600px){dialog.studio-dialog .dialog-panel-header,dialog.studio-dialog .dialog-panel-footer{padding:16px}dialog.studio-dialog .dialog-panel-body{padding:12px 16px 20px}}
 
 .pitch-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}.pitch-settings label{min-width:0}.pitch-settings .template-next-toggle{grid-column:1/-1}.pitch-result{display:grid;gap:8px;margin:12px 0}.pitch-result>button{justify-self:start}.pitch-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:11px}@media(max-width:600px){.pitch-settings{grid-template-columns:1fr 1fr}}
+
+.generation-scope-warning{padding:12px 14px;background:var(--studio-accent-tint,#edbd8718);border:1px solid var(--studio-accent);color:var(--studio-accent)}
