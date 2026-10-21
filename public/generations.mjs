@@ -220,13 +220,38 @@ export function statusListHeights(demands, available) {
 }
 
 export function promptGenerationSummary(prompt) {
-  const jobs = [prompt.current, ...prompt.previous], job = prompt.current;
-  const errors = jobs.filter(j => j.error || ['failed','expired','cancelled','submission_unknown'].includes(j.status)).length;
-  const failed = jobs.filter(j => j.overallReview === 'fail').length;
+  const job = prompt.current, jobs = promptVersionJobs(job, [job,...prompt.previous]);
+  const {errors,failed} = promptVersionSummary(job,jobs);
   if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info',count:jobs.length,unit:'takes'};
   if (job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) return {label:'Error',tone:'danger',count:errors,unit:'errors'};
   if (job.overallReview === 'fail') return {label:'Failed review',tone:'review-failed',count:failed,unit:'failed reviews'};
-  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'warning',count:jobs.length,unit:'takes'};
+  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'warning',count:jobs.filter(j=>j.status === 'succeeded' && (job.overallReview === 'pass' ? j.overallReview === 'pass' : !j.overallReview)).length,unit:'takes'};
+}
+
+export function takeReviewStatus(job) {
+  if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info'};
+  if (generationErrorMessage(job)) return {label:'Error',tone:'danger'};
+  if (job.overallReview === 'fail') return {label:'Failed Review',tone:'review-failed'};
+  if (job.status === 'succeeded' && job.overallReview === 'pass') return {label:'Succeeded',tone:'success'};
+  return {label:'Unreviewed',tone:'neutral'};
+}
+function promptVersionJobs(job, jobs) {
+  const sourceKey = j => {
+    const source = j.draft?.templateSource;
+    return source ? JSON.stringify([source.templateId || '',source.versionId || source.version]) : '';
+  };
+  const promptKey = j => j.draft?.promptId || j.draft?.title || j.id;
+  return jobs.filter(j=>promptKey(j) === promptKey(job) && sourceKey(j) === sourceKey(job));
+}
+export function promptVersionSummary(job, jobs) {
+  const result = {succeeded:0,failed:0,errors:0};
+  for (const take of promptVersionJobs(job,jobs)) {
+    const status = takeReviewStatus(take).label;
+    if (status === 'Succeeded') result.succeeded++;
+    else if (status === 'Failed Review') result.failed++;
+    else if (status === 'Error') result.errors++;
+  }
+  return result;
 }
 
 export function sortPromptGenerationSections(prompts, key = 'title', direction = 1) {

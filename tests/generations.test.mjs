@@ -240,10 +240,10 @@ test('status list heights fit short content and share only the remaining constra
   assert.deepEqual(statusListHeights([20,40],0),[0,0]);
 });
 
-test('prompt generation headers summarize the latest result and relevant lifetime batch count', async () => {
+test('prompt generation headers summarize the latest result with reviewed success counts', async () => {
   const { promptGenerationSummary } = await import('../public/generations.mjs');
   const previous=[{status:'failed',error:'Oops'},{status:'succeeded',overallReview:'fail'}];
-  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'pass'},previous}),{label:'Succeeded',tone:'success',count:3,unit:'takes'});
+  assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'pass'},previous}),{label:'Succeeded',tone:'success',count:1,unit:'takes'});
   assert.deepEqual(promptGenerationSummary({current:{status:'succeeded',overallReview:'fail'},previous}),{label:'Failed review',tone:'review-failed',count:2,unit:'failed reviews'});
   assert.deepEqual(promptGenerationSummary({current:{status:'failed'},previous}),{label:'Error',tone:'danger',count:2,unit:'errors'});
   assert.equal(promptGenerationSummary({current:{status:'running'},previous}).label,'Running');
@@ -276,4 +276,18 @@ test('generation error display distinguishes failures from successful output and
   assert.match(generationErrorMessage({status:'expired'}),/expired/);
   assert.equal(generationErrorMessage({status:'succeeded',assetId:'video'}),'');
   assert.equal(generationErrorMessage(null),'');
+});
+
+test('version outcome counts isolate prompt, template family and version and exclude running or unreviewed takes', async () => {
+  const {promptVersionSummary,takeReviewStatus,promptGenerationSummary}=await import('../public/generations.mjs');
+  const make=(id,status,overallReview,version=15,promptId='p',templateId='template')=>({id,status,overallReview,draft:{promptId,templateSource:{templateId,version,versionId:templateId+'-'+version}}});
+  const current=make('latest','succeeded','pass');
+  const jobs=[current,make('pass','succeeded','pass'),make('fail','succeeded','fail'),make('error','failed','fail'),make('pending','succeeded',null),make('running','running','fail'),make('old-pass','succeeded','pass',14),make('old-error','failed',null,14),make('other-prompt','succeeded','pass',15,'other'),make('other-family','succeeded','pass',15,'p','other')];
+  assert.deepEqual(promptVersionSummary(current,jobs),{succeeded:2,failed:1,errors:1});
+  assert.deepEqual(promptVersionSummary(jobs[6],jobs),{succeeded:1,failed:0,errors:1});
+  assert.equal(promptGenerationSummary({current,previous:jobs.slice(1)}).count,2);
+  assert.deepEqual(jobs.slice(0,6).map(j=>takeReviewStatus(j).label),['Succeeded','Succeeded','Failed Review','Error','Unreviewed','Running']);
+  assert.equal(takeReviewStatus({status:'cancelled'}).label,'Error');
+  const legacy={id:'legacy',status:'succeeded',overallReview:'pass',draft:{promptId:'p'}};
+  assert.deepEqual(promptVersionSummary(legacy,[...jobs,legacy]),{succeeded:1,failed:0,errors:0});
 });
