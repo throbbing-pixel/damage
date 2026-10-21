@@ -471,3 +471,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-take-history>.hint{margin:0 0 4px;font-size:10px;line-height:14px}
 #generation-take-history .generation-row{padding:0}
 #generation-take-history .take-select{min-height:24px;padding:1px 6px;line-height:18px}
+/* Generation lists use the same neutral selection as the prompt navigation. */
+.generation-status-items,.generation-status-heading,.generation-status-group.empty .generation-status-heading,
+#jobs .generation-row,#generation-take-history .generation-row{background:#000}
+#jobs .generation-row.selected,#generation-take-history .generation-row.selected{background:var(--studio-surface)}
