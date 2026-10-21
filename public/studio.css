@@ -357,3 +357,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #jobs .generation-history-row.deemphasized .take-select>*{opacity:1}
 @media(max-width:900px){.generation-layout{grid-template-columns:minmax(260px,1fr) 250px}#generation-review-panel{grid-row:1/3;border-top:0;border-left:1px solid var(--line);padding:0 0 0 12px}.take-list-panel{grid-row:2}}
 @media(max-width:650px){.generation-layout{display:flex;flex-direction:column;overflow:auto}#generation-viewer,#generation-review-panel,.take-list-panel{flex:none;overflow:visible}.take-list-panel{max-height:none;overflow:auto}#generation-review-panel{border-left:0}}
+
+.generation-status-group>summary{padding:8px 10px;font-size:11px;background:var(--studio-surface);cursor:pointer;border-top:1px solid var(--line)}
+.generation-status-group>summary span{margin-left:6px;color:var(--muted)}
+.generation-status-group>summary[data-tone="success"]{color:var(--studio-success)}.generation-status-group>summary[data-tone="info"]{color:var(--studio-info)}.generation-status-group>summary[data-tone="warning"]{color:var(--studio-warning)}.generation-status-group>summary[data-tone="danger"]{color:var(--studio-danger)}

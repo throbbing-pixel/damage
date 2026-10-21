@@ -84,3 +84,12 @@ test('interrupted manual analysis resumes using its existing ID and runner error
  const saved=await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs[0].pitchAnalyses[0].status==='error'?p:null;});
  assert.equal(calls,1);assert.equal(saved.jobs[0].pitchAnalyses.length,1);assert.equal(saved.jobs[0].pitchAnalyses[0].id,'interrupted-run');assert.match(saved.jobs[0].pitchAnalyses[0].error,/audio/);assert.equal(saved.jobs[0].reviews.pitch.value,'fail');
 });
+
+test('automatic pitch failure fails overall only with the option enabled and preserves manual item overrides',async t=>{
+ for(const [status,manual,expected] of [['fail',null,'fail'],['fail','pass',undefined],['pass',null,undefined],['inconclusive',null,undefined]]) {
+  const f=await fixture(t,async()=>({status,matchPercent:status==='pass'?100:0}),{pitchScanInterval:30});
+  const p=await f.store.get(f.p.id);p.reviewCriteria[0].failOverallOnFail=true;p.reviewCriteria[0].evaluator.automatic=true;p.pitchAutomaticSince={pitch:'2000-01-01'};p.jobs[0].reviews=manual?{pitch:{value:manual}}:{};await f.store.save(p);
+  const saved=await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs[0].pitchAnalyses?.[0]?.status===status?p:null;});
+  assert.equal(saved.jobs[0].overallReview,expected,`${status} / manual ${manual}`);
+ }
+});

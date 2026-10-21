@@ -8,8 +8,9 @@ export function validateCriteria(input = []) {
     ids.add(c.id);
     if (!['binary', 'score'].includes(c.type) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 160) fail('Give each criterion a name and a valid type.');
     for (const key of ['expected', 'guidance']) if (c[key] !== undefined && (typeof c[key] !== 'string' || c[key].length > 2000)) fail('Review guidance and expected values must be text up to 2,000 characters.');
+    if (c.failOverallOnFail !== undefined && (typeof c.failOverallOnFail !== 'boolean' || c.failOverallOnFail && c.type !== 'binary')) fail('Automatic overall failure requires a Pass / Fail criterion.');
     if (c.evaluator && c.type !== 'binary') fail('Pitch analysis requires a Pass / Fail criterion.');
-    return { ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
+    return { ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
   });
 }
 export function snapshotCriteria(criteria, draft) {
@@ -63,7 +64,7 @@ export function matchesReviewFilter(job, filter) {
 
 export function overallReview(job) { return ['pass', 'fail'].includes(job.overallReview) ? job.overallReview : null; }
 export function generationNotes(job) {
-  const notes = [];
+  const notes = job.overallReviewSource === 'checklist' && job.overallReviewReason ? [`Overall review failed automatically: ${job.overallReviewReason}`] : [];
   for (const [id, review] of Object.entries(job.reviews || {})) if (review.comment) notes.push(`${criteriaFor(job).find(c => c.id === id)?.name || id}: ${review.comment}`);
   for (const run of job.pitchAnalyses || []) {
     notes.push(`Pitch analysis · ${run.createdAt || ''} · ${run.status}${run.targetNote ? ` · target ${run.targetNote}` : ''}${run.measuredNote ? ` · measured ${run.measuredNote}` : ''}${run.matchPercent != null ? ` · ${run.matchPercent}% match` : ''}${run.voicedCoveragePercent != null ? ` · ${run.voicedCoveragePercent}% voiced` : ''}${run.reason ? ` · ${run.reason}` : ''}${run.error ? ` · ${run.error}` : ''}${run.notes ? ` · ${typeof run.notes === 'string' ? run.notes : JSON.stringify(run.notes)}` : ''}`);

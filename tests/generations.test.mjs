@@ -172,3 +172,10 @@ test('generation rows show each take’s actual outcome even after a successful 
   assert.deepEqual(takeGenerationStatus({status:'running'}),{label:'Running',tone:'info'});
   assert.deepEqual(takeGenerationStatus({status:'submission_unknown'}),{label:'Error',tone:'danger'});
 });
+
+test('foldable status groups separate passed reviews, running requests, review failures and generation errors', async () => {
+  const { promptStatusGroups } = await import('../public/generations.mjs');
+  const prompts=[{current:{id:'pass',status:'succeeded',overallReview:'pass'}},{current:{id:'running',status:'running'}},{current:{id:'unreviewed',status:'succeeded'}},{current:{id:'review-fail',status:'succeeded',overallReview:'fail'}},{current:{id:'error',status:'failed'}}];
+  const groups=promptStatusGroups(prompts);
+  assert.deepEqual(groups.map(g=>[g.label,g.prompts.length]),[['Succeeded',1],['Running',1],['Need review',2],['Error',1]]);
+});

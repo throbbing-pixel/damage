@@ -132,3 +132,22 @@ test('failed-review reruns capture the reason, retain the batch, and replay with
   const invalid=await f.req(`${f.base}/jobs/${p.jobs[1].id}/retry`,{reviewRetry:true});assert.equal(invalid.status,409);
   for(let i=0;i<30;i++){const latest=await f.store.get(p.id);if(latest.jobs.find(j=>j.id===result.data.id)?.status!=='submitting')break;await new Promise(r=>setTimeout(r,10));}
 });
+
+test('configured checklist failures set overall fail without auto-passing or treating uncertain as fail', async () => {
+  const { applyReviewFailure } = await import('../lib/review-checklists.mjs');
+  const criterion={id:'pitch',name:'Correct note',type:'binary',failOverallOnFail:true};
+  const project={reviewCriteria:[criterion]}, job={reviewCriteria:[criterion],reviews:{pitch:{value:'fail'}}};
+  assert.equal(applyReviewFailure(project,job,'pitch'),true);assert.equal(job.overallReview,'fail');assert.equal(job.overallReviewReason,'Correct note');assert.equal(job.overallReviewSource,'checklist');
+  job.overallReview='pass';job.reviews.pitch.value='uncertain';assert.equal(applyReviewFailure(project,job,'pitch'),false);assert.equal(job.overallReview,'pass');
+  project.reviewCriteria[0].failOverallOnFail=false;job.reviews.pitch.value='fail';assert.equal(applyReviewFailure(project,job,'pitch'),false);
+  assert.throws(()=>validateCriteria([{...criterion,failOverallOnFail:'yes'}]));
+  assert.throws(()=>validateCriteria([{...criterion,type:'score',failOverallOnFail:true}]));
+});
+
+test('manual checklist Fail applies configured overall failure and permits a later explicit overall override', async t => {
+  const f=await fixture(t), p=await f.store.get(f.p.id), job=p.jobs[0];
+  p.reviewCriteria=[{...criteria[0],failOverallOnFail:true}];job.reviewCriteria=structuredClone(p.reviewCriteria);await f.store.save(p);
+  const path=`${f.base}/jobs/${job.id}`;
+  const failed=await f.req(path+'/review',{criterionId:'pitch',value:'fail'},'PATCH');assert.equal(failed.data.overallReview,'fail');assert.equal(failed.data.overallReviewSource,'checklist');
+  const overridden=await f.req(path,{overallReview:'pass'},'PATCH');assert.equal(overridden.data.overallReview,'pass');assert.equal(overridden.data.overallReviewSource,'manual');assert.equal(overridden.data.overallReviewReason,undefined);
+});

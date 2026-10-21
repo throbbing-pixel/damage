@@ -2,7 +2,7 @@ import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
 import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria, reviewDigest } from './public/reviews.mjs';
-import { previewReviewChecklist, projectReviewCriteria } from './lib/review-checklists.mjs';
+import { previewReviewChecklist, projectReviewCriteria, applyReviewFailure } from './lib/review-checklists.mjs';
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
@@ -311,7 +311,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
           const saved = job?.pitchAnalyses.find(r => r.id === runId); if (!saved) return;
           const { frames, spectralChecks, ...summary } = report;
-          Object.assign(saved, summary, { finishedAt: new Date().toISOString() }); await store.save(latest);
+          Object.assign(saved, summary, { finishedAt: new Date().toISOString() });
+          if (report.status === 'fail') applyReviewFailure(latest, job, run.criterionId);
+          await store.save(latest);
         });
       } catch (error) {
         await mutatePitch(async () => {
@@ -738,10 +740,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'jobs' && parts.length === 6 && parts[5] === 'review') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
-        if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '', overallReview: job.overallReview || null });
+        if (req.method === 'GET') return json(res, { criteria: criteriaFor(job), reviews: job.reviews || {}, notes: job.notes || '', overallReview: job.overallReview || null, overallReviewSource: job.overallReviewSource || null, overallReviewReason: job.overallReviewReason || '' });
         if (req.method === 'PATCH') {
           const input = await jsonBody(req), result = reviewPatch(job, input);
           job.reviewCriteria ||= criteriaFor(job); job.reviews ||= {}; job.reviews[input.criterionId] = result;
+          if (Object.hasOwn(input, 'value')) applyReviewFailure(project, job, input.criterionId);
           await store.save(project); return json(res, job);
         }
       }
@@ -749,7 +752,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         const patch = await jsonBody(req);
         assert(Object.keys(patch).length && Object.keys(patch).every(key => key === 'overallReview' ? [null, 'pass', 'fail'].includes(patch.overallReview) : key === 'notes' ? typeof patch.notes === 'string' && patch.notes.length <= 20000 : ['favorite', 'watched'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
-        if (Object.hasOwn(patch, 'overallReview')) job.overallReview = patch.overallReview;
+        if (Object.hasOwn(patch, 'overallReview')) { job.overallReview = patch.overallReview; job.overallReviewSource = 'manual'; delete job.overallReviewReason; }
         if (patch.notes !== undefined) job.notes = patch.notes;
         if (patch.favorite !== undefined) job.favorite = patch.favorite;
         if (patch.watched !== undefined) { assert(job.assetId, 'This take is not available to watch.'); job.watchedAt = patch.watched ? new Date().toISOString() : null; }

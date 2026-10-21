@@ -157,3 +157,20 @@ export function takeGenerationStatus(job) {
   const text = (job.status || 'unknown').replaceAll('_', ' ');
   return { label: text.replace(/^./, c => c.toUpperCase()), tone: takeStatusTone(job) };
 }
+
+export function promptStatusGroups(prompts) {
+  const groups = [
+    { id: 'succeeded', label: 'Succeeded', tone: 'success', prompts: [] },
+    { id: 'running', label: 'Running', tone: 'info', prompts: [] },
+    { id: 'review', label: 'Need review', tone: 'warning', prompts: [] },
+    { id: 'error', label: 'Error', tone: 'danger', prompts: [] }
+  ];
+  for (const prompt of prompts) {
+    const job = prompt.current;
+    const id = ['queued','running','submitting'].includes(job.status) ? 'running'
+      : job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status) ? 'error'
+      : job.overallReview === 'pass' ? 'succeeded' : 'review';
+    groups.find(g => g.id === id).prompts.push(prompt);
+  }
+  return groups.filter(g => g.prompts.length);
+}
