@@ -26,7 +26,7 @@ Do not use accent color alone to explain status. Pair it with text, an icon, sel
 - The take list, player, review and dock follow one selection. Polling keeps the selected take while it remains visible. A filter that excludes it selects the first visible take, or the empty state. Take numbers are chronological within each prompt and do not change with review filters.
 - Review criteria and results retain their existing per-take storage. Pending comments flush when switching away. The executed prompt is available beneath playback, with older reconstructed text labeled explicitly.
 - **Rerun** retains the original submission workflow and billing behavior. **Use in new prompt** creates a separate prompt with copied values, settings and pinned reference versions. Its copied text is unlinked from reusable elements so editing it cannot rewrite the source element. The original generation and its reviews stay intact.
-- New arrivals never start playback by themselves. Explicitly selecting a take or entering Generations retains the existing playback interaction.
+- New arrivals and opening Generations never start playback by themselves. Clicking a take starts playback; leaving Generations pauses it.
 
 ## OUTBREAK adoption
 

@@ -987,7 +987,6 @@ function showWorkspace(mode) {
     button.setAttribute('aria-selected', String(type === mode));
     button.tabIndex = type === mode ? 0 : -1;
   }
-  if (mode === 'generations') playGeneration();
   if (mode === 'composer') { document.querySelectorAll('[data-section-text]').forEach(fitSectionText); renderReferenceHighlights(); }
   renderSidebar(); renderReferenceDock();
 }
