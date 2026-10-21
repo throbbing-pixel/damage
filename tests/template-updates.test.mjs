@@ -141,3 +141,42 @@ test('legacy duplicate Reference Roles headings match exact snippets before head
   assert.equal(result.conflicts.length,0); assert.equal(result.draft.sections[0].text,'@one revised');
   assert.equal(result.draft.sections[1].text,'@two is second');
 });
+
+test('reapplying a labeled version checks actual content and requires explicit choices for drift', async () => {
+  const { previewTemplateUpdates } = await import('../lib/template-updates.mjs');
+  const { base } = versions(), promptId = id();
+  base.draft.sections.push({ id: id(), title: 'SOUND', text: 'Original sound' });
+  const draft = instantiateTemplate(base, 'Italian boy', { note: 'D4' }); draft.promptId = promptId;
+  draft.sections[1].text = 'Text left over from a later experiment';
+  const project = { templates: [base], prompts: [{ id: promptId, name: draft.title, draft }], jobs: [] };
+  const original = structuredClone(project);
+  const input = { templateVersionId: base.id, items: [{ promptId }] };
+  const preview = previewTemplateUpdates(project, input);
+  assert.equal(preview.valid, false); assert.equal(preview.skipped.length, 0);
+  assert.equal(preview.items[0].conflicts.length, 1);
+  const key = preview.items[0].conflicts[0].key;
+  const fixed = previewTemplateUpdates(project, { ...input, items: [{ promptId, choices: { [key]: 'template' } }] });
+  assert.equal(fixed.valid, true); assert.equal(fixed.items[0].draft.sections[1].text, 'Original sound');
+  assert.equal(fixed.items[0].draft.variables[0].value, 'D4');
+  const kept = previewTemplateUpdates(project, { ...input, items: [{ promptId, choices: { [key]: 'keep' } }] });
+  assert.equal(kept.valid, true); assert.equal(kept.items[0].draft.sections[1].text, draft.sections[1].text);
+  const matching = previewTemplateUpdates({ ...project, prompts: [{ ...project.prompts[0], draft: fixed.items[0].draft }] }, input);
+  assert.equal(matching.items.length, 0); assert.equal(matching.skipped.length, 1);
+  assert.deepEqual(project, original);
+});
+
+test('rollback surfaces experimental text even when its field never changed between template versions', () => {
+  const { base, target } = versions();
+  base.draft.sections.push({ id: id(), title: 'TIMELINE', text: 'Original timing' });
+  target.draft.sections.push(structuredClone(base.draft.sections[1]));
+  const local = instantiateTemplate(target, 'Italian boy');
+  local.sections[1].text = 'Independent experimental timing';
+  const rollback = mergeTemplateDraft(local, target, base, {}, { reconcile: true });
+  assert.equal(rollback.conflicts.length, 1);
+  assert.equal(rollback.conflicts[0].current, 'Independent experimental timing');
+  assert.equal(rollback.conflicts[0].incoming, 'Original timing');
+  const restored = mergeTemplateDraft(local, target, base, { [rollback.conflicts[0].key]: 'template' }, { reconcile: true });
+  assert.equal(restored.draft.sections[1].text, 'Original timing');
+  // Forward revisions still preserve unrelated instance edits without forcing replacement.
+  assert.equal(mergeTemplateDraft(local, base, target).draft.sections[1].text, local.sections[1].text);
+});

@@ -13,20 +13,20 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
     plan = null; preview = null;
     const candidates = (project.prompts || []).filter(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId) && d?.templateSource?.templateId === version.templateId && d.templateSource.version !== version.version && (selection.allowRollback || d.templateSource.version < version.version);
+      return !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId) && d?.templateSource?.templateId === version.templateId && (selection.allowRollback || d.templateSource.version <= version.version);
     });
     $('template-update-notes').hidden = !version.changeNotes;
     $('template-update-notes').textContent = version.changeNotes || '';
     $('template-update-target').textContent = `${version.name} · switch to v${version.version}`;
     $('template-update-list').innerHTML = candidates.map(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.activeOnly || selection.promptId || d.templateSource.version < version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · v${d.templateSource.version} → v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
-    }).join('') || '<p class="hint">No matching prompts use a different version of this template.</p>';
+      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.activeOnly || selection.promptId || d.templateSource.version <= version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · v${d.templateSource.version} → v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
+    }).join('') || '<p class="hint">No matching prompts use this template.</p>';
     {
       const scoped = (project.prompts || []).filter(p => !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId));
       const skipped = scoped.filter(p => !candidates.some(c => c.id === p.id));
       if (selection.activeOnly) $('template-update-target').textContent += ' · active prompts only';
-      if (skipped.length) $('template-update-list').insertAdjacentHTML('beforeend', `<div class="hint template-update-skipped">${skipped.map(p => { const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft; return `<p>${esc(p.name)} — ${d?.templateSource?.versionId === version.id ? `already on v${version.version}; no update needed` : 'not eligible for this template update'}.</p>`; }).join('')}</div>`);
+      if (skipped.length) $('template-update-list').insertAdjacentHTML('beforeend', `<div class="hint template-update-skipped">${skipped.map(p => { const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft; return `<p>${esc(p.name)} — ${d?.templateSource?.versionId === version.id ? `on v${version.version}` : 'not eligible for this template update'}.</p>`; }).join('')}</div>`);
     }
     // Freeze the exact local drafts used for the preview. Apply checks them again.
     records = candidates.map(p => ({ promptId: p.id, draft: structuredClone(current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft) }));
@@ -63,6 +63,10 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
           const key = item.promptId + ':' + c.key;
           return `<details data-change-key="${esc(key)}" ${c.conflict || expanded.has(key) ? 'open' : ''}><summary>${esc(c.label)}${c.conflict ? ' · Edited independently' : ''}</summary><div class="template-update-diff"><div><small>Current</small><pre>${esc(display(c.before))}</pre></div><div><small>Template revision</small><pre>${esc(display(c.incoming === undefined ? c.after : c.incoming))}</pre></div></div>${c.conflict ? `<label>Resolve this change<select data-conflict="${esc(c.key)}"><option value="">Choose…</option><option value="keep" ${item.conflicts.find(x => x.key === c.key)?.choice === 'keep' ? 'selected' : ''}>Keep prompt edit</option><option value="template" ${item.conflicts.find(x => x.key === c.key)?.choice === 'template' ? 'selected' : ''}>Use template revision</option></select></label>` : ''}</details>`;
         }).join('') + `<details><summary>Resulting prompt</summary><pre>${esc(item.expandedPrompt)}</pre></details>`;
+      }
+      for (const item of preview.skipped || []) {
+        const detail = [...$('template-update-list').querySelectorAll('[data-update-detail]')].find(d => d.dataset.updateDetail === item.promptId);
+        if (detail) detail.innerHTML = `<p class="hint">Content matches v${target.version}; no update needed. Prompt values, assets and settings are preserved.</p>`;
       }
       const unresolved = preview.items.reduce((n,item) => n + item.conflicts.filter(c => !c.choice).length, 0);
       $('template-update-error').textContent = preview.errors.map(e => `${e.name}: ${e.message}`).join('\n') || (unresolved ? `${unresolved} content conflict${unresolved === 1 ? '' : 's'}: choose which text to keep in the expanded sections. The preview refreshes automatically.` : '');

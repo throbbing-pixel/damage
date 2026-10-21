@@ -58,3 +58,15 @@ test('template source captures the selected composer draft, preserves unsaved ed
   assert.equal(source.draft.title,'Selected older prompt');assert.equal(source.draft.sections[0].text,'My unsaved edit');assert.equal(source.draft.assetAliases[0].assetId,'selected-audio');
   assert.throws(()=>captureTemplateSource(project,{id:'other-record',promptId:'newest'}),/selected prompt changed/);
 });
+
+test('template save identifies leftover text despite an unchanged version label, excluding instance values and assets', async () => {
+  const { templateContentChanges } = await import('../public/prompt-drafts.mjs');
+  const base = draft(6), local = structuredClone(base);
+  local.sections[0].text = 'Experimental v9 wording';
+  local.variables = [{ name: 'note', value: 'B4' }]; local.assetAliases = [{ id: 'pitch', assetId: 'different' }];
+  assert.deepEqual(templateContentChanges(local, { draft: base }), ['Sing']);
+  local.sections[0].text = base.sections[0].text;
+  assert.deepEqual(templateContentChanges(local, { draft: base }), []);
+  local.sections = [];
+  assert.deepEqual(templateContentChanges(local, { draft: base }), ['Sing (removed)']);
+});

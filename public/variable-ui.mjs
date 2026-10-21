@@ -1,5 +1,5 @@
 import { composeNotebookSections } from './prompt-state.mjs';
-import { captureTemplateSource, savedTemplateDiffers } from './prompt-drafts.mjs';
+import { captureTemplateSource, savedTemplateDiffers, templateContentChanges } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
@@ -93,7 +93,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-delete-version').disabled = deleted; $('template-restore-version').hidden = !version?.deletedAt;
     const source = draft()?.templateSource;
     $('template-current-source').textContent = source ? `Current prompt uses ${source.name} · v${source.version}. Choosing another version here does not change the prompt until you apply it.` : 'This prompt is not linked to a template yet.';
-    $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || source?.templateId !== version.templateId || source.versionId === version.id;
+    $('template-switch-current').textContent = source?.versionId === version?.id ? 'Reapply version to current prompt…' : 'Use version for current prompt…';
+    $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || source?.templateId !== version.templateId;
     $('template-revision-notes').hidden = !version?.changeNotes;
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
@@ -120,6 +121,11 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-next-version').checked = Boolean(saveTarget);
     nextVersionChanged();
     $('template-save-source').textContent = `Source prompt: ${saveSource.draft.title || 'Untitled prompt'} · current local draft`;
+    const sourceVersion = templates.find(v => v.id === saveSource.draft.templateSource?.versionId);
+    const differences = sourceVersion ? templateContentChanges(saveSource.draft, sourceVersion) : [];
+    $('template-save-differences').hidden = !sourceVersion;
+    $('template-save-differences').textContent = sourceVersion ? differences.length ? `Includes current text changes from v${sourceVersion.version}: ${differences.join(', ')}. Review the snapshot below before saving.` : `Prompt text matches v${sourceVersion.version}. Current variable definitions and references will also be saved.` : '';
+
     $('template-save-preview').textContent = [saveSource.draft.prompt, ...composeNotebookSections(saveSource.draft.sections || [])].filter(Boolean).join('\n\n');
     $('template-save-assets').textContent = (saveSource.draft.assetAliases || []).map(a => `@${a.id} — ${a.elementTitle || a.name || a.assetId || 'No asset'}`).join('\n') || 'No reference assets.';
     $('template-change-notes').value = '';

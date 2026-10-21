@@ -33,3 +33,18 @@ export function captureTemplateSource(project, record) {
   if (!project?.draft || !record || (project.draft.promptId || null) !== (record.promptId || null)) throw new Error('The selected prompt changed. Reopen Save as template for the prompt you want.');
   return { projectId: project.id, recordId: record.id, promptId: record.promptId || null, draft: structuredClone(project.draft) };
 }
+
+// Summarize authored text, not per-prompt values or reference media.
+export function templateContentChanges(draft, version) {
+  const base = version.draft, changes = [];
+  if ((draft.prompt || '') !== (base.prompt || '')) changes.push('Introductory prompt text');
+  const key = s => s.templateSectionId || s.id, used = new Set(), order = [];
+  for (const section of draft.sections || []) {
+    const original = (base.sections || []).find(s => key(s) === key(section)) || (base.sections || []).find(s => !used.has(s) && s.title === section.title);
+    if (original) { used.add(original); order.push(key(original)); }
+    if (!original || original.title !== section.title || original.text !== section.text) changes.push(section.title || 'Untitled section');
+  }
+  for (const section of base.sections || []) if (!used.has(section)) changes.push((section.title || 'Untitled section') + ' (removed)');
+  if (!changes.length && order.some((k, i) => k !== key(base.sections[i]))) changes.push('Section order');
+  return [...new Set(changes)];
+}
