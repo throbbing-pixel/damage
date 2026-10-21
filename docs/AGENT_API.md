@@ -115,3 +115,13 @@ Review metadata uses the same localhost/Origin protections as the other project 
 - `PATCH /api/projects/{projectId}/jobs/{jobId}` with `{ "notes": "..." }` updates general notes (up to 20,000 characters).
 
 At generation time, criterion text is frozen with that prompt’s variable values. Reruns and final renders inherit the source criteria but start unreviewed. Later template revisions cannot silently change a take’s criteria or expected values. Reviews are assessments, not automated audio/pitch verification; agents should record only results supported by their actual inspection.
+
+## Active and archived project prompts
+
+Prompts without `archivedAt` are active; archived prompts retain their content, revisions and generation history. Agent project context includes `archived` and `archivedAt` for each non-deleted prompt. Filter archived prompts out of active work.
+
+Use `PATCH /api/projects/{projectId}/prompt-status` with `{ "promptIds": ["UUID", "UUID"], "archived": true }` to archive or `archived:false` to restore. The request validates all IDs against that project before writing; it never changes prompt text or deletes local drafts/media. The UI supports Shift-click ranges and Command/Ctrl-click selection in the project management dialog.
+
+For template updates of active prompts, include `activeOnly:true` in the existing preview/apply plan and select only active prompts in the same template family. All affected prompts are previewed before applying. Archived prompts are rejected in this mode; an archive/restore change invalidates an earlier preview. Reference assets, variable values, generation settings and existing generations are preserved. Already-current prompts are skipped by the UI; other template families require a deliberate mapping rather than an automatic overwrite.
+
+For explicit next-version saves, `POST /api/projects/{projectId}/templates` also accepts `nextVersion:true`, `templateId`, and `expectedVersionId` (the latest saved version). Keep `name` as the base template name, without a version suffix. The server assigns the next number and returns 409 if another version was saved in the meantime. `nextVersion:false` creates a separate template and requires an unused name. Legacy requests omitting `nextVersion` retain the previous name-based versioning behavior.

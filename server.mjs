@@ -400,6 +400,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, { updated });
       }
+      if (parts[3] === 'prompt-status' && parts.length === 4 && req.method === 'PATCH') {
+        const { promptIds, archived } = await jsonBody(req);
+        assert(typeof archived === 'boolean' && Array.isArray(promptIds) && promptIds.length > 0 && promptIds.length <= 500 && new Set(promptIds).size === promptIds.length, 'Select 1–500 unique prompts and an archive state.');
+        const prompts = promptIds.map(id => project.prompts?.find(p => p.id === id && !p.deletedAt));
+        assert(prompts.every(Boolean), 'A selected prompt is not in this project.', 404);
+        for (const prompt of prompts) { if (archived) prompt.archivedAt ||= new Date().toISOString(); else delete prompt.archivedAt; }
+        await store.save(project); return json(res, { prompts });
+      }
       if (parts[3] === 'templates' && parts.length === 6 && parts[5] === 'review-criteria' && req.method === 'POST') {
         const source = (project.templates || []).find(t => t.id === parts[4]); assert(source, 'Template not found.', 404);
         const input = await jsonBody(req), reviewCriteria = validateCriteria(input.criteria);
@@ -419,13 +427,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         project.templates ||= [];
         if (req.method === 'GET') return json(res, project.templates);
         if (req.method === 'POST') {
-          const { name, draft: input, referenceInputs: settings = [], changeNotes = '' } = await jsonBody(req);
+          const { name, draft: input, referenceInputs: settings = [], changeNotes = '', nextVersion, templateId, expectedVersionId } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
           assert(typeof changeNotes === 'string' && changeNotes.length <= 4000, 'Revision notes must be text up to 4,000 characters.');
+          assert(nextVersion === undefined || typeof nextVersion === 'boolean', 'Invalid template version option.');
+          const previous = project.templates.filter(v => nextVersion === true ? v.templateId === templateId : v.name === name.trim()).sort((a,b) => b.version - a.version)[0];
+          if (nextVersion === true) {
+            assert(previous, 'Choose an existing template to save its next version.');
+            assert(previous.id === expectedVersionId, 'A newer template version was saved. Reopen Save as template to see the next version.', 409);
+            assert(previous.name === name.trim(), 'Keep the template name when saving its next version.');
+          } else if (nextVersion === false) { assert(!previous, 'A template with this name already exists. Choose a new name or enable Next version.', 409); }
+
           const draft = await elementLibrary.snapshots(validateDraft(input));
           const referenceInputs = validateReferenceInputs(draft, settings);
           for (let i = 0; i < referenceInputs.length; i++) referenceInputs[i].defaultReference = settings[i].defaultKey && settings[i].defaultKey !== 'current' ? await templateMedia(project, draft, settings[i].defaultKey) : null;
-          const previous = project.templates.find(v => v.name === name.trim());
           const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), changeNotes: changeNotes.trim(), draft, referenceInputs };
           project.templates.unshift(version); await store.save(project); return json(res, version, 201);
         }
@@ -615,7 +630,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/review-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

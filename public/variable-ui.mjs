@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, editChecklist, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
+  let saveTarget = null, saveOwner = null;
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
   const key = () => { const c = context(); return `${c.project?.id}:${c.record?.id}`; };
   const draft = () => context().project?.draft;
@@ -108,9 +109,22 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     const url = a.source === 'element' ? `/api/element-library/${a.elementId}/asset?version=${a.elementVersionId}&asset=${a.assetId}` : a.source === 'human' ? `/api/library/${encodeURIComponent(a.assetId)}/preview` : `/api/projects/${context().project.id}/assets/${a.assetId}/file`;
     return a.mediaType === 'Audio' ? '<span>Audio</span>' : a.mediaType === 'Video' ? `<video muted preload="metadata" src="${escape(url)}#t=0.1"></video>` : `<img src="${escape(url)}" alt="${escape(a.name || 'Reference asset')}">`;
   }
-  function openSave() {
+  function nextVersionChanged() {
+    const enabled = $('template-next-version').checked && saveTarget;
+    $('template-save-name').disabled = Boolean(enabled);
+    $('template-save-name').value = enabled ? `${saveTarget.name} · v${saveTarget.version + 1}` : saveTarget?.name || draft().title || '';
+    $('template-version-hint').textContent = enabled ? 'Adds a version to this template; older versions remain available.' : 'Enter a new template name to create a separate template.';
+  }
+  async function openSave() {
+    saveOwner = context().project.id;
+    templates = await api(`/api/projects/${saveOwner}/templates`);
+    if (saveOwner !== context().project?.id) return;
+    const family = draft().templateSource?.templateId;
+    saveTarget = templates.filter(v => family ? v.templateId === family : v.name === draft().title).sort((a,b) => b.version - a.version)[0] || null;
+    $('template-next-version').disabled = !saveTarget;
+    $('template-next-version').checked = Boolean(saveTarget);
+    nextVersionChanged();
     $('template-change-notes').value = '';
-    $('template-save-name').value = draft().templateSource?.name || draft().title || '';
     const source = templates.find(v => v.id === draft().templateSource?.versionId);
     $('template-save-references').innerHTML = (draft().assetAliases || []).map(a => {
       const configured = source?.referenceInputs?.some(input => input.id === a.id);
@@ -156,7 +170,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       catch (error) { toast(error.message, true); renderList(); }
     };
     $('open-templates').onclick = () => openTemplates().catch(e => toast(e.message, true));
-    $('save-template').onclick = $('template-save-current').onclick = openSave;
+    $('template-next-version').onchange = nextVersionChanged;
+    $('save-template').onclick = $('template-save-current').onclick = () => openSave().catch(error => toast(error.message, true));
     $('template-choice').onchange = templateChanged;
     $('template-values').onchange = () => { $('template-create-error').textContent = ''; };
     $('template-save-references').onchange = e => {
@@ -177,11 +192,11 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('save-template-form').onsubmit = async e => {
       e.preventDefault(); const button = e.submitter; button.disabled = true;
       try {
-        const id = context().project.id; await persist();
+        const id = context().project.id; if (id !== saveOwner) throw new Error('Open Save as template again for this project.'); await persist();
         const missing = variableNames(draft()).filter(n => !draft().variables?.some(v => v.name === n));
         if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
         const referenceInputs = [...$('template-save-references').querySelectorAll('[data-configure-reference]:checked')].map(input => ({ id: input.dataset.configureReference, defaultKey: [...$('template-save-references').querySelectorAll('[data-reference-default]')].find(s => s.dataset.referenceDefault === input.dataset.configureReference).value }));
-        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-save-name').value, draft: draft(), referenceInputs, changeNotes: $('template-change-notes').value });
+        const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: draft(), referenceInputs, changeNotes: $('template-change-notes').value });
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
         if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(); }
       } catch (error) { $('template-save-error').textContent = error.message; }
@@ -203,5 +218,5 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       finally { button.disabled = false; }
     };
   }
-  return { setup, render, validate: () => resolvedPrompt(draft()) };
+  return { setup, render, applyActiveTemplate: version => updates.open(version, { activeOnly: true, allowRollback: true }), validate: () => resolvedPrompt(draft()) };
 }

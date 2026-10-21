@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { Store } from '../lib/store.mjs';
+import { createServer } from '../server.mjs';
+import { defaultDraft } from '../lib/domain.mjs';
+import { isActivePrompt, selectPromptRange } from '../public/project-prompts.mjs';
+import { instantiateTemplate } from '../public/variables.mjs';
+import { previewTemplateUpdates } from '../lib/template-updates.mjs';
+const id=()=>crypto.randomUUID();
+test('active prompts exclude archived/deleted records and management supports Command/Ctrl toggles and Shift ranges',()=>{
+  const rows=[{id:'a'},{id:'b',archivedAt:'now'},{id:'c'},{id:'d',deletedAt:'now'}];
+  assert.deepEqual(rows.filter(isActivePrompt).map(p=>p.id),['a','c']);
+  let selected=selectPromptRange(rows,[],null,'a');
+  selected=selectPromptRange(rows,selected.selected,selected.anchor,'c',{shiftKey:true});assert.deepEqual(selected.selected,['a','b','c']);
+  selected=selectPromptRange(rows,selected.selected,selected.anchor,'b',{metaKey:true});assert.deepEqual(selected.selected,['a','c']);
+  selected=selectPromptRange(rows,selected.selected,selected.anchor,'d',{ctrlKey:true});assert.deepEqual(selected.selected,['a','c','d']);
+  selected=selectPromptRange(rows,selected.selected,selected.anchor,'b');assert.deepEqual(selected.selected,['b']);
+});
+async function fixture(t){
+ const root=await mkdtemp('/tmp/damage-project-prompts-');t.after(()=>rm(root,{recursive:true,force:true}));
+ const store=new Store(root),server=createServer({dataDir:root,envFile:root+'/.env',fetchImpl:()=>{throw new Error('No provider requests expected');}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ const origin=`http://127.0.0.1:${server.address().port}`;
+ const req=async(route,data,method='POST')=>{const r=await fetch(origin+route,{method,headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(data)});return {status:r.status,data:await r.json()};};
+ const p=await store.create('Choir'),foreign=await store.create('Other');
+ const base={id:id(),templateId:id(),version:9,name:'Aahhh',referenceInputs:[],draft:{...defaultDraft(),sections:[{id:id(),title:'VOICE',text:'Sing {note}'}],referenceMode:'asset-aliases',assetAliases:[],variables:[{name:'note',type:'text',required:true,value:'C4',defaultValue:'C4'}]}};
+ p.templates=[base];p.prompts=['C4','D4','E4'].map(name=>{const promptId=id();return {id:promptId,name,draft:{...instantiateTemplate(base,name,{note:name}),promptId}};});
+ p.jobs=[{id:id(),status:'succeeded',assetId:'video',draft:structuredClone(p.prompts[0].draft)}];
+ await store.save(p);foreign.prompts=[{id:id(),name:'Foreign'}];await store.save(foreign);return {store,p,base,foreign,req,route:`/api/projects/${p.id}`};
+}
+test('bulk archive/restore preserves prompt content, takes and project boundaries atomically',async t=>{
+ const f=await fixture(t),before=structuredClone(f.p);
+ assert.equal((await f.req(`${f.route}/prompt-status`,{promptIds:[f.p.prompts[0].id,f.foreign.prompts[0].id],archived:true},'PATCH')).status,404);
+ assert.deepEqual((await f.store.get(f.p.id)).prompts,before.prompts);
+ let result=await f.req(`${f.route}/prompt-status`,{promptIds:f.p.prompts.slice(0,2).map(p=>p.id),archived:true},'PATCH');assert.equal(result.status,200);
+ let saved=await f.store.get(f.p.id);assert.equal(saved.prompts.filter(isActivePrompt).length,1);assert.deepEqual(saved.jobs,before.jobs);assert.deepEqual(saved.prompts[0].draft,before.prompts[0].draft);
+ result=await f.req(`${f.route}/prompt-status`,{promptIds:[f.p.prompts[0].id],archived:false},'PATCH');assert.equal(result.status,200);
+ saved=await f.store.get(f.p.id);assert.equal(saved.prompts.filter(isActivePrompt).length,2);assert.equal(saved.prompts[0].archivedAt,undefined);
+ assert.equal((await f.req(`${f.route}/prompt-status`,{promptIds:[],archived:true},'PATCH')).status,400);
+ assert.equal((await f.req(`${f.route}/prompt-status`,{promptIds:[f.p.prompts[0].id,f.p.prompts[0].id],archived:true},'PATCH')).status,400);
+});
+test('next version uses the latest family version, rejects stale saves and supports separate templates',async t=>{
+ const f=await fixture(t),body={name:f.base.name,draft:f.base.draft,referenceInputs:[],nextVersion:true,templateId:f.base.templateId,expectedVersionId:f.base.id};
+ const saved=await f.req(`${f.route}/templates`,body);assert.equal(saved.status,201);assert.equal(saved.data.version,10);assert.equal(saved.data.name,'Aahhh');assert.equal(saved.data.templateId,f.base.templateId);
+ assert.equal((await f.req(`${f.route}/templates`,body)).status,409);
+ assert.equal((await f.req(`${f.route}/templates`,{...body,nextVersion:false})).status,409);
+ const separate=await f.req(`${f.route}/templates`,{name:'New family',draft:f.base.draft,nextVersion:false});assert.equal(separate.status,201);assert.equal(separate.data.version,1);assert.notEqual(separate.data.templateId,f.base.templateId);
+});
+test('active-only template previews exclude archived prompts and stale activation changes invalidate approval',async t=>{
+ const f=await fixture(t),target={...structuredClone(f.base),id:id(),version:10};target.draft.sections[0].text='Sing {note} with clear ahh';
+ f.p.templates.unshift(target);await f.store.save(f.p);
+ const plan={templateVersionId:target.id,activeOnly:true,items:f.p.prompts.map(p=>({promptId:p.id}))};
+ const preview=await f.req(`${f.route}/template-updates`,plan);assert.equal(preview.data.valid,true);assert.equal(preview.data.items.length,3);
+ await f.req(`${f.route}/prompt-status`,{promptIds:[f.p.prompts[0].id],archived:true},'PATCH');
+ assert.equal((await f.req(`${f.route}/template-updates`,{...plan,dryRun:false,previewToken:preview.data.previewToken})).status,400);
+ const p=await f.store.get(f.p.id);assert.throws(()=>previewTemplateUpdates(p,plan),/archived/);
+ const activePlan={...plan,items:p.prompts.filter(isActivePrompt).map(p=>({promptId:p.id}))};
+ const activePreview=await f.req(`${f.route}/template-updates`,activePlan);assert.equal(activePreview.data.items.length,2);
+ const applied=await f.req(`${f.route}/template-updates`,{...activePlan,dryRun:false,previewToken:activePreview.data.previewToken});assert.equal(applied.status,200);
+ const saved=await f.store.get(f.p.id);assert.equal(saved.prompts[0].draft.templateSource.version,9);assert.equal(saved.prompts[1].draft.templateSource.version,10);assert.equal(saved.prompts[1].draft.variables[0].value,'D4');assert.deepEqual(saved.jobs,f.p.jobs);
+});

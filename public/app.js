@@ -1,3 +1,5 @@
+import { isActivePrompt } from '/project-prompts.mjs';
+import { createProjectPromptUI } from '/project-prompt-ui.mjs';
 import { createReviewUI } from '/review-ui.mjs';
 import { criteriaFor, reviewSummary, matchesReviewFilter } from '/reviews.mjs';
 import { setupAssetContextMenu } from '/asset-context-menu.mjs';
@@ -24,6 +26,20 @@ sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
+const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promptId: activeDraft?.promptId }), persist: persistDraft, api, toast,
+  updated: async (prompts, name) => {
+    await persistDraft();
+    for (const prompt of prompts) Object.assign(project.prompts.find(p => p.id === prompt.id), prompt, { archivedAt: prompt.archivedAt || null });
+    const summary = projects.find(p => p.id === project.id);
+    if (name) { project.name = name; if (summary) summary.name = name; }
+    if (summary) summary.prompts = project.prompts;
+    if (project.prompts.some(p => p.id === activeDraft?.promptId && !isActivePrompt(p))) {
+      const next = project.prompts.find(isActivePrompt);
+      if (next) await selectPrompt(next.id); else activateDraft(newDraftRecord(blankDraft('Untitled prompt', null), null));
+    }
+    storeWindowDraft(); renderSidebar();
+  }, applyTemplate: version => variableUI.applyActiveTemplate(version)
+});
 const reviewUI = createReviewUI({ context: () => ({ project }), api, refresh: id => refreshProject(id), toast, changed: () => renderJobs() });
 const variableUI = createVariableUI({ editChecklist: (version, saved) => reviewUI.editChecklist(version, saved), context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
   let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
@@ -127,7 +143,7 @@ function loadDraft(draft) {
 }
 function activateDraft(record) { Object.assign(record, reconcilePromptRecord(record, project.prompts.find(p => p.id === record.promptId))); activeDraft = record; showWorkspace('composer'); loadDraft(record.draft); if (!record.dirty) record.baseline = fingerprint(project.draft); storeWindowDraft(); renderSidebar(); }
 function renderDraftList() {
-  const prompts = (project?.prompts || []).filter(p => !p.deletedAt);
+  const prompts = (project?.prompts || []).filter(isActivePrompt);
   const rows = [];
   for (const prompt of prompts) {
     const records = draftBook.filter(d => d.promptId === prompt.id);
@@ -135,7 +151,6 @@ function renderDraftList() {
     rows.push({ prompt, record: primary });
     for (const record of records) if (record !== primary && record.dirty) rows.push({ prompt, record });
   }
-  for (const record of draftBook) if ((record.dirty || record.history) && (!record.promptId || !project?.prompts.some(p => p.id === record.promptId))) rows.push({ record });
   $('draft-list').innerHTML = rows.map(({ prompt, record }) => `<div class="prompt-list-row"><button data-hint="${escape(`Open ${record?.draft.title || prompt?.name || 'Untitled prompt'}.${record?.dirty ? ' Edited draft — changes are kept locally and restored on refresh.' : ''}`)}" aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}"><strong>${escape(record?.draft.title || prompt?.name || 'Untitled prompt')}</strong></button></div>`).join('') || '<p class="hint">Create a prompt to start composing.</p>';
   $('new-prompt').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
@@ -184,7 +199,7 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
-  if (document.activeElement?.id !== 'project-name') $('projects').innerHTML = projects.length ? projects.map(p => p.id === project?.id ? `<div class="project-button active"><span class="project-symbol">◇</span><input id="project-name" class="project-title" aria-label="Project name" data-hint="Rename this project. Press Enter or click away to save." maxlength="100" value="${escape(p.name)}"></div>` : `<button class="project-button" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Manage active prompts in ${p.name}.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   renderDraftList();
   const assets = project?.assets || [];
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
@@ -688,10 +703,11 @@ async function selectProject(id) {
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
   if (isolated.length !== draftBook.length) localStorage.setItem(bookKey(id) + ':recovered-before-isolation', JSON.stringify(draftBook));
   draftBook = isolated;
-  const firstPrompt = project.prompts.find(p => !p.deletedAt);
+  const firstPrompt = project.prompts.find(isActivePrompt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const snapshot = firstPrompt ? preferredPromptSnapshot(firstPrompt, project.jobs) : {};
-  activeDraft = draftBook.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || draftBook.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
+  const activeRecords = draftBook.filter(d => project.prompts.some(p => p.id === d.promptId && isActivePrompt(p)));
+  activeDraft = activeRecords.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft); renderAll(); void loadHumanTray();
@@ -1273,7 +1289,7 @@ async function start() {
   document.addEventListener('keydown', () => void generationSounds.arm());
   window.addEventListener('storage', e => { if (e.key === 'damage-generation-sounds') { generationSounds.setEnabled(e.newValue !== 'off'); $('generation-sounds').checked = generationSounds.enabled; $('preview-generation-sounds').disabled = !generationSounds.enabled; } });
   const initialConfig = await api('/api/config'); projects = await api('/api/projects');
-  reviewUI.setup(); variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
+  projectPromptUI.setup(); reviewUI.setup(); variableUI.setup(); setupElementLibrary(); await refreshElementLibrary();
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
   if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
@@ -1311,7 +1327,7 @@ async function start() {
       Object.assign(prompt, deleted);
       draftBook = draftBook.filter(d => d.promptId !== id);
       if (activeDraft?.promptId === id) {
-        const next = project.prompts.find(p => !p.deletedAt);
+        const next = project.prompts.find(isActivePrompt);
         if (next) { activeDraft = null; await selectPrompt(next.id); }
         else {
           activateDraft(newDraftRecord(blankDraft('Untitled prompt', null), null));
@@ -1632,7 +1648,7 @@ async function start() {
     $('project-dialog').close(); toast('Project created. Start with a reference or a prompt.');
     } finally { creatingProject = false; submit.disabled = false; }
   });
-  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) await selectProject(button.dataset.project); const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
+  $('projects').onclick = safe(async e => { const button = e.target.closest('[data-project]'); if (button) { if (project?.id !== button.dataset.project) await selectProject(button.dataset.project); await projectPromptUI.open(); } const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt); });
   $('folders').onclick = safe(async e => { const button = e.target.closest('[data-folder]'); if (button) { folder = button.dataset.folder; tab = 'assets'; activeTag = ''; renderSidebar(); renderAssets(); if (folder === 'all' && !libraryAssets.length && !humanLoading && !humanError) await loadHumanTray(); } });
   $('tag-list').onclick = e => { const button = e.target.closest('[data-tag]'); if (button) { activeTag = activeTag === button.dataset.tag ? '' : button.dataset.tag; renderSidebar(); renderAssets(); } };
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };

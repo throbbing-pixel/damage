@@ -1,3 +1,4 @@
+import { isActivePrompt } from './project-prompts.mjs';
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast }) {
@@ -12,22 +13,27 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
     plan = null; preview = null;
     const candidates = (project.prompts || []).filter(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return !p.deletedAt && (!selection.promptId || p.id === selection.promptId) && d?.templateSource?.templateId === version.templateId && d.templateSource.version !== version.version && (selection.allowRollback || d.templateSource.version < version.version);
+      return !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId) && d?.templateSource?.templateId === version.templateId && d.templateSource.version !== version.version && (selection.allowRollback || d.templateSource.version < version.version);
     });
     $('template-update-notes').hidden = !version.changeNotes;
     $('template-update-notes').textContent = version.changeNotes || '';
     $('template-update-target').textContent = `${version.name} · switch to v${version.version}`;
     $('template-update-list').innerHTML = candidates.map(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.promptId || d.templateSource.version < version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · v${d.templateSource.version} → v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
+      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.activeOnly || selection.promptId || d.templateSource.version < version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · v${d.templateSource.version} → v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
     }).join('') || '<p class="hint">No matching prompts use a different version of this template.</p>';
+    if (selection.activeOnly) {
+      const skipped = (project.prompts || []).filter(isActivePrompt).filter(p => !candidates.some(c => c.id === p.id));
+      $('template-update-target').textContent += ' · active prompts only';
+      if (skipped.length) $('template-update-list').insertAdjacentHTML('beforeend', `<p class="hint">Skipped ${skipped.length} active prompts already on this version or belonging to a different template: ${skipped.map(p => esc(p.name)).join(', ')}.</p>`);
+    }
     // Freeze the exact local drafts used for the preview. Apply checks them again.
     records = candidates.map(p => ({ promptId: p.id, draft: structuredClone(current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft) }));
     $('template-update-error').textContent = ''; $('template-update-apply').disabled = true;
     $('template-update-preview').disabled = !$('template-update-list').querySelector('[data-update-prompt]:checked'); $('template-update-dialog').showModal();
   }
   function input() {
-    return { templateVersionId: target.id, ...(selection.allowRollback ? { allowRollback: true } : {}), items: [...$('template-update-list').querySelectorAll('[data-update-prompt]:checked')].map(box => ({ ...records.find(r => r.promptId === box.dataset.updatePrompt), choices: Object.fromEntries([...box.closest('article').querySelectorAll('[data-conflict]')].filter(s => s.value).map(s => [s.dataset.conflict, s.value])) })) };
+    return { templateVersionId: target.id, ...(selection.activeOnly ? { activeOnly: true } : {}), ...(selection.allowRollback ? { allowRollback: true } : {}), items: [...$('template-update-list').querySelectorAll('[data-update-prompt]:checked')].map(box => ({ ...records.find(r => r.promptId === box.dataset.updatePrompt), choices: Object.fromEntries([...box.closest('article').querySelectorAll('[data-conflict]')].filter(s => s.value).map(s => [s.dataset.conflict, s.value])) })) };
   }
   async function runPreview() {
     if (owner !== context().project?.id) throw new Error('The active project changed. Open updates again.');
@@ -78,7 +84,7 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
         }
         const result = await api(`/api/projects/${owner}/template-updates`, 'POST', { ...plan, dryRun: false, previewToken: preview.previewToken });
         if (owner === context().project?.id) updatedPrompts(result.updated);
-        $('template-update-dialog').close(); $('template-dialog').close();
+        $('template-update-dialog').close(); $('template-dialog').close(); $('project-prompts-dialog').close();
         toast(`${result.updated.length} prompts updated. Previous drafts were backed up; generations are unchanged.`);
       } catch (e) { $('template-update-error').textContent = e.message; }
     };
