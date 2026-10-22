@@ -5,7 +5,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, takeInputChanges, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, promptsInGeneration, currentBatchSummary, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, takeInputChanges, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -664,7 +664,6 @@ function renderJobs() {
   selectedJob = nextSelected;
   generationLayoutObserver.disconnect();
   if (prompts.length) {
-    const totals = currentBatchSummary(prompts);
     const headings = ['Status','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
     const cards = sortPromptGenerationSections(prompts).map(p=>{
       const promptKey = `${project.id}:prompt:${p.id}`;
@@ -672,7 +671,7 @@ function renderJobs() {
       const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob), panelId = `prompt-takes-${p.current.id}`;
       return `<section class="generation-status-group prompt-take-section open ${selectedSection ? 'section-selected' : ''}"><div class="generation-status-heading"><div class="prompt-section-identity"><button class="prompt-take-title" data-view-job="${p.current.id}" title="View newest take for ${escape(title)}">${escape(title)}</button></div>${headings}</div><div id="${panelId}" class="generation-status-items" data-status-items="${escape(promptKey)}">${[p.current,...p.previous].map(job=>`<section class="generation-prompt-group" role="listitem">${renderGenerationRow(job)}</section>`).join('')}<button class="prompt-history-link" data-open-prompt-history="${escape(p.id)}">Take history · ${p.previous.length+1} total</button></div></section>`;
     }).join('');
-    $('jobs').innerHTML = `<section class="project-generations-dashboard" aria-label="Project generations"><div class="project-generations-heading"><h3>Generation history</h3><small>${jobs.length} take${jobs.length === 1 ? '' : 's'}</small></div><div class="generation-batch-counts"><span>${prompts.length} prompt${prompts.length === 1 ? '' : 's'}:</span><span data-tone="success">${totals.passed} passed review</span><span data-tone="review-failed">${totals.failed} failed review</span><span data-tone="danger">${totals.errors} errors</span><span data-tone="info">${totals.running} running</span><span>${totals.needsReview} unreviewed</span></div><div class="generation-batch-list by-prompt" role="list" aria-label="Prompt generations">${cards}</div></section>`;
+    $('jobs').innerHTML = `<section class="project-generations-dashboard" aria-label="Project generations"><div class="project-generations-heading"><h3>Generation history</h3><small>${jobs.length} take${jobs.length === 1 ? '' : 's'}</small></div><div class="generation-batch-list by-prompt" role="list" aria-label="Prompt generations">${cards}</div></section>`;
     const list = $('jobs').querySelector('.generation-batch-list');
     generationLayoutObserver.observe(list); fitGenerationGroups();
     if (previousProject === scope) {
