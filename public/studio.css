@@ -26,7 +26,7 @@ input, select, textarea { background: var(--studio-panel); border-color: var(--l
 .connection-dot.connected, .local-label i, .mint-dot, .owned-sync-status { background: var(--studio-success); }
 .connection-dot { background: var(--studio-warning); }
 .owned-sync-status[data-sync-state="error"] { background: var(--studio-danger); }
-body > main { display: grid; grid-template-columns: 190px minmax(0, 1fr); padding: 0; gap: 0; align-items: stretch; }
+body > main { display: grid; grid-template-columns: 300px minmax(0, 1fr); padding: 0; gap: 0; align-items: stretch; }
 main > .library { position: static; grid-row: auto; min-height: 0; height: 100%; max-height: none; padding: 24px 20px 24px 14px; background: var(--panel); border: 0; border-right: 1px solid var(--line); overflow: auto; }
 .library .sidebar-section { margin-top: 28px; padding-top: 0; border: 0; }
 .library h2 { font-size: var(--studio-text-xs); font-weight: 500; color: var(--muted); }
@@ -204,7 +204,7 @@ dialog p, dialog li { color: var(--muted); }
   .workspace > [role="tabpanel"] { overflow: hidden; }
 }
 @media(max-width:1250px) {
-  body > main { grid-template-columns: 165px minmax(0,1fr); }
+  body > main { grid-template-columns: 260px minmax(0,1fr); }
   .generation-layout { grid-template-columns: 165px minmax(0,1fr); gap: 16px; overflow: auto; }
   #generation-review-panel { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); padding: 16px 0 0; overflow: visible; }
   .take-list-panel { grid-row: 1/3; overflow: visible; }#generation-viewer { overflow: visible; }
@@ -565,3 +565,13 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-variable-values dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 
 #jobs .take-input-change,#generation-history-list .take-input-change{display:inline-block;margin-left:6px;color:var(--studio-accent);font-weight:600}
+
+/* Prompt navigation keeps generation state beside the prompt title. */
+.prompt-list-row .draft-button{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+.prompt-list-row .draft-button strong{min-width:0;flex:1}
+.prompt-status-indicator{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:0 0 14px}
+.prompt-status-indicator .generation-spinner{border-top-color:var(--studio-accent)}
+.prompt-status-light{display:block;width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.prompt-status-indicator[data-tone="success"] .prompt-status-light{background:var(--studio-success)}
+.prompt-status-indicator[data-tone="review-failed"] .prompt-status-light{background:var(--studio-review-failed)}
+.prompt-status-indicator[data-tone="danger"] .prompt-status-light{background:var(--studio-danger)}

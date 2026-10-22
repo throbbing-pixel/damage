@@ -13,6 +13,13 @@ export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
   if (!prompt) return [];
   return jobs.filter(job => job.draft.promptId ? job.draft.promptId === prompt.promptId : job.draft.title === prompt.title);
 }
+export function promptSidebarStatus(jobs, prompt) {
+  const takes = jobsForPrompt(jobs,prompt).sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || '') || b.id.localeCompare(a.id));
+  if (!takes.length) return {label:'No generations',tone:'neutral',kind:'empty'};
+  if (takes.some(j=>['queued','running','submitting'].includes(j.status))) return {label:'Generating',tone:'info',kind:'spinner'};
+  if (takes.some(j=>(j.pitchAnalyses || []).some(r=>r.assetId === j.assetId && ['queued','running'].includes(r.status)))) return {label:'Checking',tone:'info',kind:'spinner'};
+  return {...takeReviewStatus(takes[0]),kind:'light'};
+}
 export function upscaleState(job, jobs) {
   if (job.sourceDraftJobId && job.draft.resolution === '1080p' && job.assetId) return '1080p final';
   if (jobs.some(other => other.sourceDraftJobId === job.id && other.draft.resolution === '1080p' && other.assetId)) return 'Upscaled to 1080p';

@@ -324,3 +324,17 @@ test('prompt version rows collapse repeated takes while retaining every take and
   assert.equal(limited.versions.length,1);assert.equal(limited.versionCount,3);
   assert.equal(jobs[0].id,'v15-first');
 });
+
+test('prompt sidebar reports running work first and isolates success, failed review and error lights by prompt', async () => {
+  const {promptSidebarStatus}=await import('../public/generations.mjs');
+  const make=(id,promptId,status,overallReview,createdAt='2026-10-21')=>({id,draft:{promptId,title:promptId},status,overallReview,createdAt});
+  const prompt={promptId:'p',title:'Renamed'},passed=make('pass','p','succeeded','pass'),failed=make('failed','q','succeeded','fail'),error=make('error','r','failed');
+  assert.deepEqual(promptSidebarStatus([passed,failed,error],prompt),{label:'Succeeded',tone:'success',kind:'light'});
+  assert.equal(promptSidebarStatus([passed,failed,error],{promptId:'q',title:'q'}).tone,'review-failed');
+  assert.equal(promptSidebarStatus([passed,failed,error],{promptId:'r',title:'r'}).tone,'danger');
+  assert.equal(promptSidebarStatus([passed,make('running','p','queued',null,'2026-10-20')],prompt).kind,'spinner');
+  assert.equal(promptSidebarStatus([{...passed,assetId:'video',pitchAnalyses:[{assetId:'video',status:'running'}]}],prompt).label,'Checking');
+  assert.equal(promptSidebarStatus([make('unreviewed','p','succeeded')],prompt).label,'Unreviewed');
+  assert.equal(promptSidebarStatus([passed],{promptId:'empty',title:'Empty'}).kind,'empty');
+  assert.equal(promptSidebarStatus([passed,make('new','p','failed',null,'2026-10-22')],prompt).label,'Error');
+});
