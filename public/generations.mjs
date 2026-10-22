@@ -232,7 +232,7 @@ export function promptGenerationSummary(prompt) {
   if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info',count:jobs.length,unit:'takes'};
   if (job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) return {label:'Error',tone:'danger',count:errors,unit:'errors'};
   if (job.overallReview === 'fail') return {label:'Failed review',tone:'review-failed',count:failed,unit:'failed reviews'};
-  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'warning',count:jobs.filter(j=>j.status === 'succeeded' && (job.overallReview === 'pass' ? j.overallReview === 'pass' : !j.overallReview)).length,unit:'takes'};
+  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'review-failed',count:jobs.filter(j=>j.status === 'succeeded' && (job.overallReview === 'pass' ? j.overallReview === 'pass' : !j.overallReview)).length,unit:'takes'};
 }
 
 export function takeReviewStatus(job) {
@@ -240,7 +240,7 @@ export function takeReviewStatus(job) {
   if (generationErrorMessage(job)) return {label:'Error',tone:'danger'};
   if (job.overallReview === 'fail') return {label:'Failed Review',tone:'review-failed'};
   if (job.status === 'succeeded' && job.overallReview === 'pass') return {label:'Succeeded',tone:'success'};
-  return {label:'Unreviewed',tone:'neutral'};
+  return {label:'Unreviewed',tone:'review-failed'};
 }
 function promptVersionJobs(job, jobs) {
   const promptKey = j => j.draft?.promptId || j.draft?.title || j.id;

@@ -41,7 +41,7 @@ const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promp
     storeWindowDraft(); renderSidebar(); renderJobs();
   }, applyTemplate: version => variableUI.applyActiveTemplate(version)
 });
-const reviewUI = createReviewUI({ context: () => ({ project, jobId: selectedJob }), api, refresh: id => refreshProject(id), backgroundRefresh: id => refreshProject(id, { background: true }), updatesPaused: () => liveUpdatesPaused, toast, changed: () => renderJobs() });
+const reviewUI = createReviewUI({ context: () => ({ project, jobId: selectedJob }), api, refresh: id => refreshProject(id), backgroundRefresh: id => refreshProject(id, { background: true }), updatesPaused: () => liveUpdatesPaused, toast, changed: () => { generationSounds.observe(project.id,project.jobs,project); renderSidebar(); renderJobs(); } });
 const variableUI = createVariableUI({ context: () => ({ project, record: activeDraft, elements: reusableElements, humans: libraryAssets, drafts: draftBook }), changed: () => updateDraft(), persist: () => persistDraft(), api, createPrompt: prompt => { project.prompts.push(prompt); activateDraft(newDraftRecord(prompt.draft, prompt.id)); }, editTemplate: version => {
   let d = structuredClone(version.draft); d.promptId = null; d.title = version.name;
   for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);

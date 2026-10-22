@@ -10,7 +10,8 @@ export function validateCriteria(input = []) {
     for (const key of ['expected', 'guidance']) if (c[key] !== undefined && (typeof c[key] !== 'string' || c[key].length > 2000)) fail('Review guidance and expected values must be text up to 2,000 characters.');
     if (c.failOverallOnFail !== undefined && (typeof c.failOverallOnFail !== 'boolean' || c.failOverallOnFail && c.type !== 'binary')) fail('Automatic overall failure requires a Pass / Fail criterion.');
     if (c.evaluator && c.type !== 'binary') fail('Pitch analysis requires a Pass / Fail criterion.');
-    return { ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
+    if (c.defaultValue !== undefined && (c.type !== 'binary' || !['pass','fail'].includes(c.defaultValue))) fail('A default result must be Pass or Fail for a Pass / Fail criterion.');
+    return { ...(c.defaultValue !== undefined ? { defaultValue:c.defaultValue } : {}), ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
   });
 }
 export function snapshotCriteria(criteria, draft) {
@@ -26,7 +27,7 @@ export function reviewPatch(job, input) {
   if (!Object.keys(input).every(k => ['criterionId', 'value', 'comment'].includes(k))) fail('Invalid review fields.');
   const value = Object.hasOwn(input, 'value') ? input.value : previous.value;
   if (!(value === undefined && !Object.hasOwn(input, 'value') || value === null || value === 'uncertain' || (criterion.type === 'binary' ? ['pass', 'fail'].includes(value) : Number.isInteger(value) && value >= 1 && value <= 5))) fail('Choose Pass, Fail, Can’t tell, or a score from 1–5 for this criterion.');
-  const comment = Object.hasOwn(input, 'comment') ? input.comment : previous.comment;
+  const comment = Object.hasOwn(input, 'comment') ? input.comment : previous.comment ?? '';
   if (typeof comment !== 'string' || comment.length > 4000) fail('Review comments must be text up to 4,000 characters.');
   return { ...(value !== undefined ? { value } : {}), comment, updatedAt: new Date().toISOString() };
 }
@@ -34,7 +35,10 @@ export function effectiveReview(job, id) {
   const manual = job.reviews?.[id];
   if (manual && Object.hasOwn(manual, 'value')) return manual;
   const analysis = (job.pitchAnalyses || []).find(r => r.criterionId === id && r.assetId === job.assetId && ['pass','fail','inconclusive'].includes(r.status));
-  return analysis ? {...manual, value: analysis.status === 'inconclusive' ? 'uncertain' : analysis.status, automated: true} : manual || {};
+  if (analysis) return {...manual, value: analysis.status === 'inconclusive' ? 'uncertain' : analysis.status, automated: true};
+  const criterion = criteriaFor(job).find(c=>c.id === id);
+  const pending = (job.pitchAnalyses || []).some(r=>r.criterionId === id && r.assetId === job.assetId);
+  return !pending && criterion?.defaultValue ? {...manual,value:criterion.defaultValue,defaulted:true} : manual || {};
 }
 export function reviewSummary(job) {
   const criteria = criteriaFor(job);
@@ -77,7 +81,7 @@ export function reviewDigest(job) {
   const groups = { pass: [], fail: [], scores: [], pending: [] };
   for (const criterion of criteriaFor(job)) {
     const result = effectiveReview(job, criterion.id), value = result.value;
-    const label = criterion.name + (result.automated ? ' (automatic)' : '');
+    const label = criterion.name + (result.automated ? ' (automatic)' : result.defaulted ? ' (default)' : '');
     if (value === 'pass' || value === 'fail') groups[value].push(label);
     else if (typeof value === 'number') groups.scores.push(`${label}: ${value}/5`);
     else groups.pending.push(label + (value === 'uncertain' ? ' (can’t tell)' : ''));

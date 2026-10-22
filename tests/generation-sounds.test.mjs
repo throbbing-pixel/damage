@@ -5,7 +5,7 @@ const job = (id, status, extra={}) => ({id,status,...extra});
 test('completion sounds track all project jobs, avoid old results on load, and sound once per outcome', () => {
   const tracker = createCompletionTracker();
   tracker.baseline('p',[job('old','succeeded'),job('one','running'),job('two','queued')]);
-  assert.deepEqual(tracker.observe('p',[job('old','succeeded'),job('one','succeeded',{assetId:'video'}),job('two','failed')]),['success','failure']);
+  assert.deepEqual(tracker.observe('p',[job('old','succeeded'),job('one','succeeded',{assetId:'video'}),job('two','failed')]),['success','error']);
   assert.deepEqual(tracker.observe('p',[job('old','succeeded'),job('one','succeeded',{assetId:'video',watchedAt:'now'}),job('two','failed',{favorite:true})]),[]);
   assert.deepEqual(tracker.observe('other',[job('old-project','failed')]),[]);
   tracker.baseline('p',[job('two','failed')]);
@@ -14,7 +14,7 @@ test('completion sounds track all project jobs, avoid old results on load, and s
 test('failures, expired requests and uncertain submissions beep; download recovery rings once', () => {
   const tracker = createCompletionTracker(); tracker.baseline('p',[]);
   for (const status of ['failed','cancelled','expired','submission_unknown','download_pending']) {
-    assert.deepEqual(tracker.observe('p',[job('one',status)]),status==='failed'?['failure']:[]);
+    assert.deepEqual(tracker.observe('p',[job('one',status)]),status==='failed'?['error']:[]);
   }
   assert.deepEqual(tracker.observe('p',[job('one','succeeded',{assetId:'ready'})]),['success']);
 });
@@ -40,7 +40,7 @@ test('sound is enabled by default, unlocks on interaction and plays distinct bel
   assert.ok(f.oscillators.every(o=>o.stopAt>o.at));
   sounds.observe('p',[job('one','succeeded'),job('two','failed')]);
   t.mock.timers.tick(200); await Promise.resolve();
-  assert.deepEqual(f.oscillators.slice(-2).map(o=>o.frequencyValue),[330,220]);
+  assert.deepEqual(f.oscillators.slice(-3).map(o=>o.frequencyValue),[180,180,120]);
   assert.ok(f.oscillators.at(-1).at>f.oscillators.at(-2).at);
 });
 test('muting is remembered, cancels queued audio, and does not replay finished jobs when reenabled', async t => {
@@ -59,7 +59,7 @@ test('nearby completions coalesce and failures take priority; unavailable browse
   t.mock.timers.enable({apis:['setTimeout']});
   const f=audioFixture(), sounds=createGenerationSounds(f); await sounds.arm(); sounds.baseline('p',[]);
   sounds.observe('p',[job('one','succeeded')]); sounds.observe('p',[job('one','succeeded'),job('two','failed')]);
-  t.mock.timers.tick(200); await Promise.resolve(); assert.deepEqual(f.oscillators.map(o=>o.frequencyValue),[330,220]);
+  t.mock.timers.tick(200); await Promise.resolve(); assert.deepEqual(f.oscillators.map(o=>o.frequencyValue),[180,180,120]);
   assert.equal(await createGenerationSounds({storage:f.storage,AudioContext:null}).arm(),false);
 });
 
@@ -78,11 +78,12 @@ test('automatic checks defer the bell through scheduling and running, then repor
   // Rechecking a completed take does not ring its bell a second time.
   assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('running')]}],project),[]);
   assert.deepEqual(tracker.observe('p',[{...take,pitchAnalyses:[run('pass')]}],project),[]);
-  for(const status of ['fail','inconclusive','error']) assert.equal(generationOutcome({...take,pitchAnalyses:[run(status)]},project),'failure');
-  assert.equal(generationOutcome({...take,pitchSetupErrors:{pitch:'Missing target note'}},project),'failure');
+  for(const status of ['fail','inconclusive']) assert.equal(generationOutcome({...take,pitchAnalyses:[run(status)]},project),'failure');
+  assert.equal(generationOutcome({...take,pitchSetupErrors:{pitch:'Missing target note'}},project),'error');
+  assert.equal(generationOutcome({...take,pitchAnalyses:[run('error')]},project),'error');
   assert.equal(generationOutcome({...take,pitchAnalyses:[{...run('pass'),assetId:'old-video'}]},project),null);
   assert.equal(generationOutcome({...take,createdAt:'2026-10-19'},project),'success');
-  assert.equal(generationOutcome({...take,status:'failed',assetId:undefined},project),'failure');
+  assert.equal(generationOutcome({...take,status:'failed',assetId:undefined},project),'error');
 });
 test('all automatic checks finish before the final sound and failed analysis never produces a success bell', async () => {
   const {generationOutcome}=await import('../public/generation-sounds.mjs');
@@ -114,4 +115,17 @@ test('audio stays silent during automatic analysis and plays only its final bell
   assert.equal(f.oscillators.length,4);
   sounds.observe('p',[checked('one','pass'),checked('two','fail')],project);t.mock.timers.tick(200);await Promise.resolve();
   assert.deepEqual(f.oscillators.slice(4).map(o=>o.frequencyValue),[330,220]);
+});
+
+test('generation errors, failed reviews and passed automatic checks have three distinct sounds', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const f=audioFixture(),sounds=createGenerationSounds(f);await sounds.arm();sounds.baseline('p',[]);
+  const passed={id:'pass',status:'succeeded',assetId:'a',overallReview:null};
+  sounds.observe('p',[passed]);t.mock.timers.tick(200);await Promise.resolve();
+  assert.deepEqual(f.oscillators.map(o=>o.frequencyValue),[880,880*2.76,1174.66,1174.66*2.76]);
+  const failed={id:'fail',status:'succeeded',assetId:'b',overallReview:'fail'};
+  sounds.observe('p',[passed,failed]);t.mock.timers.tick(200);await Promise.resolve();
+  assert.deepEqual(f.oscillators.slice(4).map(o=>o.frequencyValue),[330,220]);
+  sounds.observe('p',[passed,failed,{id:'error',status:'failed'}]);t.mock.timers.tick(200);await Promise.resolve();
+  assert.deepEqual(f.oscillators.slice(6).map(o=>o.frequencyValue),[180,180,120]);
 });

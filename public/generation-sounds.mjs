@@ -1,23 +1,25 @@
-import { criteriaFor } from './reviews.mjs';
+import { criteriaFor, reviewDigest } from './reviews.mjs';
 const preferenceKey = 'damage-generation-sounds';
 export function generationOutcome(job, project) {
-  if (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown', 'download_pending'].includes(job.status)) return 'failure';
+  if (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown', 'download_pending'].includes(job.status)) return 'error';
   if (!job.assetId && job.status !== 'succeeded') return null;
   const criteria = criteriaFor(job), configured = project?.reviewCriteria || criteria;
   const automatic = new Set(criteria.filter(c => configured.find(p=>p.id === c.id)?.evaluator?.automatic
     && (!project || (project.pitchAutomaticSince?.[c.id] && job.createdAt >= project.pitchAutomaticSince[c.id]))).map(c=>c.id));
   const runs = (job.pitchAnalyses || []).filter(run=>run.assetId === job.assetId);
   for (const run of runs) if (run.automatic) automatic.add(run.criterionId);
-  if (!automatic.size) return 'success';
+  const reviewedOutcome = () => job.overallReview === 'fail' || reviewDigest(job).fail.length ? 'failure' : 'success';
+  if (!automatic.size) return reviewedOutcome();
   if (!job.assetId) return null;
-  let failed = false;
+  let failed = false, errored = false;
   for (const id of automatic) {
-    if (job.pitchSetupErrors?.[id]) { failed = true; continue; }
+    if (job.pitchSetupErrors?.[id]) { errored = true; continue; }
     const run = runs.find(r=>r.criterionId === id);
     if (!run || ['queued','running'].includes(run.status)) return null;
-    if (run.status !== 'pass') failed = true;
+    if (['fail','inconclusive'].includes(run.status)) failed = true;
+    else if (run.status !== 'pass') errored = true;
   }
-  return failed ? 'failure' : 'success';
+  return errored ? 'error' : failed ? 'failure' : reviewedOutcome();
 }
 export function createCompletionTracker() {
   const projects = new Map();
@@ -58,7 +60,11 @@ export function createGenerationSounds({ storage = globalThis.localStorage, Audi
   async function play(outcome) {
     if (!await arm() || !enabled) return;
     const at = context.currentTime + 0.015;
-    if (outcome === 'failure') {
+    if (outcome === 'error') {
+      tone(180, at, 0.10, 0.045, 'square');
+      tone(180, at + 0.15, 0.10, 0.045, 'square');
+      tone(120, at + 0.30, 0.25, 0.045, 'square');
+    } else if (outcome === 'failure') {
       tone(330, at, 0.22, 0.11, 'triangle');
       tone(220, at + 0.23, 0.35, 0.10, 'triangle');
     } else {
@@ -71,7 +77,9 @@ export function createGenerationSounds({ storage = globalThis.localStorage, Audi
   }
   function queue(outcomes) {
     if (!enabled || !outcomes.length) return;
-    if (!pending || outcomes.includes('failure')) pending = outcomes.includes('failure') ? 'failure' : 'success';
+    const priority = {success:0,failure:1,error:2};
+    const next = outcomes.reduce((a,b)=>priority[a] >= priority[b] ? a : b);
+    if (!pending || priority[next] > priority[pending]) pending = next;
     clearTimeout(timer);
     timer = setTimeout(() => { const outcome = pending; pending = null; void play(outcome); }, 200);
   }
@@ -85,6 +93,6 @@ export function createGenerationSounds({ storage = globalThis.localStorage, Audi
       clearTimeout(timer); pending = null;
       if (enabled) void arm();
     },
-    async preview() { await play('success'); if (enabled) setTimeout(() => void play('failure'), 1100); },
+    async preview() { await play('success'); if (enabled) { setTimeout(() => void play('failure'), 1100); setTimeout(() => void play('error'), 2000); } },
   };
 }

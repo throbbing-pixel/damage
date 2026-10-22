@@ -151,3 +151,26 @@ test('manual checklist Fail applies configured overall failure and permits a lat
   const failed=await f.req(path+'/review',{criterionId:'pitch',value:'fail'},'PATCH');assert.equal(failed.data.overallReview,'fail');assert.equal(failed.data.overallReviewSource,'checklist');
   const overridden=await f.req(path,{overallReview:'pass'},'PATCH');assert.equal(overridden.data.overallReview,'pass');assert.equal(overridden.data.overallReviewSource,'manual');assert.equal(overridden.data.overallReviewReason,undefined);
 });
+
+test('binary defaults are frozen starting values and never overwrite manual or automated results', async () => {
+  const {effectiveReview}=await import('../public/reviews.mjs');
+  const list=[{id:'a',name:'Says ahh',type:'binary',defaultValue:'pass'},{id:'b',name:'Correct performance',type:'binary',defaultValue:'fail'}];
+  const job={draft:{variables:[]},assetId:'video',reviewCriteria:snapshotCriteria(list,{variables:[]})};
+  list[0].defaultValue='fail';
+  assert.equal(effectiveReview(job,'a').value,'pass');assert.equal(effectiveReview(job,'a').defaulted,true);
+  assert.equal(effectiveReview(job,'b').value,'fail');
+  job.reviews={a:{value:'fail',comment:'Wrong vowel'},b:{value:null}};
+  assert.equal(effectiveReview(job,'a').value,'fail');assert.equal(effectiveReview(job,'b').value,null);
+  delete job.reviews.a;
+  job.pitchAnalyses=[{criterionId:'a',assetId:'video',status:'fail'}];
+  assert.equal(effectiveReview(job,'a').automated,true);assert.equal(effectiveReview(job,'a').value,'fail');
+  job.pitchAnalyses=[{criterionId:'a',assetId:'video',status:'running'}];
+  assert.equal(effectiveReview(job,'a').value,undefined);
+  for(const c of [{...list[0],defaultValue:'uncertain'},{...list[0],type:'score'}]) assert.throws(()=>validateCriteria([c]));
+});
+
+test('quick rating changes preserve legacy results that have no comment field', () => {
+  const job={reviewCriteria:[{id:'quality',name:'Quality',type:'score'}],reviews:{quality:{value:4}}};
+  assert.deepEqual(reviewPatch(job,{criterionId:'quality',value:3}).comment,'');
+  assert.equal(reviewPatch(job,{criterionId:'quality',value:null}).value,null);
+});
