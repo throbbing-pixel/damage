@@ -352,3 +352,24 @@ test('failed checklist items determine take status unless explicitly approved, a
   assert.equal(takeReviewStatus(defaulted).reason,'Opening timing (default)');
   assert.equal(takeReviewStatus({...take,status:'failed',error:'Provider error'}).label,'Error');
 });
+
+test('prompt subversions reconstruct input changes per template version and remain unchanged for reruns', async () => {
+  const {promptTakeRevisions}=await import('../public/generations.mjs');
+  const make=(id,date,note='C4',version=15,promptId='p')=>({id,createdAt:date,status:'succeeded',draft:{promptId,title:'Singer',prompt:'Sing {note}',variables:[{name:'note',value:note}],templateSource:{templateId:'template',versionId:'version'+version,version},sections:[],assetAliases:[]}});
+  const a=make('a','2026-10-01'),b=make('b','2026-10-02'),c=make('c','2026-10-03','D4'),d=make('d','2026-10-04','D4');
+  d.draft.assetAliases=[{id:'voice',assetId:'new-voice',source:'local'}];
+  const e=make('e','2026-10-05','F4',16),f={...structuredClone(d),id:'f',createdAt:'2026-10-06',overallReview:'fail',favorite:true};
+  f.draft.title='Renamed singer';
+  const g={...structuredClone(f),id:'g',createdAt:'2026-10-07'};g.draft.duration=4;
+  const other=make('other','2026-10-08','F4',15,'other');
+  const jobs=[g,d,b,f,a,c,e,other],revisions=promptTakeRevisions(jobs);
+  assert.deepEqual(['a','b','c','d','e','f','g','other'].map(id=>revisions.get(id).label),['v15','v15','v15.1','v15.2','v16','v15.2','v15.3','v15']);
+  assert.deepEqual(revisions.get('c').changes,['{note}: "C4" → "D4"']);
+  assert.deepEqual(revisions.get('f').changes,['Reference assets changed']);
+  assert.deepEqual(revisions.get('g').changes,['duration: (not recorded) → 4']);
+  const rerun={...structuredClone(g),id:'last',createdAt:'2026-10-09'};
+  const appended=promptTakeRevisions([...jobs,rerun]);
+  for(const [id,revision] of revisions) assert.deepEqual(appended.get(id),revision);
+  assert.equal(appended.get('last').label,'v15.3');
+  assert.equal(jobs[0].id,'g');
+});

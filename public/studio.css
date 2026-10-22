@@ -551,7 +551,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 @media(max-width:900px){.prompt-take-section .generation-status-heading,#jobs .generation-prompt-group .take-select{grid-template-columns:70px minmax(95px,1fr) 130px;gap:4px}#jobs .take-date{font-size:9px}}
 @media(max-width:650px){#generation-history-list{min-width:500px}.project-generation-actions{margin-left:0}}
 
-#jobs .take-input-change,#generation-history-list .take-input-change{display:inline-block;margin-left:6px;color:var(--studio-accent);font-weight:600}
 
 /* Prompt navigation keeps generation state beside the prompt title. */
 .prompt-list-row .draft-button{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}

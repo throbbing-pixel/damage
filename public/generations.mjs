@@ -283,7 +283,10 @@ export function takeInputChanges(job, jobs) {
   const ordered = group ? [group.current,...group.previous] : [], index = ordered.findIndex(j=>j.id === job.id);
   const previous = ordered[index+1];
   if (index < 0 || !previous) return [];
-  const before = previous.draft, after = job.draft, changes = [];
+  return compareTakeInputs(previous.draft,job.draft);
+}
+function compareTakeInputs(before, after) {
+  const changes = [];
   const values = draft => new Map((draft.variables || []).map(v=>[v.name,v.value || v.defaultValue || '']));
   const oldValues = values(before), newValues = values(after);
   for (const name of [...new Set([...oldValues.keys(),...newValues.keys()])].sort()) {
@@ -297,6 +300,24 @@ export function takeInputChanges(job, jobs) {
     if (before[key] !== after[key]) changes.push(`${key}: ${String(before[key] ?? '(not recorded)')} → ${String(after[key] ?? '(not recorded)')}`);
   }
   return changes;
+}
+
+// Display revisions are reconstructed per prompt and template version, oldest first.
+export function promptTakeRevisions(jobs) {
+  const revisions = new Map();
+  for (const prompt of promptsInGeneration(jobs)) {
+    const versions = new Map();
+    for (const job of [prompt.current,...prompt.previous].reverse()) {
+      const key = templateVersionKey(job), previous = versions.get(key);
+      const changes = previous ? compareTakeInputs(previous.job.draft,job.draft) : [];
+      const minor = (previous?.minor || 0) + Number(changes.length > 0);
+      const version = job.draft.templateSource?.version;
+      const revision = {version,minor,label:version ? `v${version}${minor ? '.' + minor : ''}` : '—',changes:changes.length ? changes : previous?.changes || []};
+      revisions.set(job.id,revision);
+      versions.set(key,{job,minor,changes:revision.changes});
+    }
+  }
+  return revisions;
 }
 
 export function sortPromptGenerationSections(prompts, key = 'title', direction = 1) {
