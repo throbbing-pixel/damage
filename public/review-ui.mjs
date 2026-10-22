@@ -39,7 +39,7 @@ export function createReviewUI({ context, api, refresh, toast, changed, updatesP
     const reason = failures.join(' · ') || (job?.overallReview === 'fail' ? job.overallReviewReason || 'Marked failed overall' : '');
     $('generation-review-heading').textContent = error ? 'Generation error' : 'Review this take';
     $('edit-project-checklist').hidden = Boolean(error);
-    $('generation-review-failure').hidden = Boolean(error) || !reason;
+    $('generation-review-failure').hidden = Boolean(error) || !reason || job?.overallReview === 'pass';
     $('generation-review-failure').innerHTML = reason ? `<strong>Failed:</strong> ${esc(reason)}` : '';
     if (error) { shown = job.id; panel.innerHTML = `<div class="generation-error-message"><p>${esc(error)}</p>${job.errorCode ? `<p class="hint">Code: ${esc(job.errorCode)}</p>` : ''}</div>`; return; }
 

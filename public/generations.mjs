@@ -228,18 +228,22 @@ export function statusListHeights(demands, available) {
 
 export function promptGenerationSummary(prompt) {
   const job = prompt.current, jobs = promptVersionJobs(job, [job,...prompt.previous]);
-  const {errors,failed} = promptVersionSummary(job,jobs);
-  if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info',count:jobs.length,unit:'takes'};
-  if (job.error || ['failed','expired','cancelled','submission_unknown'].includes(job.status)) return {label:'Error',tone:'danger',count:errors,unit:'errors'};
-  if (job.overallReview === 'fail') return {label:'Failed review',tone:'review-failed',count:failed,unit:'failed reviews'};
-  return {label:job.overallReview === 'pass' ? 'Succeeded' : 'Need review',tone:job.overallReview === 'pass' ? 'success' : 'review-failed',count:jobs.filter(j=>j.status === 'succeeded' && (job.overallReview === 'pass' ? j.overallReview === 'pass' : !j.overallReview)).length,unit:'takes'};
+  const {errors,failed,succeeded} = promptVersionSummary(job,jobs), status = takeReviewStatus(job);
+  if (status.label === 'Running') return {label:'Running',tone:'info',count:jobs.length,unit:'takes'};
+  if (status.label === 'Error') return {label:'Error',tone:'danger',count:errors,unit:'errors'};
+  if (status.label === 'Failed Review') return {label:'Failed review',tone:'review-failed',count:failed,unit:'failed reviews'};
+  return {label:status.label === 'Succeeded' ? 'Succeeded' : 'Need review',tone:status.tone,count:status.label === 'Succeeded' ? succeeded : jobs.filter(j=>takeReviewStatus(j).label === 'Unreviewed').length,unit:'takes'};
 }
 
 export function takeReviewStatus(job) {
   if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info'};
   if (generationErrorMessage(job)) return {label:'Error',tone:'danger'};
-  if (job.overallReview === 'fail') return {label:'Failed Review',tone:'review-failed'};
   if (job.status === 'succeeded' && job.overallReview === 'pass') return {label:'Succeeded',tone:'success'};
+  const failures = reviewDigest(job).fail;
+  if (job.overallReview === 'fail' || failures.length) {
+    const reason = failures.join(' · ') || job.overallReviewReason || '';
+    return {label:'Failed Review',tone:'review-failed',...(reason ? {reason} : {})};
+  }
   return {label:'Unreviewed',tone:'review-failed'};
 }
 function promptVersionJobs(job, jobs) {

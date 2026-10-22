@@ -338,3 +338,17 @@ test('prompt sidebar reports running work first and isolates success, failed rev
   assert.equal(promptSidebarStatus([passed],{promptId:'empty',title:'Empty'}).kind,'empty');
   assert.equal(promptSidebarStatus([passed,make('new','p','failed',null,'2026-10-22')],prompt).label,'Error');
 });
+
+test('failed checklist items determine take status unless explicitly approved, and expose the reason', async () => {
+  const {takeReviewStatus,promptGenerationSummary}=await import('../public/generations.mjs');
+  const take={id:'take',status:'succeeded',assetId:'video',overallReview:null,reviewCriteria:[{id:'opening',type:'binary',name:'Opening timing'}],reviews:{opening:{value:'fail'}}};
+  assert.deepEqual(takeReviewStatus(take),{label:'Failed Review',tone:'review-failed',reason:'Opening timing'});
+  assert.equal(promptGenerationSummary({current:take,previous:[]}).label,'Failed review');
+  assert.deepEqual(takeReviewStatus({...take,overallReview:'pass'}),{label:'Succeeded',tone:'success'});
+  assert.equal(takeReviewStatus({...take,reviews:{}}).label,'Unreviewed');
+  const automatic={...take,reviews:{},pitchAnalyses:[{criterionId:'opening',assetId:'video',status:'fail'}]};
+  assert.equal(takeReviewStatus(automatic).reason,'Opening timing (automatic)');
+  const defaulted={...take,reviews:{},reviewCriteria:[{...take.reviewCriteria[0],defaultValue:'fail'}]};
+  assert.equal(takeReviewStatus(defaulted).reason,'Opening timing (default)');
+  assert.equal(takeReviewStatus({...take,status:'failed',error:'Provider error'}).label,'Error');
+});
