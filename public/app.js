@@ -624,16 +624,11 @@ function showTakeDetailsTab(name) {
 }
 
 let generationRevisions = new Map();
-function revisionHint(revision) {
-  if (!revision || !revision.version) return 'No recorded template version';
-  return `Prompt revision ${revision.label} · Template v${revision.version}\n` + (revision.changes.length ? ['Changes that started this revision:',...revision.changes].join('\n') : 'First recorded inputs for this template version.');
-}
 function renderGenerationRow(j, isSelected = selectedJob === j.id) {
   const upscale = upscaleState(j, project.jobs), status = takeReviewStatus(j);
   const statusText = status.label === 'Failed Review' ? `Failed${status.reason ? ': ' + status.reason : ''}` : status.label;
   const revision = generationRevisions.get(j.id), version = revision?.label || '—';
-  const versionHint = revisionHint(revision);
-  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title" title="${escape(versionHint)}" data-hint="${escape(versionHint)}">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label" title="${escape(upscale)}">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}" title="${escape(statusText)}" data-hint="${escape(statusText)}">${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}" title="${escape(new Date(j.createdAt).toLocaleString())}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
+  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
 }
 function currentPromptJobs() {
   return jobsForPrompt(jobsForActivePrompts(project?.jobs || [], project?.prompts || []), activeDraft ? {promptId:activeDraft.promptId,title:activeDraft.draft.title} : null);
