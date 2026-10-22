@@ -633,7 +633,7 @@ function renderGenerationRow(j, isSelected = selectedJob === j.id) {
   const statusText = status.label === 'Failed Review' ? `Failed${status.reason ? ': ' + status.reason : ''}` : status.label;
   const revision = generationRevisions.get(j.id), version = revision?.label || '—';
   const versionHint = revisionHint(revision);
-  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title" title="${escape(versionHint)}" data-hint="${escape(versionHint)}">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label" title="${escape(upscale)}">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}" title="${escape(statusText)}" data-hint="${escape(statusText)}">${escape(statusText)}</span></span><time class="take-date" datetime="${escape(j.createdAt)}" title="${escape(new Date(j.createdAt).toLocaleString())}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
+  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title" title="${escape(versionHint)}" data-hint="${escape(versionHint)}">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label" title="${escape(upscale)}">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}" title="${escape(statusText)}" data-hint="${escape(statusText)}">${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}" title="${escape(new Date(j.createdAt).toLocaleString())}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
 }
 function currentPromptJobs() {
   return jobsForPrompt(jobsForActivePrompts(project?.jobs || [], project?.prompts || []), activeDraft ? {promptId:activeDraft.promptId,title:activeDraft.draft.title} : null);
@@ -644,7 +644,7 @@ function openGenerationHistory(key) {
   reviewUI.flush(); historyProjectId = project.id; generationRevisions = promptTakeRevisions(project.jobs);
   $('generation-history-title').textContent = `Take history · ${prompt.current.draft.title || 'Untitled prompt'}`;
   $('generation-history-count').textContent = `${prompt.previous.length+1} generations · newest first`;
-  $('generation-history-list').innerHTML = `<div class="generation-history-columns">${['Version','Status','Generated'].map(label=>`<span>${label}</span>`).join('')}</div>` + [prompt.current,...prompt.previous].map(j=>renderGenerationRow(j)).join('');
+  $('generation-history-list').innerHTML = `<div class="generation-history-columns">${['Version','Status','Settings','Generated'].map(label=>`<span>${label}</span>`).join('')}</div>` + [prompt.current,...prompt.previous].map(j=>renderGenerationRow(j)).join('');
   $('generation-history-dialog').showModal();
   const body = $('generation-history-dialog').querySelector('.dialog-panel-body');
   body.scrollTop = 0; body.scrollLeft = 0;
@@ -671,7 +671,7 @@ function renderJobs() {
   selectedJob = nextSelected;
   generationLayoutObserver.disconnect();
   if (prompts.length) {
-    const headings = ['Version','Status','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
+    const headings = ['Version','Status','Settings','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
     const cards = sortPromptGenerationSections(prompts).map(p=>{
       const promptKey = `${project.id}:prompt:${p.id}`;
       const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob), panelId = `prompt-takes-${p.current.id}`;
@@ -743,8 +743,6 @@ function renderGenerationViewer(job) {
     });
   }
   $('selected-take-title').textContent = job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
-  $('selected-take-meta').textContent = job ? `${job.status.replaceAll('_', ' ')} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio}${job.draft.templateSource?.version ? ` · Prompt ${generationRevisions.get(job.id)?.label || 'v' + job.draft.templateSource.version}` : ''}` : '';
-  $('selected-take-meta').title = job ? revisionHint(generationRevisions.get(job.id)) : '';
   renderTakeActions(job);
   reviewUI.render(job);
   $('executed-prompt-label').title = job && !generationPrompt(job.draft).exact ? 'Reconstructed from the recorded prompt snapshot' : 'Full text sent to the provider';

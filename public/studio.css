@@ -169,7 +169,6 @@ main > .workspace { display: flex; flex-direction: column; min-width: 0; min-hei
 .take-review-summary { color: var(--muted); }
 #generation-viewer { display: flex; flex-direction: column; }
 .selected-take-heading h3 { margin: 0; font-size: var(--studio-text-base); font-weight: 550; }
-#selected-take-meta { color: var(--muted); font-size: var(--studio-text-xs); margin: 4px 0 12px; }
 #generation-video { flex: 0 0 auto; height: clamp(190px,30dvh,420px); min-height: 160px; border-radius: var(--studio-radius); background: var(--studio-media); overflow: hidden; }
 #generation-video .hint { padding: 20px; text-align: center; }
 #generation-download-actions { margin-top: 10px; padding: 0; justify-content: flex-start; }
@@ -371,7 +370,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .selected-take-header-actions{display:flex;align-items:center;gap:6px;flex:none}
 .selected-take-header-actions .take-actions,#generation-download-actions{display:flex;margin:0;padding:0;gap:6px}
 .selected-take-header-actions button,.selected-take-header-actions a{font-size:11px;padding:6px 8px;white-space:nowrap}
-#selected-take-meta{flex:none;margin:4px 0 8px}
 #generation-video{flex:1 1 auto;height:auto;min-height:40px;min-width:0}
 #generation-video video{width:100%;height:100%;object-fit:contain}
 #selected-take-secondary-actions{flex:none;margin:5px 0 0}#selected-take-secondary-actions:empty{display:none}
@@ -528,7 +526,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .project-generations-dashboard>.generation-batch-counts{flex:none;padding:5px 0 8px}
 .generation-batch-counts [data-tone="review-failed"]{color:var(--studio-review-failed)}
 .project-generations-dashboard>.generation-batch-list{flex:1;min-height:0}
-.prompt-take-section .generation-status-heading,#jobs .generation-prompt-group .take-select{grid-template-columns:100px minmax(100px,1fr) 150px}
+.prompt-take-section .generation-status-heading,#jobs .generation-prompt-group .take-select{grid-template-columns:85px minmax(100px,1fr) 145px 150px}
 #jobs .take-date{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--muted)}
 .prompt-history-link{flex:none;align-self:flex-start;min-height:24px;padding:3px 8px;border:0;border-radius:0;background:transparent;color:var(--muted);font-size:10px;text-decoration:underline}
 .take-details-tabs .take-history-link{margin-left:auto}
@@ -537,7 +535,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-history-dialog{width:min(1100px,calc(100vw - 40px));max-width:calc(100vw - 40px)}
 #generation-history-list .generation-row{padding:0 8px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--studio-workspace)}
 #generation-history-list .generation-row.selected{background:var(--studio-surface);outline:0;box-shadow:none}
-#generation-history-list .take-select{display:grid;grid-template-columns:100px minmax(100px,1fr) 150px;gap:6px;align-items:center;min-height:30px;width:100%;padding:0;border:0;border-radius:0;background:transparent;text-align:left}
+#generation-history-list .take-select{display:grid;grid-template-columns:85px minmax(100px,1fr) 145px 150px;gap:6px;align-items:center;min-height:30px;width:100%;padding:0;border:0;border-radius:0;background:transparent;text-align:left}
 #generation-history-list .take-select>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
 #generation-history-list .take-date{text-align:right;font-size:10px;color:var(--muted)}
 #generation-history-list .take-status{display:inline-block;padding:2px 6px;border-radius:3px;background:var(--studio-surface);color:var(--muted)}
@@ -546,9 +544,9 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-history-list .take-status[data-tone="review-failed"]{color:var(--studio-review-failed);background:color-mix(in srgb,var(--studio-review-failed) 12%,transparent)}
 #generation-history-list .take-status[data-tone="info"]{color:var(--studio-info)}
 #generation-history-list [data-review-failures]{color:var(--studio-review-failed)}
-#generation-history-list .generation-history-columns{display:grid;grid-template-columns:100px minmax(100px,1fr) 150px;gap:6px;padding:0 8px 8px;font-size:9px;color:var(--muted)}
+#generation-history-list .generation-history-columns{display:grid;grid-template-columns:85px minmax(100px,1fr) 145px 150px;gap:6px;padding:0 8px 8px;font-size:9px;color:var(--muted)}
 #generation-history-list .generation-history-columns>span:last-child{text-align:right}
-@media(max-width:900px){.prompt-take-section .generation-status-heading,#jobs .generation-prompt-group .take-select{grid-template-columns:70px minmax(95px,1fr) 130px;gap:4px}#jobs .take-date{font-size:9px}}
+@media(max-width:900px){.prompt-take-section .generation-status-heading,#jobs .generation-prompt-group .take-select{grid-template-columns:65px minmax(95px,1fr) 115px 130px;gap:4px}#jobs .take-date{font-size:9px}}
 @media(max-width:650px){#generation-history-list{min-width:500px}.project-generation-actions{margin-left:0}}
 
 
@@ -593,3 +591,5 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 /* Header and take rows share their padding, grid and reserved scrollbar width. */
 .prompt-take-section .generation-status-heading,.prompt-take-section .generation-status-items{overflow-y:auto;scrollbar-gutter:stable}
 .prompt-take-section .generation-status-heading>.prompt-column-label:last-child{text-align:right}
+
+.take-settings{color:var(--muted);font-size:10px;white-space:nowrap}
