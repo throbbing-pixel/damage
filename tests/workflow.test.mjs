@@ -52,7 +52,7 @@ test('request maps references in order and blocks missing, archived, cross-proje
   const { provider: _legacyProvider, ...legacyDraft } = draft;
   assert.equal(validateDraft(legacyDraft).provider, 'modelark');
   const payload = await createPayload(draft, [asset], async () => png);
-  assert.equal(payload.content[0].text, 'Track image 1 walking.');
+  assert.equal(payload.content[0].text, 'Track @Image 1 walking.');
   assert.equal(payload.content[1].role, 'reference_image');
   assert.match(payload.content[1].image_url.url, /^data:image\/png;base64,/);
   const firstFrame = await createPayload({ ...draft, model: 'seedance-1-5-pro-251215' }, [asset], async () => png);
@@ -304,7 +304,7 @@ test('preview and failed generation never publish dirty entities; concurrent sho
   assert.equal((await request(base + '/payload', 'POST', assetDraft)).status, 400);
   await request(base + '/assets/' + asset.id, 'PATCH', { folder: 'approved' });
   const payload = await (await request(base + '/payload', 'POST', assetDraft)).json();
-  assert.match(payload.content[0].text, /image 1 \(reference.png\)/);
+  assert.match(payload.content[0].text, /@Image 1 \(reference.png\)/);
   assert.equal((await (await request('/api/entities')).json())[0].versions.length, 2);
 });
 
@@ -323,7 +323,7 @@ test('asset aliases are prompt-local and renaming updates exact mentions across 
   const first = await createPayload(clean, assets, async asset => Buffer.from(asset.id));
   const swapped = { ...clean, assetAliases: [{ id: 'blue-guy', assetId: 'two' }] };
   const second = await createPayload(swapped, assets, async asset => Buffer.from(asset.id));
-  assert.equal(first.content[0].text, 'The subject is image 1.');
+  assert.equal(first.content[0].text, 'The subject is @Image 1.');
   assert.equal(first.content[0].text, second.content[0].text);
   assert.notEqual(first.content[1].image_url.url, second.content[1].image_url.url);
   await assert.rejects(createPayload({ ...clean, sections: [{ id: 'a', title: '', text: 'Use @unbound.' }] }, assets, async () => png), /Attach an asset for @unbound/);
@@ -410,7 +410,7 @@ test('Real Human elements submit authorized asset URIs and validate availability
   const draft = { ...defaultDraft(), referenceMode: 'asset-aliases', assetAliases: [{ id: 'runner-image', assetId: 'asset-human', source: 'human', mediaType: 'Image', elementId: element.id }, { id: 'movement', assetId: 'asset-video', source: 'human', mediaType: 'Video' }], sections: [{ id: 'cell', title: '', text: 'Use @runner-image with @movement.' }] };
   const base = `/api/projects/${p.id}`;
   const payload = await (await request(base + '/payload', 'POST', draft)).json();
-  assert.equal(payload.content[0].text, 'Use image 1 with video 1.');
+  assert.equal(payload.content[0].text, 'Use @Image 1 with @Video 1.');
   assert.deepEqual(payload.content[1], { type: 'image_url', image_url: { url: 'asset://asset-human' }, role: 'reference_image' });
   assert.deepEqual(payload.content[2], { type: 'video_url', video_url: { url: 'asset://asset-video' }, role: 'reference_video' });
   active = false;
@@ -507,7 +507,7 @@ test('generation hosts only selected local videos; hosting failure never submits
     submissions++;
     const payload = JSON.parse(options.body);
     assert.equal(payload.content.find(c => c.type === 'video_url').video_url.url, 'https://media.example/hosted.mp4');
-    assert.equal(payload.content[0].text, 'Follow video 1.');
+    assert.equal(payload.content[0].text, 'Follow @Video 1.');
     return Response.json({ id: 'task-hosted' });
   };
   const { root, origin, request } = await serverFixture(t, { apiKey: 'test', fetchImpl: fakeFetch });
@@ -627,7 +627,7 @@ test('Higgsfield settings, local references, task polling and output import use 
   const job = await response.json(); assert.equal(job.providerId, 'hf-task');
   assert.equal(submissions[0].url, 'https://api.higgsfield.ai/bytedance/seedance-2.5/reference-to-video');
   assert.deepEqual(submissions[0].body.image_urls, ['https://media.example/reference.png']);
-  assert.equal(submissions[0].body.aspect_ratio, '16:9'); assert.equal(submissions[0].body.prompt, 'Follow image 1');
+  assert.equal(submissions[0].body.aspect_ratio, '16:9'); assert.equal(submissions[0].body.prompt, 'Follow @Image 1');
   assert.equal(submissions[0].body.seed, undefined); assert.equal(uploads.length, 1);
   const result = await (await request(`${base}/jobs/${job.id}/refresh`, 'POST', {})).json();
   assert.equal(result.status, 'succeeded'); assert.ok(result.assetId);
@@ -719,4 +719,19 @@ test('RH import adds validated account references only to the destination projec
   const saved=await new Store(root).get(a.id);
   assert.deepEqual(saved.humanAssetIds,['rh-one','rh-two']); assert.deepEqual(saved.assets,[]);
   active=false; assert.equal((await request(url,'POST',{ids:['rh-one']})).status,400);
+});
+
+
+test('reference aliases preserve at signs and use media-specific numbering in submitted text', async () => {
+  const assets = [
+    { id: 'voice', name: 'Voice', mime: 'audio/wav', uri: 'https://example.test/voice.wav', size: 100 },
+    { id: 'face', name: 'Face', mime: 'image/png', uri: 'https://example.test/face.png', size: 100 },
+    { id: 'pitch', name: 'Pitch', mime: 'audio/wav', uri: 'https://example.test/pitch.wav', size: 100 },
+    { id: 'motion', name: 'Motion', mime: 'video/mp4', uri: 'https://example.test/motion.mp4', size: 100 },
+  ];
+  const draft = { ...defaultDraft(), model: 'dreamina-seedance-2-0-260128', referenceMode: 'asset-aliases',
+    assetAliases: assets.map(a => ({ id: a.id, assetId: a.id })),
+    sections: [{ id: 'roles', title: 'REFERENCE ROLES', text: '@voice supplies identity; @pitch supplies pitch. Follow @motion with @face. Repeat @pitch.' }] };
+  const payload = await createPayload(draft, assets, async () => png);
+  assert.equal(payload.content[0].text, 'REFERENCE ROLES\n@Audio 1 supplies identity; @Audio 2 supplies pitch. Follow @Video 1 with @Image 1. Repeat @Audio 2.');
 });

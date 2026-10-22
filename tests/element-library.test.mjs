@@ -167,7 +167,7 @@ test('generation snapshots pin element config and bytes even after the original 
   await rm(store.assetPath(owner, asset));
   const payload = await request(`/api/projects/${owner.id}/payload`, 'POST', job.draft);
   assert.equal(payload.content[1].image_url.url, 'data:image/png;base64,' + png.toString('base64'));
-  assert.match(payload.content[0].text, /image 1 supplies appearance/);
+  assert.match(payload.content[0].text, /@Image 1 supplies appearance/);
   const response = await fetch(`${origin}/api/element-library/${element.id}/asset?version=${element.versionId}`); assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
   const stored = await request(`/api/projects/${owner.id}`); assert.equal(stored.jobs[0].draft.elementSnapshots[0].name, 'Runner');
   assert.deepEqual((await readdir(root)).filter(n => n === 'element-library'), ['element-library']);
