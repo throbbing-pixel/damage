@@ -95,3 +95,9 @@ When saving a template, check **Configure @id when creating a prompt** for each 
 ## Agent interface
 
 Agents can inspect projects and exact template versions, import local media, preview fully mapped prompt batches, and create prompts with retry protection through `/api/agent/v1` or `node scripts/agent.mjs`. See [the agent API guide](docs/AGENT_API.md) for the schema, example plan and a copyable handoff prompt. This interface creates prompt records only; paid video generation remains separate. For agent-led setup of analysis scripts, see [the checklist evaluator guide](docs/CHECKLIST_EVALUATORS.md), including the implemented pitch-analysis runner, automatic checks and setup instructions.
+
+### Imported assets and generated takes
+
+Imported media remains in each project's existing asset folders. Generated videos are stored in `data/projects/<project-id>/generations/` and appear in Generations, not the asset library or element asset picker. Starting the local server moves older generated files into this folder without changing asset IDs or take references. Before moving anything, it preserves the original metadata as `project.before-generation-storage.json` in the project folder; the migration is repeatable.
+
+The asset grid initially shows 48 items, with **Show more assets** for the rest. Images load lazily; videos use a lightweight icon and load in the selected preview when clicked. Unchanged refreshes preserve the existing asset grid instead of rebuilding its media nodes.

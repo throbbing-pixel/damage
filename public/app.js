@@ -1,3 +1,4 @@
+import { importedAssets, libraryPage } from '/library-assets.mjs';
 import { isActivePrompt } from '/project-prompts.mjs';
 import { createProjectPromptUI } from '/project-prompt-ui.mjs';
 import { createReviewUI } from '/review-ui.mjs';
@@ -206,12 +207,13 @@ function renderDurations(value = Number($('duration').value) || 5) {
 function renderSidebar() {
   $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   renderDraftList();
-  const assets = project?.assets || [];
+  const assets = importedAssets(project);
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
   $('tag-list').innerHTML = tags.map(t => `<button class="tag ${activeTag === t ? 'active' : ''}" data-tag="${escape(t)}" aria-pressed="${activeTag === t}">#${escape(t)}</button>`).join('');
   $('tag-empty').hidden = Boolean(tags.length); $('clear-tag').hidden = !activeTag;
 
 }
+let libraryVisibleLimit = 48, libraryFilterKey = '';
 function renderAssets() {
   const query = $('search').value.toLowerCase().trim();
   const showingElements = folder === 'elements';
@@ -227,15 +229,20 @@ function renderAssets() {
   const asset = previewAsset();
   $('hide-asset').disabled = !asset;
   $('hide-asset').textContent = asset && (asset.human ? project?.hiddenHumanAssets?.includes(asset.id) : asset.hidden) ? 'Unhide' : 'Hide';
-  if (showingElements) { $('asset-count').textContent = (project?.assets || []).filter(a => !a.hidden).length + libraryAssets.filter(a => !project?.hiddenHumanAssets?.includes(a.id)).length; renderElementLibrary(); return; }
+  if (showingElements) { $('asset-count').textContent = importedAssets(project).filter(a => !a.hidden).length + libraryAssets.filter(a => !project?.hiddenHumanAssets?.includes(a.id)).length; renderElementLibrary(); return; }
+  const filterKey = JSON.stringify([project?.id,query,...['filter-local','filter-human','filter-images','filter-video','filter-audio','show-hidden-assets'].map(id=>$(id).checked)]);
+  if (filterKey !== libraryFilterKey) { libraryFilterKey = filterKey; libraryVisibleLimit = 48; }
   const showHidden = $('show-hidden-assets').checked;
   const typeEnabled = type => $(type === 'Image' ? 'filter-images' : type === 'Video' ? 'filter-video' : 'filter-audio').checked;
-  const locals = $('filter-local').checked ? (project?.assets || []).filter(a => (showHidden || !a.hidden) && typeEnabled(a.mime.startsWith('image/') ? 'Image' : a.mime.startsWith('video/') ? 'Video' : 'Audio') && `${a.name} ${a.tags.join(' ')}`.toLowerCase().includes(query)) : [];
+  const locals = $('filter-local').checked ? importedAssets(project).filter(a => (showHidden || !a.hidden) && typeEnabled(a.mime.startsWith('image/') ? 'Image' : a.mime.startsWith('video/') ? 'Video' : 'Audio') && `${a.name} ${a.tags.join(' ')}`.toLowerCase().includes(query)) : [];
   const humans = $('filter-human').checked ? libraryAssets.filter(a => (showHidden || !project?.hiddenHumanAssets?.includes(a.id)) && typeEnabled(a.type) && a.name.toLowerCase().includes(query)) : [];
   $('asset-count').textContent = locals.length + humans.length;
-  $('asset-grid').innerHTML = locals.map(item => `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="true" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? `<video src="${assetUrl(item)}#t=0.1" preload="metadata" muted></video>` : '<span class="media-icon">♫</span>'}<span class="badge">${item.hidden ? 'HIDDEN' : item.generation ? 'GENERATION' : 'LOCAL'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong>${inPromptBadge(item.id)}<p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('') + humans.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}${realHumanBadge()}<span class="badge">REAL HUMAN${project?.hiddenHumanAssets?.includes(a.id) ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong>${inPromptBadge(a.id, 'human')}<p>${escape(a.type)} · Active</p></div></button>`).join('');
-  if ($('filter-human').checked && (humanLoading || humanError)) $('asset-grid').insertAdjacentHTML('beforeend', `<p class="hint" role="${humanError ? 'alert' : 'status'}">${humanError ? escape(humanError) : 'Loading Real Human assets…'}</p>`);
-  if (!locals.length && !humans.length && !humanLoading && !humanError) $('asset-grid').innerHTML = '<div class="library-empty"><p class="library-info">No matching assets.</p><p class="library-instructions">Import media or Real Human assets, or adjust the filters.</p></div>';
+  const visibleLocals = libraryPage(locals,libraryVisibleLimit), visibleHumans = libraryPage(humans,Math.max(0,libraryVisibleLimit-visibleLocals.length));
+  let gridMarkup = visibleLocals.map(item => `<button class="asset-card ${selected === item.id ? 'selected' : ''}" data-asset="${item.id}" draggable="true" aria-label="Select ${escape(item.name)}"><div class="asset-thumb">${item.mime.startsWith('image/') ? `<img loading="lazy" decoding="async" src="${assetUrl(item)}" alt="">` : item.mime.startsWith('video/') ? '<span class="media-icon" aria-label="Video">▶</span>' : '<span class="media-icon">♫</span>'}<span class="badge">${item.hidden ? 'HIDDEN' : item.generation ? 'GENERATION' : 'LOCAL'}</span></div><div class="asset-card-body"><strong>${escape(item.name)}</strong>${inPromptBadge(item.id)}<p>${escape(item.tags.map(t => '#' + t).join('  ') || item.mime.split('/')[0].toUpperCase())}</p></div></button>`).join('') + visibleHumans.map(a => `<button class="asset-card ${selectedHumanAsset === a.id ? 'selected' : ''}" data-human-asset="${escape(a.id)}" draggable="true" aria-label="Select ${escape(a.name)}"><div class="asset-thumb">${a.type === 'Image' ? `<img loading="lazy" decoding="async" draggable="false" src="${escape(a.preview)}" alt="">` : `<span class="media-icon">${a.type === 'Audio' ? '♫' : '▶'}</span>`}${realHumanBadge()}<span class="badge">REAL HUMAN${project?.hiddenHumanAssets?.includes(a.id) ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(a.name)}</strong>${inPromptBadge(a.id, 'human')}<p>${escape(a.type)} · Active</p></div></button>`).join('');
+  if ($('filter-human').checked && (humanLoading || humanError)) gridMarkup += `<p class="hint" role="${humanError ? 'alert' : 'status'}">${humanError ? escape(humanError) : 'Loading Real Human assets…'}</p>`;
+  if (!locals.length && !humans.length && !humanLoading && !humanError) gridMarkup = '<div class="library-empty"><p class="library-info">No matching assets.</p><p class="library-instructions">Import media or Real Human assets, or adjust the filters.</p></div>';
+  if (locals.length + humans.length > libraryVisibleLimit) gridMarkup += `<button type="button" class="quiet" data-load-more-assets>Show more assets (${Math.min(libraryVisibleLimit,locals.length+humans.length)} of ${locals.length+humans.length})</button>`;
+  if ($('asset-grid')._markup !== gridMarkup) { $('asset-grid').innerHTML = gridMarkup; $('asset-grid')._markup = gridMarkup; }
 }
 
 function previewAsset() {
@@ -1134,7 +1141,7 @@ function renderElementLibrary() {
   $('element-selection-summary').textContent = `${selectedLibraryElements.length} selected`;
   const query = $('search').value.toLowerCase(), showHidden = $('show-hidden-elements').checked;
   const elements = reusableElements.filter(e => (showHidden || !e.hidden) && `${e.name} ${e.referenceId}`.toLowerCase().includes(query));
-  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${selectedLibraryElements.includes(e.id) ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-selected="${selectedLibraryElements.includes(e.id)}" tabindex="0" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? `<video src="${libraryPreview(e)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>'}${e.asset?.source?.type === 'human' ? realHumanBadge() : ''}<span class="badge">v${e.version}${e.dirty ? ' · DRAFT' : ''}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong>${inPromptBadge(e.id, 'element')}<p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}</div></article>`).join('') || '<div class="library-empty"><p class="library-info">No matching elements.</p><p class="library-instructions">Create an element to reuse its asset and prompt content.</p></div>';
+  $('element-library-grid').innerHTML = elements.map(e => `<article class="asset-card reusable-element ${e.hidden ? 'hidden-element' : ''} ${selectedLibraryElements.includes(e.id) ? 'selected' : ''}" draggable="true" data-library-element="${e.id}" aria-selected="${selectedLibraryElements.includes(e.id)}" tabindex="0" aria-label="Select element ${escape(e.name)}"><div class="asset-thumb">${!e.asset ? '<span class="media-icon">▱</span>' : e.asset.mime.startsWith('image/') ? `<img loading="lazy" decoding="async" src="${libraryPreview(e)}" alt="${escape(e.name)}" draggable="false">` : e.asset.mime.startsWith('video/') ? '<span class="media-icon" aria-label="Video">▶</span>' : '<span class="media-icon">♫</span>'}${e.asset?.source?.type === 'human' ? realHumanBadge() : ''}<span class="badge">v${e.version}${e.dirty ? ' · DRAFT' : ''}${e.hidden ? ' · HIDDEN' : ''}</span></div><div class="asset-card-body"><strong>${escape(e.name)}</strong>${inPromptBadge(e.id, 'element')}<p>@${escape(e.referenceId)}</p>${e.backup?.state === 'pending' ? '<p class="hint">Backup pending</p>' : ''}</div></article>`).join('') || '<div class="library-empty"><p class="library-info">No matching elements.</p><p class="library-instructions">Create an element to reuse its asset and prompt content.</p></div>';
 }
 async function selectLibraryElement(id, event = {}) {
   if (event.shiftKey && librarySelectionAnchor) {
@@ -1269,7 +1276,7 @@ function renderEditorSections() {
   $('element-editor-sections').innerHTML = editorSections.map((s, i) => `<div class="element-template-section" data-template-section="${i}"><div class="row"><input data-template-title aria-label="Element section ${i + 1} heading" maxlength="80" placeholder="Optional heading" value="${escape(s.title)}"><button type="button" data-template-remove="${i}" class="quiet" aria-label="Remove element section ${i + 1}">×</button></div><textarea data-template-text aria-label="Element section ${i + 1} text" maxlength="10000" rows="3">${escape(s.text)}</textarea></div>`).join('');
 }
 function renderEditorAssets() {
-  $('element-asset-choice').innerHTML = '<option value="">Keep current asset</option>' + (project?.assets || []).map(a => `<option value="local:${a.id}">${escape(a.name)}</option>`).join('') + libraryAssets.map(a => `<option value="human:${escape(a.id)}">Real Human · ${escape(a.name)}</option>`).join('');
+  $('element-asset-choice').innerHTML = '<option value="">Keep current asset</option>' + importedAssets(project).map(a => `<option value="local:${a.id}">${escape(a.name)}</option>`).join('') + libraryAssets.map(a => `<option value="human:${escape(a.id)}">Real Human · ${escape(a.name)}</option>`).join('');
   const url = editorSource === null ? '' : editorSource ? sourcePreview(editorSource) : libraryPreview(editorElement || {});
   const mime = editorSource?.mediaType === 'Video' ? 'video/mp4' : editorSource?.mediaType === 'Audio' ? 'audio/mpeg' : editorSource ? 'image/png' : editorElement?.asset?.mime;
   $('element-editor-asset').innerHTML = !url ? '<span>Drop an asset here, import a file, or select one below</span>' : mime?.startsWith('image/') ? `<img src="${escape(url)}" alt="Element asset">` : mime?.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
@@ -1794,6 +1801,7 @@ async function start() {
   $('clear-tag').onclick = () => { activeTag = ''; renderSidebar(); renderAssets(); };
  $('search').oninput = renderAssets;
   $('asset-grid').onclick = safe(async e => {
+    if (e.target.closest('[data-load-more-assets]')) { libraryVisibleLimit += 48; renderAssets(); return; }
     const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selected = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); return; }
     const asset = e.target.closest('[data-asset]'), shot = e.target.closest('[data-shot]');
     if (asset) { selected = asset.dataset.asset; selectedHumanAsset = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); }

@@ -133,7 +133,7 @@ test('generation stores task and output locally, refresh is idempotent and carri
   await request(`${base}/jobs/${job.id}/refresh`, 'POST', {});
   assert.equal(downloads, 1); assert.equal(calls, 2);
   const fresh = await (await request(base)).json(); assert.equal(fresh.assets.length, 1);
-  assert.equal(fresh.assets[0].folder, 'inbox'); assert.equal(fresh.assets[0].generation.prompt, 'A paper bird flies.'); assert.deepEqual(fresh.assets[0].tags, ['bird']);
+  assert.equal(fresh.assets[0].folder, 'generations'); assert.equal(fresh.assets[0].generation.prompt, 'A paper bird flies.'); assert.deepEqual(fresh.assets[0].tags, ['bird']);
   const download = await request(`${base}/assets/${result.assetId}/file?download`);
   assert.equal(download.headers.get('content-type'), 'video/mp4');
   assert.equal(download.headers.get('content-disposition'), "attachment; filename*=UTF-8''" + encodeURIComponent(fresh.assets[0].name));
@@ -747,4 +747,13 @@ test('prompt preview resolves variables and video mentions without hosting or cr
   assert.equal(response.status,200);
   assert.deepEqual(await response.json(),{prompt:'Follow @Video 1 on C4.'});
   assert.equal((await (await request(base)).json()).jobs.length,0);
+});
+
+
+test('asset library browser helper is served as JavaScript', async t => {
+  const {request}=await serverFixture(t);
+  const response=await request('/library-assets.mjs');
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/javascript/);
+  assert.match(await response.text(),/export function importedAssets/);
 });
