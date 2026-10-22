@@ -580,3 +580,10 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .review-score-label{width:23px;margin-left:4px;font-size:10px;color:var(--muted);text-align:right}
 
 .prompt-take-section .generation-status-heading{cursor:default}
+
+/* Keep recorded variable names and values aligned in take details. */
+#generation-variables-panel{padding:12px;background:var(--studio-media)}
+#generation-variable-values dl{margin:0}
+#generation-variable-values dl>div{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,3fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--studio-border)}
+#generation-variable-values dt{color:var(--studio-reference-element);font-family:ui-monospace,monospace;overflow-wrap:anywhere}
+#generation-variable-values dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
