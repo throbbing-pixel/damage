@@ -661,6 +661,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (parts[5] === 'file' && req.method === 'GET') return serveFile(req, res, store.assetPath(project, asset), asset.mime, url.searchParams.has('download') ? asset.name : null);
         if (req.method === 'PATCH') return json(res, await store.updateAsset(project, asset.id, await jsonBody(req)));
       }
+      if (parts[3] === 'prompt-preview' && parts.length === 4 && req.method === 'POST') {
+        const payload = await payloadFor(await entities.prepare(validateDraft(await jsonBody(req)), project), project, false);
+        return json(res, { prompt: payload.prompt ?? payload.content?.find(c => c.type === 'text')?.text ?? '' });
+      }
       if (parts[3] === 'payload' && req.method === 'POST') {
         const payload = await payloadFor(await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project)), project);
         return json(res, payload);

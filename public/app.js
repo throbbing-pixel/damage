@@ -573,7 +573,30 @@ function renderGenerationScope(reset = false) {
   $('generation-retry-hint').hidden=!$('generation-retry-errors').checked;
   return {all,active,selected:select.value};
 }
+let generationPreviewKey = '', generationPreviewRequest = 0;
+async function renderGenerationPreview() {
+  if (!$('generation-preview').open || !$('generation-dialog').open || !project) return;
+  const scope = renderGenerationScope(), draft = readDraft();
+  const settings = Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
+  const targets = scope.all ? scope.active : (project.prompts || []).filter(p=>p.id===scope.selected);
+  const drafts = targets.length ? targets.map(p=>({...generationPromptDraft(p),...settings})) : [draft];
+  const key = JSON.stringify([project.id,drafts]);
+  if (key === generationPreviewKey) return;
+  generationPreviewKey = key;
+  const request = ++generationPreviewRequest, url = projectUrl('/prompt-preview');
+  const content = $('generation-preview-content');
+  content.textContent = 'Preparing preview…';
+  const previews = await Promise.all(drafts.map(async value => {
+    try {
+      const payload = await api(url,'POST',value);
+      return {title:value.title,text:payload.prompt ?? payload.content?.find(c=>c.type==='text')?.text ?? ''};
+    } catch (error) { return {title:value.title,error:error.message}; }
+  }));
+  if (request !== generationPreviewRequest) return;
+  content.innerHTML = previews.map(p=>`<section>${previews.length>1?`<h3>${escape(p.title || 'Untitled prompt')}</h3>`:''}${p.error?`<p class="error-message">${escape(p.error)}</p>`:`<pre>${escape(p.text)}</pre>`}</section>`).join('');
+}
 function renderGenerate() {
+  void renderGenerationPreview();
   const scope=renderGenerationScope();
   const selectedPrompt=(project?.prompts||[]).find(p=>p.id===scope.selected);
   const selectedDraft=selectedPrompt ? generationPromptDraft(selectedPrompt) : project?.draft;
@@ -1851,7 +1874,8 @@ async function start() {
   $('generation-all-prompts').onchange=renderGenerate;
   $('generation-retry-errors').onchange=renderGenerate;
   $('generation-retry-count').oninput=renderGenerate;
-  $('generate').onclick = safe(async () => { const id=project.id;await refreshProject(id);if(project.id!==id)throw new Error('The project changed. Reopen Generate video.');$('generation-all-prompts').checked=false;renderGenerationScope(true);renderGenerate();$('generation-dialog').showModal(); });
+  $('generation-preview').ontoggle = () => { generationPreviewKey = ''; void renderGenerationPreview(); };
+  $('generate').onclick = safe(async () => { const id=project.id;await refreshProject(id);if(project.id!==id)throw new Error('The project changed. Reopen Generate video.');$('generation-preview').open=false;generationPreviewKey='';generationPreviewRequest++;$('generation-all-prompts').checked=false;renderGenerationScope(true);renderGenerate();$('generation-dialog').showModal(); });
   $('submit-generation').onclick = safe(async () => {
     if (!chosenProvider()?.connected) return $('connection-dialog').showModal();
     generating = true; renderGenerate(); renderJobs();

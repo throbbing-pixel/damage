@@ -735,3 +735,16 @@ test('reference aliases preserve at signs and use media-specific numbering in su
   const payload = await createPayload(draft, assets, async () => png);
   assert.equal(payload.content[0].text, 'REFERENCE ROLES\n@Audio 1 supplies identity; @Audio 2 supplies pitch. Follow @Video 1 with @Image 1. Repeat @Audio 2.');
 });
+
+
+test('prompt preview resolves variables and video mentions without hosting or creating generations', async t => {
+  const { request } = await serverFixture(t);
+  const project = await (await request('/api/projects','POST',{name:'Preview only'})).json();
+  const base = `/api/projects/${project.id}`;
+  const asset = await (await request(base + '/assets?name=motion.mp4','POST',png,{'Content-Type':'video/mp4'})).json();
+  const draft = {...defaultDraft(),model:'dreamina-seedance-2-0-260128',referenceMode:'asset-aliases',assetAliases:[{id:'motion',assetId:asset.id}],prompt:'Follow @motion on {note}.',variables:[{name:'note',type:'text',value:'C4',required:true}]};
+  const response = await request(base + '/prompt-preview','POST',draft);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{prompt:'Follow @Video 1 on C4.'});
+  assert.equal((await (await request(base)).json()).jobs.length,0);
+});

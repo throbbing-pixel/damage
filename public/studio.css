@@ -593,3 +593,5 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .prompt-take-section .generation-status-heading>.prompt-column-label:last-child{text-align:right}
 
 .take-settings{color:var(--muted);font-size:10px;white-space:nowrap}
+
+#generation-preview-content pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;margin:12px 0;padding:12px;background:var(--studio-media);border:1px solid var(--studio-border)}
