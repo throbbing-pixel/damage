@@ -590,3 +590,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 #jobs .generation-prompt-group .take-select .take-status-line,#generation-history-list .take-select .take-status-line{white-space:normal;overflow:visible}
 #jobs .take-status-line .take-status,#generation-history-list .take-status-line .take-status{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.5;vertical-align:middle}
+
+/* Header and take rows share their padding, grid and reserved scrollbar width. */
+.prompt-take-section .generation-status-heading,.prompt-take-section .generation-status-items{overflow-y:auto;scrollbar-gutter:stable}
+.prompt-take-section .generation-status-heading>.prompt-column-label:last-child{text-align:right}

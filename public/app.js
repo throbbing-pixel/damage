@@ -665,12 +665,11 @@ function renderJobs() {
   selectedJob = nextSelected;
   generationLayoutObserver.disconnect();
   if (prompts.length) {
-    const headings = ['Status','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
+    const headings = ['Version','Status','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
     const cards = sortPromptGenerationSections(prompts).map(p=>{
       const promptKey = `${project.id}:prompt:${p.id}`;
-      const title = p.current.draft.title || 'Untitled prompt';
       const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob), panelId = `prompt-takes-${p.current.id}`;
-      return `<section class="generation-status-group prompt-take-section open ${selectedSection ? 'section-selected' : ''}"><div class="generation-status-heading"><div class="prompt-section-identity"><button class="prompt-take-title" data-view-job="${p.current.id}" title="View newest take for ${escape(title)}">${escape(title)}</button></div>${headings}</div><div id="${panelId}" class="generation-status-items" data-status-items="${escape(promptKey)}">${[p.current,...p.previous].map(job=>`<section class="generation-prompt-group" role="listitem">${renderGenerationRow(job)}</section>`).join('')}<button class="prompt-history-link" data-open-prompt-history="${escape(p.id)}">Take history · ${p.previous.length+1} total</button></div></section>`;
+      return `<section class="generation-status-group prompt-take-section open ${selectedSection ? 'section-selected' : ''}"><div class="generation-status-heading">${headings}</div><div id="${panelId}" class="generation-status-items" data-status-items="${escape(promptKey)}">${[p.current,...p.previous].map(job=>`<section class="generation-prompt-group" role="listitem">${renderGenerationRow(job)}</section>`).join('')}<button class="prompt-history-link" data-open-prompt-history="${escape(p.id)}">Take history · ${p.previous.length+1} total</button></div></section>`;
     }).join('');
     $('jobs').innerHTML = `<section class="project-generations-dashboard" aria-label="Project generations"><div class="project-generations-heading"><h3>Generation history</h3><small>${jobs.length} take${jobs.length === 1 ? '' : 's'}</small></div><div class="generation-batch-list by-prompt" role="list" aria-label="Prompt generations">${cards}</div></section>`;
     const list = $('jobs').querySelector('.generation-batch-list');
