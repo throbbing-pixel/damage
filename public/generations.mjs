@@ -66,9 +66,9 @@ export function generationPrompt(draft = {}) {
 
 // A new iteration retains pinned media and variable values, but cannot write back
 // into the reusable elements that supplied the original take's text.
-export function draftFromTake(job) {
+export function draftFromTake(job, { promptId = null } = {}) {
   const draft = structuredClone(job.draft);
-  draft.promptId = null;
+  draft.promptId = promptId;
   delete draft.submittedPrompt;
   delete draft.resolvedPrompt;
   for (const alias of draft.assetAliases || []) {

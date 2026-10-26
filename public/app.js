@@ -182,14 +182,18 @@ async function selectPrompt(id) {
   activateDraft(record, lastPromptWorkspace);
 }
 async function requestHistory(draft) {
+  const ownerId = project.id, snapshot = structuredClone(draft);
   await persistDraft();
-  pendingHistory = structuredClone(draft);
+  if (project?.id !== ownerId) return;
+  pendingHistory = { projectId: ownerId, draft: snapshot };
   if (activeDraft?.dirty) $('history-dialog').showModal(); else openHistory();
 }
 function openHistory() {
-  const record = newDraftRecord(pendingHistory, pendingHistory.promptId || activeDraft?.promptId || null, true);
+  if (!pendingHistory || project?.id !== pendingHistory.projectId) { pendingHistory = null; $('history-dialog').close(); return; }
+  const draft = pendingHistory.draft;
+  const record = newDraftRecord(draft, draft.promptId || activeDraft?.promptId || null, true);
   record.explicitHistory = true;
-  pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast('Generation snapshot opened. Previous drafts remain on the left.');
+  pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast('Recorded prompt loaded. Your previous draft is preserved.');
 }
 function renderModels(value) {
   const provider = chosenProvider();
@@ -749,7 +753,7 @@ function renderTakeActions(j) {
   const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
   $('selected-take-favorite').innerHTML = `<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>`;
   const canRerun = canRetryTake(j), rerunHint = canRerun ? 'Rerun this take using its original prompt, settings and references.' : j.retryJobId ? 'This take already has a rerun. Select its latest attempt to rerun again.' : 'Rerun is available after this request finishes.';
-  $('selected-take-actions').innerHTML = `<button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'}</button>`;
+  $('selected-take-actions').innerHTML = `<button data-history="${j.id}" data-hint="Load this take’s recorded text, variables, references and settings into Prompt Composer. Your current draft is preserved.">Load prompt</button><button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'}</button>`;
   $('selected-take-secondary-actions').innerHTML = `${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
 }
 
@@ -1550,6 +1554,7 @@ async function start() {
   });
   $('cancel-history').onclick = () => { pendingHistory = null; $('history-dialog').close(); };
   $('open-history').onclick = openHistory;
+  $('history-dialog').addEventListener('close', () => { pendingHistory = null; });
   const renamePromptElement = safe(e => {
     if (!e.target.matches('[data-element-name]')) return;
     const alias = project.draft.assetAliases[e.target.closest('[data-alias]').dataset.alias];
@@ -2031,7 +2036,11 @@ async function start() {
     const notes = e.target.closest('[data-notes]'); if (notes) { editTakeNotes(project.jobs.find(j => j.id === notes.dataset.notes)); return; }
     const inspect = e.target.closest('[data-inspect]'); if (inspect) { inspectGeneration(project.jobs.find(j => j.id === inspect.dataset.inspect)); return; }
     const copy = e.target.closest('[data-copy-take]'); if (copy) return useTakeInNewPrompt(project.jobs.find(j => j.id === copy.dataset.copyTake));
-    const history = e.target.closest('[data-history]'); if (history) return requestHistory(project.jobs.find(j => j.id === history.dataset.history).draft);
+    const history = e.target.closest('[data-history]');
+    if (history) {
+      const job = project.jobs.find(j => j.id === history.dataset.history);
+      if (job?.draft) return requestHistory(draftFromTake(job, { promptId: job.draft.promptId || activeDraft?.promptId || null }));
+    }
     const refresh = e.target.closest('[data-refresh]'); if (refresh) { refresh.disabled = true; try { await refreshJob(refresh.dataset.refresh); } finally { refresh.disabled = false; } }
   });
   $('take-details-dialog').addEventListener('close', () => { $('take-details-assets').querySelectorAll('video,audio').forEach(media => media.pause()); });

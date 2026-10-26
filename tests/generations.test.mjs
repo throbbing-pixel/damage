@@ -92,6 +92,21 @@ test('new iteration preserves pinned input versions and variables without modify
   assert.equal(job.draft.sections[0].text, 'Use @voice on {note}');
 });
 
+test('loading a take for its original prompt restores recorded inputs without advancing to current saved content', async () => {
+  const { draftFromTake } = await import('../public/generations.mjs');
+  const { reconcilePromptRecord } = await import('../public/prompt-drafts.mjs');
+  const { fingerprint } = await import('../public/prompt-state.mjs');
+  const job = { id:'old-take', draft:{promptId:'prompt',title:'Original title',prompt:'',referenceMode:'asset-aliases',sections:[{id:'s',title:'PITCH',text:'Sing {note} using @pitch.',elementBindingId:'binding',elementLinked:true}],variables:[{name:'note',type:'text',required:true,value:'B3',defaultValue:'B3'}],assetAliases:[{id:'pitch',source:'element',assetId:'old-media',elementId:'element',elementVersionId:'version-1',bindingId:'binding',elementLinked:true,elementSyncPending:true}],templateSource:{templateId:'template',versionId:'old',version:1,name:'Singer'},provider:'modelark',model:'dreamina-seedance-2-5-260628',duration:4,resolution:'480p',ratio:'9:16',audio:true,seed:19,submittedPrompt:'Sing B3 using @Audio 1.',resolvedPrompt:'Sing B3 using @pitch.'} };
+  const before=structuredClone(job), restored=draftFromTake(job,{promptId:job.draft.promptId});
+  assert.equal(restored.promptId,'prompt');assert.deepEqual(restored.variables,job.draft.variables);assert.deepEqual(restored.templateSource,job.draft.templateSource);
+  for(const key of ['provider','model','duration','resolution','ratio','audio','seed'])assert.equal(restored[key],job.draft[key]);
+  assert.equal(restored.assetAliases[0].assetId,'old-media');assert.equal(restored.assetAliases[0].elementVersionId,'version-1');assert.equal(restored.assetAliases[0].elementSyncPending,undefined);assert.equal(restored.assetAliases[0].elementLinked,false);assert.equal(restored.sections[0].elementLinked,false);
+  const record={draft:restored,baseline:fingerprint(restored),dirty:false,history:true,explicitHistory:true};
+  const current={id:'prompt',name:'Renamed title',draftUpdatedAt:'2026-10-27',draft:{...restored,sections:[{id:'new',title:'New',text:'Different wording'}],variables:[{name:'note',value:'B4'}],templateSource:{...restored.templateSource,version:2,versionId:'new'}}};
+  assert.equal(reconcilePromptRecord(record,current),record);assert.equal(record.draft.title,'Original title');assert.equal(record.draft.variables[0].value,'B3');
+  restored.sections[0].text='Local iteration';assert.deepEqual(job,before);
+});
+
 test('selected take survives new arrivals and falls back when filtered out', async () => {
   const { selectedTakeId, takeNumber } = await import('../public/generations.mjs');
   const old = { id: 'a', createdAt: '2026-01-01', draft: { promptId: 'p' } };
