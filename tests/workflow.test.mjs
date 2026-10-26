@@ -764,3 +764,15 @@ test('pitch leaderboard modules are served for browser inspection', async t => {
     const response=await request('/'+name);assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/javascript/);
   }
 });
+
+test('agent variable edits preserve previous prompt state and reject stale inputs', async t=>{
+ const {request}=await serverFixture(t);
+ const p=await(await request('/api/projects','POST',{name:'Variable iteration'})).json(),base=`/api/projects/${p.id}`;
+ const variables=[{name:'voice',type:'text',required:true,value:'Old voice',defaultValue:'Old voice'}];
+ const template=await(await request(base+'/templates','POST',{name:'Voice',draft:{...defaultDraft(),prompt:'Sing with {voice}',variables},referenceInputs:[]})).json();
+ const prompt=await(await request(base+'/prompts','POST',{name:'Singer',templateVersionId:template.id,values:{voice:'Old voice'}})).json();
+ const changed=prompt.draft.variables.map(v=>({...v,value:'Steady voice'}));
+ const response=await request(base+'/prompts/'+prompt.id,'PATCH',{variables:changed,expectedVariables:prompt.draft.variables});assert.equal(response.status,200);
+ const saved=await(await request(base)).json();assert.equal(saved.prompts[0].draft.variables[0].value,'Steady voice');assert.equal(saved.promptRevisions[0].draft.variables[0].value,'Old voice');assert.equal(saved.jobs.length,0);
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{variables:changed,expectedVariables:prompt.draft.variables})).status,409);
+});

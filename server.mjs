@@ -629,8 +629,21 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         }
         if (req.method === 'PATCH' && parts[4]) {
           const prompt = project.prompts.find(p => p.id === parts[4]); assert(prompt, 'Named prompt not found.', 404);
-          const { name } = await jsonBody(req); assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
-          prompt.name = name.trim(); await store.save(project); return json(res, prompt);
+          const { name, variables, expectedVariables } = await jsonBody(req);
+          assert(name !== undefined || variables !== undefined, 'Provide a prompt name or variables.');
+          if (name !== undefined) assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
+          if (variables !== undefined) {
+            assert(prompt.draft, 'This prompt has no saved draft.');
+            assert(JSON.stringify(expectedVariables) === JSON.stringify(prompt.draft.variables || []), 'Variables changed. Read the prompt again before updating.', 409);
+            const draft = validateDraft({ ...prompt.draft, variables });
+            project.promptRevisions ||= [];
+            project.promptRevisions.push({ id: randomUUID(), promptId: prompt.id, createdAt: new Date().toISOString(), reason: 'variable-update', draft: structuredClone(prompt.draft) });
+            delete draft.submittedPrompt; delete draft.resolvedPrompt;
+            prompt.draft = draft;
+          }
+          if (name !== undefined) prompt.name = name.trim();
+          prompt.updatedAt = new Date().toISOString();
+          await store.save(project); return json(res, prompt);
         }
       }
       if (parts[3] === 'shots' && req.method === 'POST') {
