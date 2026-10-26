@@ -313,6 +313,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const { frames, spectralChecks, ...summary } = report;
           Object.assign(saved, summary, { finishedAt: new Date().toISOString() });
           if (report.status === 'fail') applyReviewFailure(latest, job, run.criterionId);
+          for (const criterion of criteriaFor(job).filter(c=>c.octaveOf===run.criterionId)) applyReviewFailure(latest,job,criterion.id);
           await store.save(latest);
         });
       } catch (error) {
@@ -575,7 +576,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const input = await jsonBody(req), preview = previewReviewChecklist(project, input);
         if (input.dryRun !== false) return json(res, preview);
         assert(input.previewToken === preview.previewToken, 'Preview this checklist application again; the checklist or takes changed.', 409);
-        for (const item of preview.items) project.jobs.find(j => j.id === item.jobId).reviewCriteria = item.criteria;
+        for (const item of preview.items) { const job=project.jobs.find(j => j.id===item.jobId); if(item.refreshed?.length){job.reviewCriteriaHistory ||= [];job.reviewCriteriaHistory.push({createdAt:new Date().toISOString(),criteria:structuredClone(criteriaFor(job))});} job.reviewCriteria = item.criteria; }
         await store.save(project); return json(res, { applied: preview.items.length });
       }
       if (parts[3] === 'templates' && parts.length === 4) {

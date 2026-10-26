@@ -59,6 +59,8 @@ def analyze(config):
   return {**result,'reason':'No reliable sustained voiced frames','frames':[]}
  hz=float(np.median([f['hz'] for f in frames])); midi=69+12*math.log2(hz/440)
  cents=100*(midi-target); within=100*sum(abs(100*(f['midi']-target))<=config['toleranceCents'] for f in frames)/len(frames)
+ note_match=100*sum(abs(((f['midi']-target+6)%12)-6)*100<=config['toleranceCents'] for f in frames)/len(frames)
+ octave_match=100*sum(round(f['midi'])//12==round(target)//12 for f in frames)/len(frames)
  enough=coverage>=config['minimumVoicedPercent'] and len(frames)>=8 and end<=len(x)/sr
  status=('pass' if within>=config['minimumMatchPercent'] else 'fail') if enough else 'inconclusive'
  reason='Sufficient voiced evidence' if enough else 'Selected interval exceeds available audio' if end>len(x)/sr else 'Insufficient reliable voiced coverage'
@@ -73,7 +75,7 @@ def analyze(config):
    if not len(indices):continue
    k=indices[np.argmax(spectrum[indices])]; peaks.append({'harmonic':harmonic,'hz':round(float(freq[k]),2),'amplitude':round(float(spectrum[k]),2)})
   spectral.append({'interval':[round(float(a),3),round(float(b),3)],'yinHz':round(measured,2),'harmonics':peaks})
- return {**result,'status':status,'reason':reason,'measuredHz':round(hz,2),'measuredNote':label(midi),'dominantNote':counts.most_common(1)[0][0],'centsFromTarget':round(cents,1),'matchPercent':round(within,1),'medianConfidence':round(float(np.median([f['confidence'] for f in frames])),3),'noteCounts':dict(counts),'spectralChecks':spectral,'frames':frames}
+ return {**result,'status':status,'reason':reason,'measuredHz':round(hz,2),'measuredNote':label(midi),'dominantNote':counts.most_common(1)[0][0],'centsFromTarget':round(cents,1),'matchPercent':round(within,1),'noteMatchPercent':round(note_match,1),'octaveMatchPercent':round(octave_match,1),'medianConfidence':round(float(np.median([f['confidence'] for f in frames])),3),'noteCounts':dict(counts),'spectralChecks':spectral,'frames':frames}
 
 if __name__=='__main__':
  import sys

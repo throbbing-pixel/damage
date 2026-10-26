@@ -11,7 +11,9 @@ export function validateCriteria(input = []) {
     if (c.failOverallOnFail !== undefined && (typeof c.failOverallOnFail !== 'boolean' || c.failOverallOnFail && c.type !== 'binary')) fail('Automatic overall failure requires a Pass / Fail criterion.');
     if (c.evaluator && c.type !== 'binary') fail('Pitch analysis requires a Pass / Fail criterion.');
     if (c.defaultValue !== undefined && (c.type !== 'binary' || !['pass','fail'].includes(c.defaultValue))) fail('A default result must be Pass or Fail for a Pass / Fail criterion.');
-    return { ...(c.defaultValue !== undefined ? { defaultValue:c.defaultValue } : {}), ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
+    if (c.octaveOf !== undefined && (c.type !== 'binary' || typeof c.octaveOf !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(c.octaveOf) || c.octaveOf===c.id)) fail('Choose a source pitch criterion for octave checks.');
+    if (c.pitchMetric !== undefined && (c.pitchMetric!=='note' || c.type!=='binary' || !c.evaluator)) fail('Note checks require pitch analysis.');
+    return { ...(c.octaveOf ? {octaveOf:c.octaveOf}:{}), ...(c.pitchMetric ? {pitchMetric:c.pitchMetric}:{}), ...(c.defaultValue !== undefined ? { defaultValue:c.defaultValue } : {}), ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
   });
 }
 export function snapshotCriteria(criteria, draft) {
@@ -31,13 +33,33 @@ export function reviewPatch(job, input) {
   if (typeof comment !== 'string' || comment.length > 4000) fail('Review comments must be text up to 4,000 characters.');
   return { ...(value !== undefined ? { value } : {}), comment, updatedAt: new Date().toISOString() };
 }
+export function pitchMetricResult(run, metric) {
+  if (!run || run.status==='inconclusive' || !['pass','fail'].includes(run.status)) return 'uncertain';
+  const parse = note => /^([A-G])([#b]?)(-?\d)/.exec(note || '');
+  const target=parse(run.settings?.targetNote || run.targetNote);
+  if (!target) return 'uncertain';
+  const midi=m=>(Number(m[3])+1)*12+({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]])+(m[2]==='#'?1:m[2]==='b'?-1:0);
+  const targetMidi=run.settings?.targetMidi ?? midi(target);
+  let percent=metric==='note'?run.noteMatchPercent:run.octaveMatchPercent;
+  if(percent===undefined){
+    if(metric==='note' && (run.settings?.toleranceCents??50)!==50)return 'uncertain';
+    let total=0,matched=0;
+    for(const [note,count] of Object.entries(run.noteCounts || {})){
+      const parsed=parse(note);if(!parsed)continue;total+=count;const n=midi(parsed);
+      if(metric==='note' ? ((n-targetMidi)%12+12)%12===0 : Math.floor(n/12)===Math.floor(targetMidi/12))matched+=count;
+    }
+    if(!total)return 'uncertain';percent=100*matched/total;
+  }
+  return percent >= (run.settings?.minimumMatchPercent??80) ? 'pass':'fail';
+}
 export function effectiveReview(job, id) {
   const manual = job.reviews?.[id];
   if (manual && Object.hasOwn(manual, 'value')) return manual;
-  const analysis = (job.pitchAnalyses || []).find(r => r.criterionId === id && r.assetId === job.assetId && ['pass','fail','inconclusive'].includes(r.status));
-  if (analysis) return {...manual, value: analysis.status === 'inconclusive' ? 'uncertain' : analysis.status, automated: true};
   const criterion = criteriaFor(job).find(c=>c.id === id);
-  const pending = (job.pitchAnalyses || []).some(r=>r.criterionId === id && r.assetId === job.assetId);
+  const sourceId=criterion?.octaveOf || id;
+  const analysis = (job.pitchAnalyses || []).find(r => r.criterionId === sourceId && r.assetId === job.assetId && ['pass','fail','inconclusive'].includes(r.status));
+  if (analysis) return {...manual, value: criterion?.octaveOf ? pitchMetricResult(analysis,'octave') : criterion?.pitchMetric==='note' ? pitchMetricResult(analysis,'note') : analysis.status === 'inconclusive' ? 'uncertain' : analysis.status, automated: true};
+  const pending = (job.pitchAnalyses || []).some(r=>r.criterionId === sourceId && r.assetId === job.assetId);
   return !pending && criterion?.defaultValue ? {...manual,value:criterion.defaultValue,defaulted:true} : manual || {};
 }
 export function reviewSummary(job) {

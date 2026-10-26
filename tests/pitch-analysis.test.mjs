@@ -38,8 +38,10 @@ test('real estimator measures exact pitch, rejects semitone/octave misses and tr
  const setup=await pitchDependencies();if(!setup.ready){t.skip('Set up Python/NumPy/FFmpeg for real estimator tests: '+setup.error);return;}
  const root=await mkdtemp('/tmp/damage-pitch-tones-');t.after(()=>rm(root,{recursive:true,force:true}));
  const settings=resolvedPitchSettings(pitchDefaults,draft);
- for(const [name,hz,options,expected] of [['C4',261.6256,{},'pass'],['Csharp4',277.1826,{},'fail'],['C5',523.2511,{},'fail'],['silent',261.6256,{silence:true},'inconclusive'],['harmonic',261.6256,{weakFundamental:true},'pass'],['short',261.6256,{seconds:.1},'inconclusive']]) {
+ for(const [name,hz,options,expected] of [['C4',261.6256,{},'pass'],['Csharp4',277.1826,{},'fail'],['C5',523.2511,{},'fail'],['C3',130.8128,{},'fail'],['silent',261.6256,{silence:true},'inconclusive'],['harmonic',261.6256,{weakFundamental:true},'pass'],['short',261.6256,{seconds:.1},'inconclusive']]) {
   const file=root+'/'+name+'.wav';await writeFile(file,wav(hz,options));const report=await analyzePitch(file,settings);assert.equal(report.status,expected,name);if(expected==='pass')assert.ok(Math.abs(report.centsFromTarget)<3,name);
+  if(['C3','C5'].includes(name)){assert(report.noteMatchPercent>95);assert.equal(report.octaveMatchPercent,0);}
+  if(name==='Csharp4'){assert.equal(report.noteMatchPercent,0);assert(report.octaveMatchPercent>95);}
  }
  const invalid=root+'/invalid.mp4';await writeFile(invalid,'bad video');await assert.rejects(analyzePitch(invalid,settings),/ffmpeg|returned non-zero/);
 });
@@ -92,4 +94,22 @@ test('automatic pitch failure fails overall only with the option enabled and pre
   const saved=await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs[0].pitchAnalyses?.[0]?.status===status?p:null;});
   assert.equal(saved.jobs[0].overallReview,expected,`${status} / manual ${manual}`);
  }
+});
+
+test('note and octave results separate pitch class from register and preserve manual ratings',async()=>{
+ const {effectiveReview,validateCriteria}=await import('../public/reviews.mjs');
+ const criteria=validateCriteria([{id:'note',name:'Note',type:'binary',pitchMetric:'note',evaluator:{id:'pitch',version:'1'}},{id:'octave',name:'Octave',type:'binary',octaveOf:'note'},{id:'background',name:'No background sounds',type:'binary'}]);
+ const job={assetId:'a',reviewCriteria:criteria,pitchAnalyses:[{criterionId:'note',assetId:'a',status:'fail',settings:{targetNote:'C4',toleranceCents:50,minimumMatchPercent:80},noteCounts:{C3:100}}]};
+ assert.equal(effectiveReview(job,'note').value,'pass');assert.equal(effectiveReview(job,'octave').value,'fail');assert.equal(effectiveReview(job,'background').value,undefined);
+ job.pitchAnalyses[0].noteCounts={D4:100};assert.equal(effectiveReview(job,'note').value,'fail');assert.equal(effectiveReview(job,'octave').value,'pass');
+ job.pitchAnalyses[0].status='inconclusive';assert.equal(effectiveReview(job,'octave').value,'uncertain');
+ job.reviews={octave:{value:'pass'}};assert.equal(effectiveReview(job,'octave').value,'pass');
+});
+
+test('explicit checklist refresh renames pitch without removing old ratings or unrelated criteria',async()=>{
+ const {previewReviewChecklist}=await import('../lib/review-checklists.mjs');
+ const old={id:'pitch',name:'Pitch',type:'binary',expected:'C4',guidance:''};
+ const p={id:'p',reviewCriteria:[{...old,name:'Note',pitchMetric:'note',evaluator:{id:'pitch',version:'1'}},{id:'octave',name:'Octave',type:'binary',octaveOf:'pitch'}],jobs:[{id:'j',draft:{variables:[]},reviewCriteria:[old,{id:'vowel',name:'Vowel',type:'binary'}],reviews:{pitch:{value:'fail',comment:'Original assessment'}}}]};
+ const preview=previewReviewChecklist(p,{refreshCriterionIds:['pitch']});
+ assert.equal(preview.items[0].refreshed.length,1);assert.equal(preview.items[0].criteria.find(c=>c.id==='pitch').name,'Note');assert.equal(preview.items[0].criteria.find(c=>c.id==='octave').octaveOf,'pitch');assert(preview.items[0].criteria.some(c=>c.id==='vowel'));assert.equal(p.jobs[0].reviews.pitch.value,'fail');assert.equal(p.jobs[0].reviewCriteria[0].name,'Pitch');
 });
