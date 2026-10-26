@@ -7,7 +7,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { promptNeedsInspection, jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -155,9 +155,10 @@ function renderDraftList() {
     for (const record of records) if (record !== primary && record.dirty) rows.push({ prompt, record });
   }
   $('draft-list').innerHTML = rows.map(({ prompt, record }) => {
+    const uninspected = promptNeedsInspection(project.jobs || [],{promptId:prompt.id,title:prompt.name});
     const status = promptSidebarStatus(project.jobs || [], {promptId:prompt.id,title:prompt.name});
     const indicator = `<span class="prompt-status-indicator" data-tone="${status.tone}" aria-label="${status.label}">${status.kind === 'spinner' ? '<i class="generation-spinner" aria-hidden="true"></i>' : status.kind === 'light' ? '<i class="prompt-status-light" aria-hidden="true"></i>' : ''}</span>`;
-    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}"><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>';
+    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}${uninspected ? ' (new takes to inspect)' : ''}"><span class="prompt-uninspected-dot" ${uninspected ? '' : 'data-empty'} aria-hidden="true"></span><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>';
   $('new-prompt').disabled = !project;
   $('manage-project-prompts').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
@@ -684,6 +685,11 @@ function renderGenerationRow(j, isSelected = selectedJob === j.id) {
   const revision = generationRevisions.get(j.id), version = revision?.label || '—';
   return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${takeIsDimmed(j, watchedThisVisit) ? 'deemphasized' : ''}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
 }
+async function markTakeInspected(id) {
+  const owner=project.id,job=project.jobs.find(j=>j.id===id);if(!job)return;
+  const saved=await api(projectUrl('/jobs/'+id,owner),'PATCH',{inspected:true});
+  if(project?.id===owner){Object.assign(job,saved);renderDraftList();}
+}
 function currentPromptJobs() {
   return jobsForPrompt(jobsForActivePrompts(project?.jobs || [], project?.prompts || []), activeDraft ? {promptId:activeDraft.promptId,title:activeDraft.draft.title} : null);
 }
@@ -787,7 +793,7 @@ function renderGenerationViewer(job) {
       watchedThisVisit.add(job.id);
       const id = project.id;
       const saved = await api(projectUrl('/jobs/' + job.id, id), 'PATCH', { watched: true });
-      job.watchedAt = saved.watchedAt;
+      job.watchedAt = saved.watchedAt; renderDraftList();
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); }
     });
   }
@@ -1980,10 +1986,10 @@ async function start() {
     showTakeDetailsTab(tabs[next].dataset.takeDetailsTab); tabs[next].focus();
   };
   $('open-take-history').onclick = () => { const prompt = promptsInGeneration(project.jobs).find(p=>[p.current,...p.previous].some(j=>j.id===selectedJob)); if (prompt) openGenerationHistory(prompt.id); };
-  $('generation-history-dialog').onclick = safe(e => {
+  $('generation-history-dialog').onclick = safe(async e => {
     const take = e.target.closest('[data-view-job]');
     if (!take || historyProjectId !== project?.id || !currentPromptJobs().some(j=>j.id===take.dataset.viewJob)) return;
-    reviewUI.flush(); selectedJob = take.dataset.viewJob; $('generation-history-dialog').close(); renderJobs(); playGeneration();
+    reviewUI.flush(); selectedJob = take.dataset.viewJob; $('generation-history-dialog').close(); renderJobs(); playGeneration(); await markTakeInspected(selectedJob);
   });
   $('generation-management').onclick = safe(async e => {
     const detailsTab = e.target.closest('[data-take-details-tab]');
@@ -2021,7 +2027,7 @@ async function start() {
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); } return;
     }
     const view = e.target.closest('[data-view-job]');
-    if (view) { reviewUI.flush(); selectedJob = view.dataset.viewJob; renderJobs(); playGeneration(); $('generation-viewer').scrollTop = 0; return; }
+    if (view) { reviewUI.flush(); selectedJob = view.dataset.viewJob; renderJobs(); playGeneration(); $('generation-viewer').scrollTop = 0; await markTakeInspected(selectedJob); return; }
     const notes = e.target.closest('[data-notes]'); if (notes) { editTakeNotes(project.jobs.find(j => j.id === notes.dataset.notes)); return; }
     const inspect = e.target.closest('[data-inspect]'); if (inspect) { inspectGeneration(project.jobs.find(j => j.id === inspect.dataset.inspect)); return; }
     const copy = e.target.closest('[data-copy-take]'); if (copy) return useTakeInNewPrompt(project.jobs.find(j => j.id === copy.dataset.copyTake));

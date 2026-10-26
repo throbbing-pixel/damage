@@ -643,3 +643,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-prompt-checklist input{justify-self:start;align-self:center;width:14px;height:14px}
 #generation-scope-warning>span{display:block;line-height:1.6}
 .generation-selection-number{display:inline-block;width:3ch;text-align:right;font-variant-numeric:tabular-nums;font-weight:inherit}
+
+.prompt-uninspected-dot{display:block;flex:0 0 5px;width:5px;height:5px;border-radius:50%;background:#eae6de}
+.prompt-uninspected-dot[data-empty]{visibility:hidden}

@@ -789,3 +789,10 @@ test('duplicate prompt copies dirty inputs and template ancestry without generat
  const project=await(await request(base)).json();assert.deepEqual(project.prompts.find(p=>p.id===source.id),source);assert.deepEqual(project.jobs,stored.jobs);assert.equal(project.jobs.filter(j=>j.draft.promptId===copy.id).length,0);
  const blank=await(await request(base+'/prompts','POST',{name:'Blank'})).json();assert.equal((await request(base+'/prompts/'+blank.id+'/duplicate','POST',{})).status,201);
 });
+test('inspected take state persists without marking video watched or changing review',async t=>{
+ const {request,root}=await serverFixture(t);const p=await(await request('/api/projects','POST',{name:'Inspection'})).json();
+ const store=new Store(root);p.jobs=[{id:'failed',status:'failed',error:'Rejected',draft:defaultDraft(),overallReview:'fail'}];await store.save(p);
+ const r=await request(`/api/projects/${p.id}/jobs/failed`,'PATCH',{inspected:true});assert.equal(r.status,200);
+ const job=await r.json();assert(job.inspectedAt);assert.equal(job.inspectedState,JSON.stringify(['failed','','Rejected']));assert.equal(job.watchedAt,undefined);assert.equal(job.overallReview,'fail');
+ assert.equal((await store.get(p.id)).jobs[0].inspectedState,job.inspectedState);
+});

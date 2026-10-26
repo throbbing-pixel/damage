@@ -1,3 +1,4 @@
+import { takeInspectionState } from './public/generations.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
@@ -782,8 +783,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts[3] === 'jobs' && parts.length === 5 && req.method === 'PATCH') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         const patch = await jsonBody(req);
-        assert(Object.keys(patch).length && Object.keys(patch).every(key => key === 'overallReview' ? [null, 'pass', 'fail'].includes(patch.overallReview) : key === 'notes' ? typeof patch.notes === 'string' && patch.notes.length <= 20000 : ['favorite', 'watched'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
+        assert(Object.keys(patch).length && Object.keys(patch).every(key => key === 'overallReview' ? [null, 'pass', 'fail'].includes(patch.overallReview) : key === 'notes' ? typeof patch.notes === 'string' && patch.notes.length <= 20000 : ['favorite', 'watched', 'inspected'].includes(key) && typeof patch[key] === 'boolean'), 'Invalid take preference.');
         if (Object.hasOwn(patch, 'overallReview')) { job.overallReview = patch.overallReview; job.overallReviewSource = 'manual'; delete job.overallReviewReason; }
+        if (patch.inspected !== undefined) { job.inspectedAt = patch.inspected ? new Date().toISOString() : null; job.inspectedState = patch.inspected ? takeInspectionState(job) : null; }
         if (patch.notes !== undefined) job.notes = patch.notes;
         if (patch.favorite !== undefined) job.favorite = patch.favorite;
         if (patch.watched !== undefined) { assert(job.assetId, 'This take is not available to watch.'); job.watchedAt = patch.watched ? new Date().toISOString() : null; }

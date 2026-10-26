@@ -339,3 +339,13 @@ export function generationErrorMessage(job) {
   if (!job) return '';
   return job.error || (!job.assetId && job.autoRetryError) || (['failed','expired','cancelled','submission_unknown'].includes(job.status) ? `Generation ${job.status.replaceAll('_',' ')}. No further error details were recorded.` : '');
 }
+
+export function takeInspectionState(job) { return JSON.stringify([job.status,job.assetId || '',job.error || '']); }
+export function promptNeedsInspection(jobs,prompt) {
+  return jobsForPrompt(jobs,prompt).some(job=>{
+    const terminal=Boolean(job.assetId || job.error || ['failed','cancelled','expired','submission_unknown'].includes(job.status));
+    if(!terminal)return false;
+    if(job.inspectedState===takeInspectionState(job))return false;
+    return !(job.assetId && job.watchedAt);
+  });
+}
