@@ -1,0 +1,55 @@
+import { jobsForActivePrompts } from './generations.mjs';
+
+// Compare reusable wording/settings, while allowing each singer their own variables/media.
+function cohortKey(draft) {
+  const source = draft.templateSource || {};
+  return JSON.stringify([source.templateId || source.versionId || '',source.version || null,
+    draft.prompt || '',(draft.sections || []).map(s=>[s.title || '',s.text || '']),
+    (draft.referenceRoles || []).map(r=>[r.referenceId,r.snippet]),
+    ['provider','model','duration','resolution','ratio','audio','draftMode'].map(k=>draft[k] ?? null)]);
+}
+export function pitchOutcome(job) {
+  const runs = (job.pitchAnalyses || []).filter(r=>(!r.assetId || r.assetId===job.assetId) && ['pass','fail','inconclusive','error'].includes(r.status));
+  const run = [...runs].sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || '')).at(0);
+  return run?.status === 'pass' || run?.status === 'fail' ? run.status : 'pending';
+}
+export function pitchLeaderboard(project) {
+  const active = (project.prompts || []).filter(p=>!p.deletedAt&&!p.archivedAt);
+  const jobs = jobsForActivePrompts(project.jobs || [],active).reverse().sort((a,b)=>(a.createdAt || '').localeCompare(b.createdAt || ''));
+  const groups = new Map();
+  for (const job of jobs) {
+    const key = cohortKey(job.draft), source = job.draft.templateSource || {};
+    if (!groups.has(key)) groups.set(key,{key,version:source.version || null,name:source.name || 'Untemplated prompt',jobs:[],singers:[],firstDate:job.createdAt});
+    groups.get(key).jobs.push(job);
+  }
+  const variants = new Map();
+  for (const group of groups.values()) {
+    const source = group.jobs[0].draft.templateSource || {};
+    const family = JSON.stringify([source.templateId || source.versionId || '',group.version]);
+    const variant = (variants.get(family)||0)+1; variants.set(family,variant); group.variant=variant;
+    for (const prompt of active) {
+      const takes = group.jobs.filter(j=>j.draft.promptId ? j.draft.promptId===prompt.id : j.draft.title===prompt.name);
+      if (!takes.length) continue;
+      // A 1080p final derives from its draft, so it isn't an independent retry.
+      const completed = takes.filter(j=>j.assetId&&!j.sourceDraftJobId);
+      const outcomes = completed.slice(0,3).map(pitchOutcome), firstPass = outcomes.indexOf('pass');
+      const pending = outcomes.slice(0,firstPass<0?3:firstPass+1).includes('pending');
+      const score = !outcomes.length || pending ? null : firstPass>=0 ? [100,75,50][firstPass] : 0;
+      group.singers.push({id:prompt.id,name:prompt.name,takes,completed:completed.length,score,
+        firstPass:firstPass<0?null:firstPass+1,pending,withinThree:firstPass>=0,
+        eventual:completed.some(j=>pitchOutcome(j)==='pass'),
+        provisional:score===null || firstPass<0&&completed.length<3});
+    }
+    const scored=group.singers.filter(s=>s.score!==null);
+    group.score=scored.length ? scored.reduce((sum,s)=>sum+s.score,0)/scored.length : null;
+    group.tested=group.singers.filter(s=>s.completed>0).length;
+    group.scored=scored.length; group.total=active.length;
+    group.firstTry=scored.filter(s=>s.firstPass===1).length;
+    group.withinThree=scored.filter(s=>s.withinThree).length;
+    group.eventual=group.singers.filter(s=>s.eventual).length;
+    group.errors=group.jobs.filter(j=>!j.assetId&&['failed','cancelled','expired','submission_unknown'].includes(j.status)).length;
+    group.provisional=group.scored<group.total||group.singers.some(s=>s.provisional);
+  }
+  // Complete comparisons lead; partially tested variants never outrank them on tiny samples.
+  return [...groups.values()].sort((a,b)=>Number(a.provisional)-Number(b.provisional) || (b.score??-1)-(a.score??-1) || b.scored-a.scored);
+}

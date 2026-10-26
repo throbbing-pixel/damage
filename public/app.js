@@ -1,3 +1,4 @@
+import { setupPitchLeaderboard } from '/pitch-leaderboard-ui.mjs';
 import { importedAssets, libraryPage } from '/library-assets.mjs';
 import { isActivePrompt } from '/project-prompts.mjs';
 import { createProjectPromptUI } from '/project-prompt-ui.mjs';
@@ -1421,6 +1422,7 @@ function finderTarget(node) {
   return null;
 }
 async function start() {
+  setupPitchLeaderboard(() => project);
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   $('open-app-settings').onclick = () => $('app-settings-dialog').showModal();
   const updatePauseControl = () => { $('pause-live-updates').checked = liveUpdatesPaused; $('open-app-settings').title = liveUpdatesPaused ? 'App settings · live updates paused' : 'App settings'; };

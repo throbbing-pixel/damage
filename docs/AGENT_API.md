@@ -173,3 +173,12 @@ Review cells use green Passed and violet Failed review badges; generation errors
 Workspace tabs sit at the top; the editable prompt title, Variables, Templates and Generate video controls live inside Prompt Composer. Generation completion sounds are configured from the header’s App settings button and remain enabled by default.
 
 App settings includes Pause live updates, a browser-local preference that suspends generation, analysis and connection polling, including focus-triggered refreshes. Explicit actions and autosaves remain available; server-side generation and analysis continue. Uncheck to resume.
+
+
+## Pitch leaderboard
+
+Open **Generations → Pitch leaderboard** to compare template versions across active project prompts. Scores give each singer/prompt equal weight: the first pitch pass among the first three completed independent takes scores 100, 75 or 50; no pass within three scores 0. Additional retries cannot reduce that singer's contribution. Provider errors and upscaled final renders do not consume attempts. Missing/inconclusive/error pitch evidence in the relevant early attempts leaves a score pending. A singer with fewer than three failures and no pass is provisional. Any incomplete project coverage makes the whole comparison provisional; complete comparisons rank first, then score.
+
+`pitchLeaderboard(project)` in `public/pitch-leaderboard.mjs` returns this derived read-only view. It separates template families/versions, exact authored wording, and provider/model/duration/resolution/aspect/audio/draft settings. Singer variable values and media bindings can differ within a cohort. Local variant numbers are assigned chronologically within each template version and are distinct from per-prompt history subversions. Each row includes first-take success, success within three, eventual coverage, tested coverage, request count and error count. Pitch outcomes use the most recent terminal pitch analysis for that exact take asset, independently of overall manual approval. Existing criteria and take records are never rewritten.
+
+Selecting a version exposes per-prompt scores and a recorded-take selector. Variable values/defaults and compiled text come from that generation snapshot. Exact `submittedPrompt` is preferred; older reconstructed snapshots are labeled explicitly. Different character/note inputs remain separately inspectable for every take. This view does not generate media or run new checks.

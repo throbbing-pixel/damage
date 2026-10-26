@@ -757,3 +757,10 @@ test('asset library browser helper is served as JavaScript', async t => {
   assert.match(response.headers.get('content-type'),/javascript/);
   assert.match(await response.text(),/export function importedAssets/);
 });
+
+test('pitch leaderboard modules are served for browser inspection', async t => {
+  const {request}=await serverFixture(t);
+  for(const name of ['pitch-leaderboard.mjs','pitch-leaderboard-ui.mjs']) {
+    const response=await request('/'+name);assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/javascript/);
+  }
+});

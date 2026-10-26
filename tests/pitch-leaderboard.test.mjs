@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pitchLeaderboard, pitchOutcome } from '../public/pitch-leaderboard.mjs';
+const prompts=Array.from({length:9},(_,i)=>({id:'s'+i,name:'Singer '+i}));
+let sequence=0;
+function take(s,status='pass',extra={}) {
+ const n=++sequence;
+ return {id:'j'+n,createdAt:new Date(n*1000).toISOString(),status:'succeeded',assetId:'a'+n,
+ draft:{promptId:s,prompt:'Sing {note}',sections:[],variables:[{name:'note',value:'C4'}],templateSource:{templateId:'t',versionId:'v',version:15,name:'Singing'},provider:'modelark',model:'seedance',duration:4,resolution:'480p'},pitchAnalyses:[{id:'r'+n,status,assetId:'a'+n,createdAt:new Date(n*1000).toISOString()}],...extra};
+}
+test('singers have equal weight and excessive retries cannot lower the group score',()=>{
+ const jobs=prompts.slice(0,8).map(p=>take(p.id));
+ jobs.push(take('s8','fail'),take('s8','fail'),take('s8','fail'));
+ const before=pitchLeaderboard({prompts,jobs})[0];
+ assert.equal(before.score,800/9);assert.equal(before.provisional,false);assert.equal(before.firstTry,8);
+ for(let i=0;i<30;i++)jobs.push(take('s8','fail'));
+ const after=pitchLeaderboard({prompts,jobs})[0];
+ assert.equal(after.score,before.score);assert.equal(after.jobs.length,41);
+ jobs.push(take('s8','pass'));assert.equal(pitchLeaderboard({prompts,jobs})[0].eventual,9);
+ assert.equal(pitchLeaderboard({prompts,jobs})[0].score,before.score);
+});
+test('first three weights, pending results, provider errors and final renders',()=>{
+ const jobs=[take('s0','fail'),take('s0','pass'),take('s1','fail'),take('s1','fail'),take('s1','pass'),take('s2','pass',{assetId:null,status:'failed'}),take('s2','pass'),take('s3','fail',{sourceDraftJobId:'original'}),take('s3','pass'),take('s4','inconclusive')];
+ const g=pitchLeaderboard({prompts:prompts.slice(0,5),jobs})[0];
+ assert.deepEqual(g.singers.map(s=>s.score),[75,50,100,100,null]);assert.equal(g.errors,1);assert.equal(g.scored,4);assert.equal(g.provisional,true);
+});
+test('changing singer variables and media keeps a cohort; text/settings changes split it',()=>{
+ const a=take('s0'),b=take('s1');b.draft.variables[0].value='D4';b.draft.assetAliases=[{id:'voice',assetId:'other'}];
+ const c=take('s0');c.draft.prompt='New text';const d=take('s0');d.draft.duration=5;
+ const groups=pitchLeaderboard({prompts,jobs:[a,b,c,d]});assert.equal(groups.length,3);assert.equal(groups.find(g=>g.jobs.length===2).variant,1);
+});
+test('archived prompts excluded; incomplete comparisons rank after complete ones',()=>{
+ const a=take('s0'),b=take('s1','fail'),c=take('s1','fail'),d=take('s1','fail');
+ const v=take('s0');v.draft.templateSource.version=16;
+ const archived=take('old');archived.draft.templateSource.version=17;
+ const groups=pitchLeaderboard({prompts:[...prompts.slice(0,2),{id:'old',name:'Old',archivedAt:'today'}],jobs:[a,b,c,d,v,archived]});
+ assert.equal(groups.length,2);assert.equal(groups[0].version,15);assert.equal(groups[0].score,50);assert.equal(groups[1].score,100);assert.equal(groups[1].provisional,true);
+});
+test('latest pitch evidence for the exact asset wins independently of overall approval',()=>{
+ const j=take('s0','fail',{overallReview:'pass'});j.pitchAnalyses.push({status:'pass',assetId:'wrong',createdAt:'2099'});
+ assert.equal(pitchOutcome(j),'fail');j.pitchAnalyses.push({status:'pass',assetId:j.assetId,createdAt:'2098'});assert.equal(pitchOutcome(j),'pass');
+});
+
+test('an unchecked early attempt cannot be skipped to claim a first-take pass',()=>{
+ const a=take('s0','inconclusive'),b=take('s0','pass');
+ const group=pitchLeaderboard({prompts:[prompts[0]],jobs:[a,b]})[0];
+ assert.equal(group.score,null);assert.equal(group.scored,0);assert.equal(group.eventual,1);assert.equal(group.provisional,true);
+});
+
+test('same-timestamp batch takes preserve creation order from newest-first storage',()=>{
+ const first=take('s0','pass'),second=take('s0','fail');first.id='z-first';second.id='a-second';second.createdAt=first.createdAt;
+ const group=pitchLeaderboard({prompts:[prompts[0]],jobs:[second,first]})[0];assert.equal(group.score,100);
+});
