@@ -17,7 +17,11 @@ export function setupPitchLeaderboard(getProject) {
     selected=index;const g=groups[index];if(!g)return;
     document.querySelectorAll('[data-leaderboard-group]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.leaderboardGroup)===index)));
     $('leaderboard-version-title').textContent=`${g.name} · ${label(g)}`;
-    $('leaderboard-singers').innerHTML=`<table><thead><tr><th>Prompt</th><th>Score</th><th>First pass</th><th>Completed takes</th></tr></thead><tbody>${g.singers.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.score??'Pending'}${s.provisional?' · provisional':''}</td><td>${s.firstPass??(s.eventual?'After 3':'—')}</td><td>${s.completed}</td></tr>`).join('')}</tbody></table>`;
+    $('leaderboard-singers').innerHTML=`<table><thead><tr><th>Active prompt</th><th>First pass</th><th>Fails before pass</th><th>Total passes / fails</th><th>Pending / errors</th></tr></thead><tbody>${g.singers.map(s=>{
+      const orderedSets=[...s.variableSets].sort((a,b)=>Number(b.takes.some(t=>t.id===s.primaryTakeId))-Number(a.takes.some(t=>t.id===s.primaryTakeId)));
+      const sets=orderedSets.map((set,i)=>`<div class="leaderboard-variable-set"><p class="hint">${i===0?(s.successAttempt?'Variables from first passing take':'Variables from latest take'):'Other recorded variables'} · ${set.takes.length} take${set.takes.length===1?'':'s'}</p>${set.variables.length?`<dl>${set.variables.map(v=>`<div><dt>{${esc(v.name)}}</dt><dd>${esc(v.value || '—')}</dd></div>`).join('')}</dl>`:'<p class="hint">No recorded variables.</p>'}<button type="button" data-leaderboard-take="${esc(i===0?s.primaryTakeId:set.takes[0].id)}">Inspect compiled prompt</button></div>`);
+      return `<tr><td><strong>${esc(s.name)}</strong></td><td>${s.successAttempt===1?'1st try':s.successAttempt?'Take '+s.successAttempt:'No pass yet'}</td><td>${s.failuresBeforeSuccess??'—'}</td><td>${s.passes} / ${s.failures}</td><td>${s.pendingCount} / ${s.errors}</td></tr><tr class="leaderboard-prompt-variables"><td colspan="5">${sets[0] || ''}${sets.length>1?`<details><summary>Other recorded variable sets (${sets.length-1})</summary>${sets.slice(1).join('')}</details>`:''}</td></tr>`;
+    }).join('')}</tbody></table>`;
     $('leaderboard-take').innerHTML=[...g.jobs].reverse().map(j=>{
       const singer=g.singers.find(s=>s.takes.some(t=>t.id===j.id));
       const note=j.draft.variables?.find(v=>v.name==='note');
@@ -35,5 +39,6 @@ export function setupPitchLeaderboard(getProject) {
     $('pitch-leaderboard-dialog').showModal();
   };
   $('leaderboard-ranking').onclick=e=>{const button=e.target.closest('[data-leaderboard-group]');if(button)inspectGroup(Number(button.dataset.leaderboardGroup));};
+  $('leaderboard-singers').onclick=e=>{const button=e.target.closest('[data-leaderboard-take]');if(button){$('leaderboard-take').value=button.dataset.leaderboardTake;inspectTake(button.dataset.leaderboardTake);$('leaderboard-take').focus();}};
   $('leaderboard-take').onchange=()=>inspectTake($('leaderboard-take').value);
 }

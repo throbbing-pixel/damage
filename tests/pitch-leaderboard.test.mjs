@@ -22,7 +22,7 @@ test('singers have equal weight and excessive retries cannot lower the group sco
 test('first three weights, pending results, provider errors and final renders',()=>{
  const jobs=[take('s0','fail'),take('s0','pass'),take('s1','fail'),take('s1','fail'),take('s1','pass'),take('s2','pass',{assetId:null,status:'failed'}),take('s2','pass'),take('s3','fail',{sourceDraftJobId:'original'}),take('s3','pass'),take('s4','inconclusive')];
  const g=pitchLeaderboard({prompts:prompts.slice(0,5),jobs})[0];
- assert.deepEqual(g.singers.map(s=>s.score),[75,50,100,100,null]);assert.equal(g.errors,1);assert.equal(g.scored,4);assert.equal(g.provisional,true);
+ assert.deepEqual(['s0','s1','s2','s3','s4'].map(id=>g.singers.find(s=>s.id===id).score),[75,50,100,100,null]);assert.equal(g.errors,1);assert.equal(g.scored,4);assert.equal(g.provisional,true);
 });
 test('changing singer variables and media keeps a cohort; text/settings changes split it',()=>{
  const a=take('s0'),b=take('s1');b.draft.variables[0].value='D4';b.draft.assetAliases=[{id:'voice',assetId:'other'}];
@@ -50,4 +50,18 @@ test('an unchecked early attempt cannot be skipped to claim a first-take pass',(
 test('same-timestamp batch takes preserve creation order from newest-first storage',()=>{
  const first=take('s0','pass'),second=take('s0','fail');first.id='z-first';second.id='a-second';second.createdAt=first.createdAt;
  const group=pitchLeaderboard({prompts:[prompts[0]],jobs:[second,first]})[0];assert.equal(group.score,100);
+});
+
+test('prompt summary ranks eventual successes by attempts, then unsuccessful prompts by failures',()=>{
+ const jobs=[take('s0','fail'),take('s0','fail'),take('s0','fail'),take('s0','pass'),take('s1','pass'),take('s2','fail'),take('s2','pass'),take('s3','fail'),take('s3','fail'),take('s4','fail')];
+ const g=pitchLeaderboard({prompts:prompts.slice(0,5),jobs})[0];
+ assert.deepEqual(g.singers.map(s=>s.id),['s1','s2','s0','s4','s3']);
+ const fourth=g.singers.find(s=>s.id==='s0');assert.equal(fourth.successAttempt,4);assert.equal(fourth.failuresBeforeSuccess,3);assert.equal(fourth.score,0);
+});
+test('summary preserves every recorded variable set and points to first successful take',()=>{
+ const fail=take('s0','fail'),pass=take('s0','pass'),later=take('s0','fail');
+ pass.draft.variables[0].value='D4';later.draft.variables[0].value='E4';
+ const s=pitchLeaderboard({prompts:[prompts[0]],jobs:[fail,pass,later]})[0].singers[0];
+ assert.equal(s.primaryTakeId,pass.id);assert.equal(s.variableSets.length,3);
+ assert.deepEqual(s.variableSets.map(v=>v.variables[0].value),['C4','D4','E4']);assert.equal(s.failuresBeforeSuccess,1);assert.equal(s.failures,2);assert.equal(s.passes,1);
 });

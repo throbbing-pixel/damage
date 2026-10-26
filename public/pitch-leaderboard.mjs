@@ -35,11 +35,28 @@ export function pitchLeaderboard(project) {
       const outcomes = completed.slice(0,3).map(pitchOutcome), firstPass = outcomes.indexOf('pass');
       const pending = outcomes.slice(0,firstPass<0?3:firstPass+1).includes('pending');
       const score = !outcomes.length || pending ? null : firstPass>=0 ? [100,75,50][firstPass] : 0;
-      group.singers.push({id:prompt.id,name:prompt.name,takes,completed:completed.length,score,
+      const allOutcomes = completed.map(pitchOutcome), successIndex = allOutcomes.indexOf('pass');
+      const variableSets = new Map();
+      for (const take of completed.length ? completed : takes) {
+        const variables = (take.draft.variables || []).map(v=>({name:v.name,value:v.value || v.defaultValue || ''}));
+        const key = JSON.stringify([...variables].sort((a,b)=>a.name.localeCompare(b.name)));
+        if (!variableSets.has(key)) variableSets.set(key,{variables,takes:[]});
+        variableSets.get(key).takes.push(take);
+      }
+      const primaryTake = completed[successIndex] || completed.at(-1) || takes.at(-1);
+      group.singers.push({successAttempt:successIndex<0?null:successIndex+1,
+        failuresBeforeSuccess:successIndex<0?null:allOutcomes.slice(0,successIndex).filter(s=>s==='fail').length,
+        failures:allOutcomes.filter(s=>s==='fail').length,passes:allOutcomes.filter(s=>s==='pass').length,
+        pendingCount:allOutcomes.filter(s=>s==='pending').length,
+        errors:takes.filter(j=>!j.assetId&&['failed','cancelled','expired','submission_unknown'].includes(j.status)).length,
+        primaryTakeId:primaryTake.id,variableSets:[...variableSets.values()],id:prompt.id,name:prompt.name,takes,completed:completed.length,score,
         firstPass:firstPass<0?null:firstPass+1,pending,withinThree:firstPass>=0,
         eventual:completed.some(j=>pitchOutcome(j)==='pass'),
         provisional:score===null || firstPass<0&&completed.length<3});
     }
+    group.singers.sort((a,b)=>Number(a.successAttempt===null)-Number(b.successAttempt===null)
+      || (a.successAttempt??Infinity)-(b.successAttempt??Infinity)
+      || a.failures-b.failures || a.name.localeCompare(b.name));
     const scored=group.singers.filter(s=>s.score!==null);
     group.score=scored.length ? scored.reduce((sum,s)=>sum+s.score,0)/scored.length : null;
     group.tested=group.singers.filter(s=>s.completed>0).length;

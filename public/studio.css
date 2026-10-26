@@ -609,3 +609,11 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #leaderboard-variables dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 #leaderboard-ranking{max-height:30vh;overflow:auto}
 #leaderboard-ranking thead{position:sticky;top:0;background:var(--studio-surface);z-index:1}
+
+#leaderboard-singers{overflow-x:auto;margin:16px 0 24px}
+#leaderboard-singers td{vertical-align:top}
+.leaderboard-prompt-variables td{background:var(--studio-media);padding:12px 16px!important}
+.leaderboard-variable-set{padding:0 0 12px}
+.leaderboard-variable-set dl>div{display:grid;grid-template-columns:minmax(120px,1fr) 4fr;gap:16px;padding:6px 0}
+.leaderboard-variable-set dt{color:var(--studio-reference-element)}
+.leaderboard-variable-set dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
