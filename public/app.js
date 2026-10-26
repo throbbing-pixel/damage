@@ -246,6 +246,17 @@ function renderAssets() {
   if ($('asset-grid')._markup !== gridMarkup) { $('asset-grid').innerHTML = gridMarkup; $('asset-grid')._markup = gridMarkup; }
 }
 
+function openAssetPreview(asset, url) {
+  if (!asset || !url) return;
+  $('asset-preview-title').textContent = asset.name || 'Asset preview';
+  $('asset-preview-media').innerHTML = asset.mime?.startsWith('image/') ? `<img src="${escape(url)}" alt="${escape(asset.name)}">` : asset.mime?.startsWith('video/') ? `<video src="${escape(url)}" controls playsinline></video>` : `<audio src="${escape(url)}" controls></audio>`;
+  $('asset-preview-dialog').showModal();
+}
+function updateAssetCardSelection() {
+  document.querySelectorAll('#asset-grid [data-asset], #asset-grid [data-human-asset]').forEach(card=>card.classList.toggle('selected',card.dataset.asset===selected || card.dataset.humanAsset===selectedHumanAsset));
+  const asset=previewAsset();$('hide-asset').disabled=!asset;
+  $('hide-asset').textContent=asset&&(asset.human?project?.hiddenHumanAssets?.includes(asset.id):asset.hidden)?'Unhide':'Hide';
+}
 function previewAsset() {
   if (selectedHumanAsset) {
     const human = libraryAssets.find(a => a.id === selectedHumanAsset);
@@ -1391,7 +1402,11 @@ function setupElementLibrary() {
     if (e.target.closest('input, button, [data-hint]')) return;
     const tile = e.target.closest('[data-alias]');
     const alias = tile && project?.draft.assetAliases[tile.dataset.alias];
-    if (alias?.source !== 'element') return;
+    if (alias && alias.source !== 'element') {
+      const source=bindingSource(alias);
+      return openAssetPreview({name:source.name,mime:({image:'image/png',video:'video/mp4',audio:'audio/wav'})[String(source.mediaType).toLowerCase()]},sourcePreview(source));
+    }
+    if (!alias) return;
     if (workspaceMode === 'assets' && elementEditorOpen && editorElement?.id === alias.elementId) {
       await flushElementSave(); await flushOwnedSections();
       showWorkspace('composer'); return;
@@ -1830,11 +1845,16 @@ async function start() {
  $('search').oninput = renderAssets;
   $('asset-grid').onclick = safe(async e => {
     if (e.target.closest('[data-load-more-assets]')) { libraryVisibleLimit += 48; renderAssets(); return; }
-    const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selected = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); return; }
+    const human = e.target.closest('[data-human-asset]'); if (human) { selectedHumanAsset = human.dataset.humanAsset; selected = null; selectedElement = null; updateAssetCardSelection(); renderPreview(); updateElementSelection(); return; }
     const asset = e.target.closest('[data-asset]'), shot = e.target.closest('[data-shot]');
-    if (asset) { selected = asset.dataset.asset; selectedHumanAsset = null; selectedElement = null; renderAssets(); renderPreview(); updateElementSelection(); }
+    if (asset) { selected = asset.dataset.asset; selectedHumanAsset = null; selectedElement = null; updateAssetCardSelection(); renderPreview(); updateElementSelection(); }
     if (shot) { const draft = project.shots.find(s => s.id === shot.dataset.shot); await requestHistory(draft); }
   });
+  $('asset-grid').ondblclick=e=>{
+    if (!e.target.closest('[data-asset], [data-human-asset]')) return;
+    const asset=previewAsset();openAssetPreview(asset,asset?.human?asset.preview:asset&&assetUrl(asset));
+  };
+  $('asset-preview-dialog').addEventListener('close',()=>{$('asset-preview-media').innerHTML='';});
   let importHumanSelection = new Set(), importHumanProject = null;
   function updateHumanImportSelection() {
     $('library-selection-count').textContent = `${importHumanSelection.size} selected`;
