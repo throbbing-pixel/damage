@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newerSavedPrompt, preferredPromptSnapshot, openSavedPromptRecord, reconcilePromptRecord } from '../public/prompt-drafts.mjs';
+import { newerSavedPrompt, preferredPromptSnapshot, openSavedPromptRecord, reconcilePromptRecord, savedInputsDiffer } from '../public/prompt-drafts.mjs';
 import { fingerprint } from '../public/prompt-state.mjs';
 const draft = version => ({title:'Singer C#4',promptId:'prompt',sections:[{id:'section',title:'Sing',text:'Version '+version}],assetAliases:[],variables:[],templateSource:{templateId:'template',versionId:'version-'+version,version,name:'Singer'}});
 const prompt = {id:'prompt',name:'Singer C#4',updatedAt:'2026-10-16T01:00:00Z',draft:draft(6)};
@@ -109,4 +109,15 @@ test('saved prompt names override stale cached titles without losing dirty conte
 test('newer saved variable and guide changes refresh clean drafts but preserve dirty drafts',()=>{
  const saved={...prompt,draftUpdatedAt:'2026-10-27',draft:{...draft(6),variables:[{name:'note',value:'A#4'}]}};
  const record={draft:draft(6),updatedAt:'2026-10-26',dirty:false};assert.equal(reconcilePromptRecord(record,saved).draft.variables[0].value,'A#4');assert.equal(reconcilePromptRecord({...record,dirty:true},saved).draft.variables.length,0);
+});
+
+test('saved section edits initialize clean blank browser drafts while preserving local edits and explicit history',()=>{
+ const saved={...prompt,draftUpdatedAt:'2026-10-27',draft:{...draft(6),templateSource:undefined}};
+ const blank={draft:{...saved.draft,sections:[]},updatedAt:'2026-10-26',dirty:false};
+ assert.deepEqual(reconcilePromptRecord(blank,saved).draft.sections,saved.draft.sections);
+ assert.equal(reconcilePromptRecord({...blank,dirty:true},saved).draft.sections.length,0);
+ assert.equal(reconcilePromptRecord({...blank,explicitHistory:true},saved).draft.sections.length,0);
+ const current={...blank,draft:saved.draft};assert.equal(reconcilePromptRecord(current,saved),current);
+ assert.equal(savedInputsDiffer(saved,blank.draft,fingerprint(saved.draft)),false);
+ assert.equal(savedInputsDiffer(saved,blank.draft,fingerprint(blank.draft)),true);
 });

@@ -19,11 +19,11 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-origin').hidden = !source;
     $('template-origin').textContent = source ? `Template: ${source.name} · v${source.version}` : '';
     const { project, record } = context(), prompt = project?.prompts?.find(p => p.id === record?.promptId);
-    const newer = savedTemplateDiffers(prompt, d) || savedInputsDiffer(prompt,d), previous = record?.savedDraftBackups?.at(-1);
+    const newer = savedTemplateDiffers(prompt, d) || savedInputsDiffer(prompt,d,record?.baseline), previous = record?.savedDraftBackups?.at(-1);
     $('saved-prompt-status').hidden = !newer && !previous;
     $('saved-prompt-message').textContent = newer ? 'The saved prompt has updated content or inputs. Your local draft has been preserved.' : previous ? 'Latest saved prompt loaded. Your previous local draft is preserved.' : '';
     $('open-latest-saved-prompt').hidden = !newer;
-    $('open-latest-saved-prompt').textContent = newer ? `Open latest saved · v${prompt.draft.templateSource.version}` : 'Open latest saved';
+    $('open-latest-saved-prompt').textContent = newer && prompt.draft.templateSource ? `Open latest saved · v${prompt.draft.templateSource.version}` : 'Open latest saved';
     $('open-previous-local-draft').hidden = newer || !previous;
     clearTimeout(timer); timer = setTimeout(detect, 650);
   }

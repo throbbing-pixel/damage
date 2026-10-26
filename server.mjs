@@ -643,11 +643,23 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           await store.save(project); return json(res, prompt);
         }
         if (req.method === 'PATCH' && parts[4]) {
-          const prompt = project.prompts.find(p => p.id === parts[4]); assert(prompt, 'Named prompt not found.', 404);
-          const { name, variables, expectedVariables, assetAliases, expectedAssetAliases } = await jsonBody(req);
+          const prompt = project.prompts.find(p => p.id === parts[4] && !p.deletedAt); assert(prompt, 'Named prompt not found.', 404);
+          const { name, variables, expectedVariables, assetAliases, expectedAssetAliases, draft: inputDraft, expectedDraft } = await jsonBody(req);
+          assert(inputDraft === undefined || (variables === undefined && assetAliases === undefined), 'Update a complete draft or individual inputs, not both.');
           assert(assetAliases === undefined || variables !== undefined, 'Reference updates must include the prompt variables.');
-          assert(name !== undefined || variables !== undefined, 'Provide a prompt name or variables.');
+          assert(name !== undefined || variables !== undefined || inputDraft !== undefined, 'Provide a prompt name, variables or draft.');
           if (name !== undefined) assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
+          if (inputDraft !== undefined) {
+            assert(inputDraft && typeof inputDraft === 'object' && !Array.isArray(inputDraft), 'Provide a complete prompt draft.');
+            assert(JSON.stringify(expectedDraft) === JSON.stringify(prompt.draft ?? null), 'Prompt content changed. Read the prompt again before updating.', 409);
+            const draft = validateDraft({ ...inputDraft, title: name?.trim() || prompt.name, promptId: prompt.id });
+            draft.promptId = prompt.id;
+            if (prompt.draft) {
+              project.promptRevisions ||= [];
+              project.promptRevisions.push({ id: randomUUID(), promptId: prompt.id, createdAt: new Date().toISOString(), reason: 'draft-update', draft: structuredClone(prompt.draft) });
+            }
+            prompt.draft = draft; prompt.draftUpdatedAt = new Date().toISOString();
+          }
           if (variables !== undefined) {
             assert(prompt.draft, 'This prompt has no saved draft.');
             assert(JSON.stringify(expectedVariables) === JSON.stringify(prompt.draft.variables || []), 'Variables changed. Read the prompt again before updating.', 409);

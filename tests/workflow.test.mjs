@@ -806,3 +806,21 @@ test('saved prompt variables and reference guides can change together with concu
  assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{...input,expectedAssetAliases:[]})).status,409);
  const response=await request(base+'/prompts/'+prompt.id,'PATCH',input);assert.equal(response.status,200);const saved=await response.json();assert.equal(saved.draft.variables[0].value,'A#4');assert.equal(saved.draft.assetAliases[0].assetId,'new');assert.equal(saved.draft.title,'A#4 — Luca');assert.deepEqual(saved.draft.templateSource,prompt.draft.templateSource);
 });
+
+test('agent draft updates initialize named prompts and retain revisions without touching history or templates',async t=>{
+ const {request,root}=await serverFixture(t);const p=await(await request('/api/projects','POST',{name:'Controlled test'})).json(),base=`/api/projects/${p.id}`;
+ const prompt=await(await request(base+'/prompts','POST',{name:'Audio test'})).json();
+ const draft={...defaultDraft(),title:'Wrong title',promptId:'00000000-0000-0000-0000-000000000000',referenceMode:'asset-aliases',sections:[{id:'test',title:'Performance',text:'Sing ah.'}],variables:[{name:'note',type:'text',required:true,value:'B4'}]};
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft})).status,409);
+ const initialized=await request(base+'/prompts/'+prompt.id,'PATCH',{draft,expectedDraft:null});assert.equal(initialized.status,200);const saved=await initialized.json();
+ assert.equal(saved.draft.promptId,prompt.id);assert.equal(saved.draft.title,prompt.name);assert(saved.draftUpdatedAt);
+ const store=new Store(root),stored=await store.get(p.id);stored.jobs=[{id:'take',status:'succeeded',draft:structuredClone(saved.draft)}];stored.templates=[{id:'template',draft:structuredClone(saved.draft)}];await store.save(stored);
+ const changed={...saved.draft,sections:[{id:'test',title:'Performance',text:'Sing a sustained ah.'}]};
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:null})).status,409);
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:saved.draft,variables:[]})).status,400);
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:{...changed,duration:0},expectedDraft:saved.draft})).status,400);
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:saved.draft})).status,200);
+ const updated=await store.get(p.id);assert.deepEqual(updated.jobs,stored.jobs);assert.deepEqual(updated.templates,stored.templates);assert.deepEqual(updated.promptRevisions[0].draft,saved.draft);assert.equal(updated.promptRevisions[0].reason,'draft-update');
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:saved.draft})).status,409);
+ await request(base+'/prompts/'+prompt.id,'DELETE');assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:changed})).status,404);
+});
