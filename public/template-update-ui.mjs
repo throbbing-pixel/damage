@@ -61,7 +61,9 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
         const conflictSummary = remaining ? `${remaining} unresolved content conflict${remaining === 1 ? '' : 's'}` : item.conflicts.length ? `${item.conflicts.length} resolved content conflict${item.conflicts.length === 1 ? '' : 's'}` : '0 content conflicts';
         detail.innerHTML = `<p class="hint">${item.changes.length} change${item.changes.length === 1 ? '' : 's'} · ${conflictSummary}</p>` + item.changes.map(c => {
           const key = item.promptId + ':' + c.key;
-          return `<details data-change-key="${esc(key)}" ${c.conflict || expanded.has(key) ? 'open' : ''}><summary>${esc(c.label)}${c.conflict ? ' · Edited independently' : ''}</summary><div class="template-update-diff"><div><small>Current</small><pre>${esc(display(c.before))}</pre></div><div><small>Template revision</small><pre>${esc(display(c.incoming === undefined ? c.after : c.incoming))}</pre></div></div>${c.conflict ? `<label>Resolve this change<select data-conflict="${esc(c.key)}"><option value="">Choose…</option><option value="keep" ${item.conflicts.find(x => x.key === c.key)?.choice === 'keep' ? 'selected' : ''}>Keep prompt edit</option><option value="template" ${item.conflicts.find(x => x.key === c.key)?.choice === 'template' ? 'selected' : ''}>Use template revision</option></select></label>` : ''}</details>`;
+          const chosen = item.conflicts.find(x => x.key === c.key)?.choice;
+          const option = (value, label, text) => `<div ${c.conflict ? `role="button" tabindex="0" data-conflict-option="${value}" aria-label="${label}" aria-pressed="${chosen===value}" class="conflict-option"` : ''}><small>${label}</small><pre>${esc(display(text))}</pre></div>`;
+          return `<details data-change-key="${esc(key)}" ${c.conflict || expanded.has(key) ? 'open' : ''}><summary>${esc(c.label)}${c.conflict ? ' · Edited independently' : ''}</summary><div class="template-update-diff">${option('keep','Current',c.before)}${option('template','Template revision',c.incoming === undefined ? c.after : c.incoming)}</div>${c.conflict ? `<label>Resolve this change<select data-conflict="${esc(c.key)}"><option value="">Choose…</option><option value="keep" ${item.conflicts.find(x => x.key === c.key)?.choice === 'keep' ? 'selected' : ''}>Keep prompt edit</option><option value="template" ${item.conflicts.find(x => x.key === c.key)?.choice === 'template' ? 'selected' : ''}>Use template revision</option></select></label>` : ''}</details>`;
         }).join('') + `<details><summary>Resulting prompt</summary><pre>${esc(item.expandedPrompt)}</pre></details>`;
       }
       for (const item of preview.skipped || []) {
@@ -98,6 +100,16 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
       $('template-history-dialog').close(); $('template-dialog').close();
     };
     $('template-update-dialog').addEventListener('close', () => { requestId++; });
+    $('template-update-list').onclick = event => {
+      const option = event.target.closest('[data-conflict-option]'); if (!option) return;
+      const field = option.closest('details').querySelector('[data-conflict]'); if (!field) return;
+      for (const sibling of option.parentElement.querySelectorAll('[data-conflict-option]')) sibling.setAttribute('aria-pressed',String(sibling===option));
+      field.value = option.dataset.conflictOption;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    $('template-update-list').onkeydown = event => {
+      if (event.target.matches('[data-conflict-option]') && ['Enter',' '].includes(event.key)) { event.preventDefault(); event.target.click(); }
+    };
     $('template-update-list').onchange = event => {
       const field = event.target.closest('[data-conflict]');
       if (field) {
