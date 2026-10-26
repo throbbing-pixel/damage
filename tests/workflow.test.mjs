@@ -776,3 +776,16 @@ test('agent variable edits preserve previous prompt state and reject stale input
  const saved=await(await request(base)).json();assert.equal(saved.prompts[0].draft.variables[0].value,'Steady voice');assert.equal(saved.promptRevisions[0].draft.variables[0].value,'Old voice');assert.equal(saved.jobs.length,0);
  assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{variables:changed,expectedVariables:prompt.draft.variables})).status,409);
 });
+
+test('duplicate prompt copies dirty inputs and template ancestry without generation history',async t=>{
+ const {request,root}=await serverFixture(t);const p=await(await request('/api/projects','POST',{name:'Copies'})).json(),base=`/api/projects/${p.id}`;
+ const template=await(await request(base+'/templates','POST',{name:'Voice',draft:{...defaultDraft(),prompt:'Sing {note}',variables:[{name:'note',type:'text',required:true,value:'C4'}]},referenceInputs:[]})).json();
+ const source=await(await request(base+'/prompts','POST',{name:'Singer',templateVersionId:template.id,values:{note:'C4'}})).json();
+ const store=new Store(root),stored=await store.get(p.id);stored.jobs=[{id:'original-take',assetId:'original-video',status:'succeeded',draft:structuredClone(source.draft)}];await store.save(stored);
+ const dirty={...source.draft,sections:[{id:'dirty',title:'Performance',text:'Unsaved edits'}]};
+ const response=await request(base+'/prompts/'+source.id+'/duplicate','POST',{draft:dirty});assert.equal(response.status,201);const copy=await response.json();
+ assert.notEqual(copy.id,source.id);assert.equal(copy.name,'Singer — copy');assert.equal(copy.draft.promptId,copy.id);assert.deepEqual(copy.draft.templateSource,source.draft.templateSource);assert.deepEqual(copy.draft.variables,source.draft.variables);assert.deepEqual(copy.draft.sections,dirty.sections);
+ const second=await(await request(base+'/prompts/'+source.id+'/duplicate','POST',{})).json();assert.equal(second.name,'Singer — copy 2');
+ const project=await(await request(base)).json();assert.deepEqual(project.prompts.find(p=>p.id===source.id),source);assert.deepEqual(project.jobs,stored.jobs);assert.equal(project.jobs.filter(j=>j.draft.promptId===copy.id).length,0);
+ const blank=await(await request(base+'/prompts','POST',{name:'Blank'})).json();assert.equal((await request(base+'/prompts/'+blank.id+'/duplicate','POST',{})).status,201);
+});

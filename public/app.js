@@ -1484,6 +1484,32 @@ async function start() {
       }
       storeWindowDraft(); renderDraftList();
   });
+  const promptMenu=$('prompt-context-menu'); let duplicateSource=null;
+  const closePromptMenu=()=>{promptMenu.hidden=true;};
+  $('draft-list').oncontextmenu=e=>{
+    const button=e.target.closest('.draft-button');if(!button)return;
+    const record=button.dataset.draft?draftBook.find(d=>d.id===button.dataset.draft):null;
+    const id=record?.promptId || button.dataset.prompt;
+    if(!id)return;
+    e.preventDefault();duplicateSource={projectId:project.id,promptId:id,recordId:record?.id};
+    promptMenu.hidden=false;
+    promptMenu.style.left=Math.max(6,Math.min(e.clientX,innerWidth-promptMenu.offsetWidth-6))+'px';
+    promptMenu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-promptMenu.offsetHeight-6))+'px';
+    $('duplicate-prompt').focus();
+  };
+  document.addEventListener('pointerdown',e=>{if(!promptMenu.contains(e.target))closePromptMenu();},{capture:true});
+  document.addEventListener('scroll',closePromptMenu,{capture:true,passive:true});
+  window.addEventListener('resize',closePromptMenu);
+  document.addEventListener('keydown',e=>{if(!promptMenu.hidden&&['Escape','Tab'].includes(e.key))closePromptMenu();});
+  $('duplicate-prompt').onclick=safe(async()=>{
+    const source=duplicateSource;closePromptMenu();if(!source||source.projectId!==project?.id)return;
+    const original=project.prompts.find(p=>p.id===source.promptId);if(!original)return;
+    const record=draftBook.find(d=>d.id===source.recordId);
+    const draft=record?.id===activeDraft?.id?readDraft():record?.draft || generationPromptDraft(original);
+    const copy=await api(projectUrl('/prompts/'+original.id+'/duplicate'),'POST',{draft});
+    if(project?.id!==source.projectId)return;
+    project.prompts.push(copy);await selectPrompt(copy.id);toast('Prompt duplicated. Generation history starts empty.');
+  });
   $('draft-list').onclick = safe(async e => {
     const b = e.target.closest('[data-draft]');
     if (b) { await persistDraft(); activateDraft(draftBook.find(d => d.id === b.dataset.draft), lastPromptWorkspace); }

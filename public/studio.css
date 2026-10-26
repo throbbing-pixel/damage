@@ -617,3 +617,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .leaderboard-variable-set dl>div{display:grid;grid-template-columns:minmax(120px,1fr) 4fr;gap:16px;padding:6px 0}
 .leaderboard-variable-set dt{color:var(--studio-reference-element)}
 .leaderboard-variable-set dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#prompt-context-menu{position:fixed;z-index:2000;min-width:170px;padding:5px;background:var(--studio-surface);border:1px solid var(--studio-border);box-shadow:0 8px 24px #0006}
+#prompt-context-menu button{width:100%;text-align:left;border:0;background:transparent}
+#prompt-context-menu button:hover,#prompt-context-menu button:focus{background:var(--studio-surface-hover)}

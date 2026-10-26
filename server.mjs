@@ -24,7 +24,7 @@ import { EntityStore } from './lib/entities.mjs';
 import { listHumanAssets } from './lib/library.mjs';
 import { VideoHosting } from './lib/video-hosting.mjs';
 import { checkDropbox } from './lib/dropbox.mjs';
-import { assert, providers, validateDraft, createPayload } from './lib/domain.mjs';
+import { assert, providers, defaultDraft, validateDraft, createPayload } from './lib/domain.mjs';
 import { DAMAGE_HOST, DAMAGE_PORT, DAMAGE_URL, DAMAGE_INSTANCE } from './lib/identity.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -603,6 +603,19 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'prompts') {
         project.prompts ||= [];
+        if (req.method === 'POST' && parts.length === 6 && parts[5] === 'duplicate') {
+          const source = project.prompts.find(p => p.id === parts[4] && !p.deletedAt);
+          assert(source, 'Prompt not found.', 404);
+          const input = await jsonBody(req);
+          const original = input.draft || source.draft || project.jobs.find(j => j.draft?.promptId === source.id)?.draft;
+          const id = randomUUID(); let number = 1, name;
+          do { const suffix = number===1 ? ' — copy' : ` — copy ${number}`; name = source.name.slice(0,160-suffix.length)+suffix; number++; }
+          while (project.prompts.some(p=>!p.deletedAt&&p.name===name));
+          const draft = validateDraft({ ...(original || defaultDraft()), promptId:id, title:name });
+          draft.promptId = id;
+          const prompt = { id, name, draft, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString() };
+          project.prompts.push(prompt); await store.save(project); return json(res,prompt,201);
+        }
         if (req.method === 'POST' && parts.length === 4) {
           const { name, templateVersionId, values, references = {} } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a prompt name (up to 160 characters).');
