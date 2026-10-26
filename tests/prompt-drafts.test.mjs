@@ -97,3 +97,11 @@ test('word diff highlights changed words and preserves exact source text', async
   assert.deepEqual(result.after.filter(s => s.changed).map(s => s.text), ['clearly', 'D4']);
   assert.deepEqual(highlightTextDiff('Same', 'Same').after, [{text:'Same',changed:false}]);
 });
+test('saved prompt names override stale cached titles without losing dirty content',()=>{
+ const renamed={...prompt,name:'C#4 — Marek'};
+ const record={draft:draft(6),dirty:true,baseline:'original',explicitHistory:false};record.draft.sections[0].text='Unsaved text';
+ const next=reconcilePromptRecord(record,renamed);
+ assert.equal(next.draft.title,renamed.name);assert.equal(next.draft.sections[0].text,'Unsaved text');assert.equal(next.dirty,true);assert.equal(next.baseline,'original');assert.equal(record.draft.title,'Singer C#4');
+ assert.equal(preferredPromptSnapshot(renamed,[]).draft.title,renamed.name);
+ const historical={...record,explicitHistory:true};assert.equal(reconcilePromptRecord(historical,renamed).draft.title,'Singer C#4');
+});
