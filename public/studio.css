@@ -635,3 +635,11 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #generation-prompt-checklist{max-height:220px;overflow-y:auto;border:1px solid var(--studio-border);padding:8px;margin:10px 0}
 #generation-prompt-checklist label{display:flex;align-items:center;gap:8px;margin:0;padding:6px 4px;font-size:12px}
 #generation-prompt-checklist input{width:auto;margin:0;flex:none}
+
+#generation-prompt-checklist{display:block;text-align:left}
+#generation-prompt-checklist[hidden]{display:none}
+#generation-prompt-checklist label{display:grid;grid-template-columns:16px minmax(0,1fr);width:100%;box-sizing:border-box;justify-content:start;justify-items:start;text-align:left;gap:10px;min-height:32px}
+#generation-prompt-checklist label span{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#generation-prompt-checklist input{justify-self:start;align-self:center;width:14px;height:14px}
+#generation-scope-warning>span{display:block;line-height:1.6}
+.generation-selection-number{display:inline-block;width:3ch;text-align:right;font-variant-numeric:tabular-nums;font-weight:inherit}

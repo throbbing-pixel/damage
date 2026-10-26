@@ -590,7 +590,7 @@ function renderGenerationScope(reset = false) {
   const listKey=JSON.stringify([project?.id,active.map(p=>[p.id,p.name])]);
   if(reset||checklist.dataset.key!==listKey){
     checklist.dataset.key=listKey;
-    checklist.innerHTML=active.map(p=>`<label><input type="checkbox" data-generation-prompt="${p.id}" ${generationExcludedPrompts.has(p.id)?'':'checked'}>${escape(p.name)}</label>`).join('');
+    checklist.innerHTML=active.map(p=>`<label><input type="checkbox" data-generation-prompt="${p.id}" ${generationExcludedPrompts.has(p.id)?'':'checked'}><span>${escape(p.name)}</span></label>`).join('');
   }
   checklist.querySelectorAll('input').forEach(box=>box.disabled=generating);
   const targets=active.filter(p=>!generationExcludedPrompts.has(p.id));
@@ -598,7 +598,7 @@ function renderGenerationScope(reset = false) {
   if(all)$('generation-count').value='1';
   $('generation-count').disabled=all||generating;
   $('generation-scope-warning').hidden=!all;
-  $('generation-scope-warning').textContent=`Warning: this will run ${targets.length===active.length?'all active':'the selected active'} prompts (${targets.length} of ${active.length}). One request per prompt.`;
+  $('generation-scope-warning').innerHTML=`<span>Warning: this will run the checked prompts.</span><span><b class="generation-selection-number">${targets.length}</b> of <b class="generation-selection-number">${active.length}</b> active prompts selected.</span><span>One request per selected prompt.</span>`;
   $('generation-retry-count').disabled=!$('generation-retry-errors').checked||generating;
   $('generation-retry-hint').hidden=!$('generation-retry-errors').checked;
   return {all,active,targets,selected:select.value};
