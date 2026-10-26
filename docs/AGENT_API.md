@@ -189,3 +189,6 @@ To edit saved prompt variables without changing template text or media, PATCH `/
 
 
 Right-click a prompt in the sidebar and choose **Duplicate prompt** to copy its current local content, variables, reference bindings and template ancestry into a new active prompt. The original and all generation history remain unchanged. The duplicate receives a new prompt ID and a unique “— copy” name. Agents can POST `{draft?: CURRENT_DRAFT}` to `/api/projects/{projectId}/prompts/{promptId}/duplicate`; omitting the override uses the saved draft, latest recorded take, or an empty draft. It never runs a generation or creates a template version.
+
+
+In Generate Video, **Run all prompts** displays all active prompts checked by default. Uncheck prompts to exclude them; previews, request counts and submissions use only checked prompts. Empty selection cannot generate. The server's all-active batch plan accepts optional `selectedPromptIds` containing a nonempty unique subset of active IDs, while `promptIds` still records the complete active scope for stale-selection validation. One initial request per selected prompt remains enforced. Omitting `selectedPromptIds` keeps the existing all-active behavior.

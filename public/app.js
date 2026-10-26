@@ -570,7 +570,9 @@ function generationPromptDraft(prompt) {
   const source = record ? reconcilePromptRecord(record,prompt).draft : preferredPromptSnapshot(prompt,project.jobs).draft;
   return source ? {...structuredClone(source),promptId:prompt.id,title:prompt.name} : null;
 }
+let generationExcludedPrompts = new Set();
 function renderGenerationScope(reset = false) {
+  if(reset)generationExcludedPrompts.clear();
   const select=$('generation-prompt'),active=(project?.prompts||[]).filter(isActivePrompt);
   const selected=reset ? activeDraft?.promptId || 'current-draft' : select.value;
   const options=[...active];
@@ -583,21 +585,31 @@ function renderGenerationScope(reset = false) {
     select.value=[...select.options].some(o=>o.value===selected)?selected:current?.id||'current-draft';
   }
   const all=$('generation-all-prompts').checked;
+  const checklist=$('generation-prompt-checklist');
+  checklist.hidden=!all;
+  const listKey=JSON.stringify([project?.id,active.map(p=>[p.id,p.name])]);
+  if(reset||checklist.dataset.key!==listKey){
+    checklist.dataset.key=listKey;
+    checklist.innerHTML=active.map(p=>`<label><input type="checkbox" data-generation-prompt="${p.id}" ${generationExcludedPrompts.has(p.id)?'':'checked'}>${escape(p.name)}</label>`).join('');
+  }
+  checklist.querySelectorAll('input').forEach(box=>box.disabled=generating);
+  const targets=active.filter(p=>!generationExcludedPrompts.has(p.id));
   select.disabled=all||generating;
   if(all)$('generation-count').value='1';
   $('generation-count').disabled=all||generating;
   $('generation-scope-warning').hidden=!all;
-  $('generation-scope-warning').textContent=`Warning: this will run all active prompts (${active.length}). One request per prompt.`;
+  $('generation-scope-warning').textContent=`Warning: this will run ${targets.length===active.length?'all active':'the selected active'} prompts (${targets.length} of ${active.length}). One request per prompt.`;
   $('generation-retry-count').disabled=!$('generation-retry-errors').checked||generating;
   $('generation-retry-hint').hidden=!$('generation-retry-errors').checked;
-  return {all,active,selected:select.value};
+  return {all,active,targets,selected:select.value};
 }
 let generationPreviewKey = '', generationPreviewRequest = 0;
 async function renderGenerationPreview() {
   if (!$('generation-preview').open || !$('generation-dialog').open || !project) return;
   const scope = renderGenerationScope(), draft = readDraft();
   const settings = Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
-  const targets = scope.all ? scope.active : (project.prompts || []).filter(p=>p.id===scope.selected);
+  const targets = scope.all ? scope.targets : (project.prompts || []).filter(p=>p.id===scope.selected);
+  if(scope.all&&!targets.length){$('generation-preview-content').textContent='Select at least one prompt to preview.';generationPreviewRequest++;generationPreviewKey='';return;}
   const drafts = targets.length ? targets.map(p=>({...generationPromptDraft(p),...settings})) : [draft];
   const key = JSON.stringify([project.id,drafts]);
   if (key === generationPreviewKey) return;
@@ -619,16 +631,16 @@ function renderGenerate() {
   const scope=renderGenerationScope();
   const selectedPrompt=(project?.prompts||[]).find(p=>p.id===scope.selected);
   const selectedDraft=selectedPrompt ? generationPromptDraft(selectedPrompt) : project?.draft;
-  const ready=scope.all ? scope.active.length>0 : Boolean(selectedDraft?.prompt?.trim()||selectedDraft?.sections?.some(s=>s.text.trim()));
+  const ready=scope.all ? scope.targets.length>0 : Boolean(selectedDraft?.prompt?.trim()||selectedDraft?.sections?.some(s=>s.text.trim()));
   $('generate').disabled = !project || generating || (!ready && !scope.active.length);
   $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
   const retries=$('generation-retry-errors').checked?Number($('generation-retry-count').value):0;
   const invalidRetries=$('generation-retry-errors').checked&&(!Number.isInteger(retries)||retries<1||retries>5);
   $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries;
-  const initial=scope.all?scope.active.length:Number($('generation-count').value);
+  const initial=scope.all?scope.targets.length:Number($('generation-count').value);
   $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
   const count = Number($('generation-count').value);
-  $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.active.length} videos` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
+  $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.targets.length} video${scope.targets.length===1?'':'s'}` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
   $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' ? 'Each request is billed separately. Higgsfield controls variation automatically; seed selection is unavailable.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
@@ -1928,6 +1940,7 @@ async function start() {
   $('generation-count').onchange = renderGenerate;
   $('generation-prompt').onchange=renderGenerate;
   $('generation-all-prompts').onchange=renderGenerate;
+  $('generation-prompt-checklist').onchange=e=>{const id=e.target.dataset.generationPrompt;if(!id)return;e.target.checked?generationExcludedPrompts.delete(id):generationExcludedPrompts.add(id);renderGenerate();};
   $('generation-retry-errors').onchange=renderGenerate;
   $('generation-retry-count').oninput=renderGenerate;
   $('generation-preview').ontoggle = () => { generationPreviewKey = ''; void renderGenerationPreview(); };
@@ -1940,9 +1953,9 @@ async function start() {
       await persistDraft();
       if(project.id!==id||activeDraft!==record)throw new Error('The selected prompt changed. Reopen Generate video.');
       const revision=draftRevision,scope=renderGenerationScope(),selected=(project.prompts||[]).find(p=>p.id===scope.selected),draft=readDraft();
-      const targets=scope.all?scope.active:selected?[selected]:[];
+      const targets=scope.all?scope.targets:selected?[selected]:[];
       const settings=Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
-      const input={draft,count:Number($('generation-count').value),allActive:scope.all,...(scope.all?{promptIds:targets.map(p=>p.id)}:selected?{promptId:selected.id}:{}),drafts:targets.map(p=>({promptId:p.id,draft:generationPromptDraft(p)})),settings,retryOnError:$('generation-retry-errors').checked,maxRetries:$('generation-retry-errors').checked?Number($('generation-retry-count').value):0};
+      const input={draft,count:Number($('generation-count').value),allActive:scope.all,...(scope.all?{promptIds:scope.active.map(p=>p.id),selectedPromptIds:targets.map(p=>p.id)}:selected?{promptId:selected.id}:{}),drafts:targets.map(p=>({promptId:p.id,draft:generationPromptDraft(p)})),settings,retryOnError:$('generation-retry-errors').checked,maxRetries:$('generation-retry-errors').checked?Number($('generation-retry-count').value):0};
       const {jobs}=await api(projectUrl('/job-batches',id),'POST',input);
       const job=jobs.find(j=>j.draft.promptId===(record.promptId||null));
       if(job&&project.id===id&&activeDraft===record&&draftRevision===revision){activeDraft.history=true;activeDraft.baseline=fingerprint(notebookDraft(job.draft));loadDraft(job.draft);await persistDraft();}

@@ -84,3 +84,11 @@ test('automatic retry monitoring resumes queued provider jobs after a server res
  await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs.length===2&&p.jobs.every(j=>j.status==='failed');});
  await new Promise(r=>setTimeout(r,60));assert.equal(submissions,2);assert.equal((await f.store.get(f.p.id)).jobs.length,2);
 });
+test('all-active scope accepts checked subset and rejects empty, duplicate or inactive selections',()=>{
+ const p=projectFixture(),active=p.prompts.slice(0,12),selected=active.slice(0,2).map(p=>p.id);
+ const input={allActive:true,count:1,promptIds:active.map(p=>p.id),selectedPromptIds:selected};
+ const plan=generationBatchPlan(p,input);assert.equal(plan.entries.length,2);assert.deepEqual(plan.entries.map(e=>e.draft.promptId),selected);
+ for(const selectedPromptIds of [[],[selected[0],selected[0]],[p.prompts[12].id],['unknown']])assert.throws(()=>generationBatchPlan(p,{...input,selectedPromptIds}));
+ assert.throws(()=>generationBatchPlan(p,{...input,promptIds:selected}),/Active prompts changed/);
+ assert.throws(()=>generationBatchPlan(p,{...input,count:2}),/one request/);
+});
