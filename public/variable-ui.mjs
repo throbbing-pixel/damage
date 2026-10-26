@@ -1,5 +1,5 @@
 import { composeNotebookSections } from './prompt-state.mjs';
-import { captureTemplateSource, savedTemplateDiffers, templateContentChanges, templateTextDiff, highlightTextDiff } from './prompt-drafts.mjs';
+import { captureTemplateSource, savedInputsDiffer, savedTemplateDiffers, templateContentChanges, templateTextDiff, highlightTextDiff } from './prompt-drafts.mjs';
 import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
@@ -19,9 +19,9 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-origin').hidden = !source;
     $('template-origin').textContent = source ? `Template: ${source.name} · v${source.version}` : '';
     const { project, record } = context(), prompt = project?.prompts?.find(p => p.id === record?.promptId);
-    const newer = savedTemplateDiffers(prompt, d), previous = record?.savedDraftBackups?.at(-1);
+    const newer = savedTemplateDiffers(prompt, d) || savedInputsDiffer(prompt,d), previous = record?.savedDraftBackups?.at(-1);
     $('saved-prompt-status').hidden = !newer && !previous;
-    $('saved-prompt-message').textContent = newer ? `The saved prompt is v${prompt.draft.templateSource.version}. You’re viewing ${record.explicitHistory ? 'a previous' : 'a local'} v${d.templateSource.version} draft; its content has been preserved.` : previous ? 'Latest saved prompt loaded. Your previous local draft is preserved.' : '';
+    $('saved-prompt-message').textContent = newer ? 'The saved prompt has updated content or inputs. Your local draft has been preserved.' : previous ? 'Latest saved prompt loaded. Your previous local draft is preserved.' : '';
     $('open-latest-saved-prompt').hidden = !newer;
     $('open-latest-saved-prompt').textContent = newer ? `Open latest saved · v${prompt.draft.templateSource.version}` : 'Open latest saved';
     $('open-previous-local-draft').hidden = newer || !previous;

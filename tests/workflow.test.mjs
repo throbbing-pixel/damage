@@ -796,3 +796,13 @@ test('inspected take state persists without marking video watched or changing re
  const job=await r.json();assert(job.inspectedAt);assert.equal(job.inspectedState,JSON.stringify(['failed','','Rejected']));assert.equal(job.watchedAt,undefined);assert.equal(job.overallReview,'fail');
  assert.equal((await store.get(p.id)).jobs[0].inspectedState,job.inspectedState);
 });
+
+test('saved prompt variables and reference guides can change together with concurrency guards',async t=>{
+ const {request}=await serverFixture(t);const p=await(await request('/api/projects','POST',{name:'Note swap'})).json(),base=`/api/projects/${p.id}`;
+ const draft={...defaultDraft(),referenceMode:'asset-aliases',prompt:'Sing {note} using @pitch.',variables:[{name:'note',type:'text',required:true,value:'B4'}],assetAliases:[{id:'pitch',assetId:'old',source:'human',mediaType:'Audio'}]};
+ const template=await(await request(base+'/templates','POST',{name:'Singer',draft,referenceInputs:[]})).json();
+ const prompt=await(await request(base+'/prompts','POST',{name:'B4 — Luca',templateVersionId:template.id,values:{note:'B4'}})).json();
+ const input={name:'A#4 — Luca',variables:prompt.draft.variables.map(v=>({...v,value:'A#4'})),expectedVariables:prompt.draft.variables,assetAliases:[{id:'pitch',assetId:'new',source:'human',mediaType:'Audio'}],expectedAssetAliases:prompt.draft.assetAliases};
+ assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{...input,expectedAssetAliases:[]})).status,409);
+ const response=await request(base+'/prompts/'+prompt.id,'PATCH',input);assert.equal(response.status,200);const saved=await response.json();assert.equal(saved.draft.variables[0].value,'A#4');assert.equal(saved.draft.assetAliases[0].assetId,'new');assert.equal(saved.draft.title,'A#4 — Luca');assert.deepEqual(saved.draft.templateSource,prompt.draft.templateSource);
+});

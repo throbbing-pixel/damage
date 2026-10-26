@@ -26,10 +26,13 @@ export function openSavedPromptRecord(record, prompt) {
   next.updatedAt = prompt.updatedAt || new Date().toISOString();
   return next;
 }
+export function savedInputsDiffer(prompt, draft) {
+  return Boolean(prompt?.draftUpdatedAt && prompt.draft && JSON.stringify([prompt.draft.variables,prompt.draft.assetAliases])!==JSON.stringify([draft?.variables,draft?.assetAliases]));
+}
 export function reconcilePromptRecord(record, prompt) {
   // Edited and explicitly opened history drafts stay intact, with an explicit
   // latest-saved action in the composer. Clean cached drafts can advance safely.
-  let next = savedTemplateDiffers(prompt, record.draft) && !record.dirty && !record.explicitHistory ? openSavedPromptRecord(record, prompt) : record;
+  let next = (savedTemplateDiffers(prompt, record.draft) || (savedInputsDiffer(prompt,record.draft) && prompt.draftUpdatedAt > (record.updatedAt || ''))) && !record.dirty && !record.explicitHistory ? openSavedPromptRecord(record, prompt) : record;
   if (prompt?.name && !next.explicitHistory && next.draft.title !== prompt.name) {
     next = structuredClone(next); next.draft.title = prompt.name;
     if (!next.dirty) next.baseline = fingerprint(next.draft);

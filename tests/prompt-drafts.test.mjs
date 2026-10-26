@@ -105,3 +105,8 @@ test('saved prompt names override stale cached titles without losing dirty conte
  assert.equal(preferredPromptSnapshot(renamed,[]).draft.title,renamed.name);
  const historical={...record,explicitHistory:true};assert.equal(reconcilePromptRecord(historical,renamed).draft.title,'Singer C#4');
 });
+
+test('newer saved variable and guide changes refresh clean drafts but preserve dirty drafts',()=>{
+ const saved={...prompt,draftUpdatedAt:'2026-10-27',draft:{...draft(6),variables:[{name:'note',value:'A#4'}]}};
+ const record={draft:draft(6),updatedAt:'2026-10-26',dirty:false};assert.equal(reconcilePromptRecord(record,saved).draft.variables[0].value,'A#4');assert.equal(reconcilePromptRecord({...record,dirty:true},saved).draft.variables.length,0);
+});
