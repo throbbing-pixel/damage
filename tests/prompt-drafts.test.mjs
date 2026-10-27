@@ -121,3 +121,26 @@ test('saved section edits initialize clean blank browser drafts while preserving
  assert.equal(savedInputsDiffer(saved,blank.draft,fingerprint(saved.draft)),false);
  assert.equal(savedInputsDiffer(saved,blank.draft,fingerprint(blank.draft)),true);
 });
+
+test('large draft books migrate only after durable commit, preserving windows, backups and recovery', async () => {
+  const { createDraftStorage } = await import('../public/prompt-drafts.mjs');
+  const key='damage-drafts:window:project', backup=key+':recovered-before-isolation';
+  const large=JSON.stringify([{draft:{sections:[{text:'x'.repeat(6*1024*1024)}]},dirty:true}]);
+  const legacy={ [key]:large, [backup]:'backup', setting:'keep', getItem(k){return this[k]??null;}, removeItem(k){delete this[k];} };
+  const data=new Map();
+  const store=createDraftStorage(legacy,{entries:async()=>[],put:async(k,v)=>{assert.equal(legacy.getItem(k),v);data.set(k,v);}});
+  await store.init(); assert.equal(legacy[key],undefined); assert.equal(legacy.setting,'keep');
+  assert.equal(store.getItem(key),large);assert.equal(data.get(backup),'backup');
+  const restored=createDraftStorage(legacy,{entries:async()=>[...data],put:async()=>{}});await restored.init();assert.equal(restored.getItem(key),large);
+});
+
+test('draft save failures preserve source and in-memory edits, surface failure, and retry without poisoning the queue', async()=>{
+  const {createDraftStorage}=await import('../public/prompt-drafts.mjs');
+  const key='damage-drafts:w:p'; let fail=true, errors=0, saved=0;
+  const legacy={ [key]:'original',getItem(k){return this[k]??null;},removeItem(k){delete this[k];} };
+  const data=new Map();const backend={entries:async()=>[],put:async(k,v)=>{if(fail)throw new Error('disk full');data.set(k,v);}};
+  const store=createDraftStorage(legacy,backend,()=>errors++,()=>saved++);
+  await assert.rejects(store.init(),/disk full/);assert.equal(legacy[key],'original');
+  store.setItem(key,'new edits');await assert.rejects(store.flush(),/disk full/);assert.equal(errors,1);assert.equal(legacy[key],'original');
+  fail=false;store.setItem(key,'new edits');await store.flush();assert.equal(data.get(key),'new edits');assert.equal(store.getItem(key),'new edits');assert.equal(saved,1);assert.equal(legacy[key],undefined);
+});

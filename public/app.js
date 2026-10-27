@@ -4,7 +4,7 @@ import { isActivePrompt } from '/project-prompts.mjs';
 import { createProjectPromptUI } from '/project-prompt-ui.mjs';
 import { createReviewUI } from '/review-ui.mjs';
 import { setupAssetContextMenu } from '/asset-context-menu.mjs';
-import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord } from '/prompt-drafts.mjs';
+import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord, createDraftStorage, indexedDraftBackend } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
 import { promptNeedsInspection, jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, takeIsDimmed, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
@@ -27,6 +27,7 @@ let draftBook = [], activeDraft = null, pendingHistory = null;
 const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
 sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
+const draftStorage = createDraftStorage(localStorage, indexedDraftBackend(indexedDB), () => { $('save-state').textContent = 'NOT SAVED'; toast('Could not save this draft. Keep this window open and try again.', true); }, () => { $('save-state').textContent = activeDraft?.dirty ? 'DRAFT · KEPT LOCALLY' : 'LOCAL DRAFT'; });
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
 const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promptId: activeDraft?.promptId }), persist: persistDraft, api, toast,
@@ -63,7 +64,7 @@ const variableUI = createVariableUI({ context: () => ({ project, record: activeD
       if (record === activeDraft) loadDraft(record.draft);
     }
   }
-  storeWindowDraft(); localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook)); renderSidebar();
+  storeWindowDraft(); draftStorage.setItem(bookKey(project.id), JSON.stringify(draftBook)); renderSidebar();
 }, openLatestSaved: async () => {
   await persistDraft();
   const prompt = project.prompts.find(p => p.id === activeDraft?.promptId);
@@ -100,8 +101,8 @@ function storeWindowDraft() {
   activeDraft.draft = structuredClone(project.draft);
   activeDraft.updatedAt = new Date().toISOString();
   activeDraft.dirty = fingerprint(activeDraft.draft) !== activeDraft.baseline;
-  localStorage.setItem(bookKey(project.id), JSON.stringify(draftBook));
-  localStorage.setItem(bookKey(project.id) + ':active', activeDraft.id);
+  draftStorage.setItem(bookKey(project.id), JSON.stringify(draftBook));
+  draftStorage.setItem(bookKey(project.id) + ':active', activeDraft.id);
   $('save-state').textContent = activeDraft.dirty ? 'DRAFT · KEPT LOCALLY' : activeDraft.history ? 'GENERATION SNAPSHOT' : 'LOCAL DRAFT';
 }
 function updateDraft() {
@@ -112,7 +113,7 @@ function updateDraft() {
   $('preview-format').textContent = `${$('ratio').value} · ${$('resolution').value}`;
   renderGenerate(); renderDraftList(); renderReferenceHighlights(); updateReferenceStatuses(); variableUI.render(); renderReferenceDock();
 }
-async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); }
+async function persistDraft() { await flushOwnedSections(); await flushElementSave(); await flushOwnedSections(); clearTimeout(saveTimer); storeWindowDraft(); await draftStorage.flush(); }
 function blankDraft(title, promptId) {
   return { ...project.draft, variables: [], reviewCriteria: [], templateSource: undefined, resolvedPrompt: undefined, submittedPrompt: undefined, title, promptId, prompt: '', sections: [{ id: crypto.randomUUID(), title: '', text: '' }], referenceMode: 'asset-aliases', assetAliases: [], references: [], tags: [], entityRefs: [], entitySnapshots: [], referenceRoles: [] };
 }
@@ -164,7 +165,7 @@ function renderDraftList() {
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
 }
 function recoverOtherWindowDraft(promptId) {
-  const recovered = recoverWindowDraft(Object.entries(localStorage), project.id, promptId, bookKey(project.id));
+  const recovered = recoverWindowDraft(draftStorage.entries(), project.id, promptId, bookKey(project.id));
   if (!recovered) return null;
   const record = { ...recovered, id: crypto.randomUUID(), recoveredFrom: { key: recovered.sourceKey, id: recovered.id } };
   delete record.sourceKey;
@@ -873,16 +874,16 @@ async function selectProject(id) {
   if (project) await persistDraft();
   const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; libraryAssets = []; humanError = ''; humanLoading = false; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
   generationSounds.baseline(id, project.jobs || [], project);
-  draftBook = JSON.parse(localStorage.getItem(bookKey(id)) || '[]');
+  draftBook = JSON.parse(draftStorage.getItem(bookKey(id)) || '[]');
   const foreignPromptIds = new Set(projects.filter(p => p.id !== id).flatMap(p => (p.prompts || []).map(prompt => prompt.id)));
   const isolated = draftBook.filter(d => !foreignPromptIds.has(d.promptId));
-  if (isolated.length !== draftBook.length) localStorage.setItem(bookKey(id) + ':recovered-before-isolation', JSON.stringify(draftBook));
+  if (isolated.length !== draftBook.length) draftStorage.setItem(bookKey(id) + ':recovered-before-isolation', JSON.stringify(draftBook));
   draftBook = isolated;
   const firstPrompt = project.prompts.find(isActivePrompt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const snapshot = firstPrompt ? preferredPromptSnapshot(firstPrompt, project.jobs) : {};
   const activeRecords = draftBook.filter(d => project.prompts.some(p => p.id === d.promptId && isActivePrompt(p)));
-  activeDraft = activeRecords.find(d => d.id === localStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
+  activeDraft = activeRecords.find(d => d.id === draftStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
   localStorage.setItem('damage-project', id); activateDraft(activeDraft, lastPromptWorkspace); renderAll(); void loadHumanTray();
@@ -1461,6 +1462,7 @@ function finderTarget(node) {
   return null;
 }
 async function start() {
+  await draftStorage.init();
   setupPitchLeaderboard(() => project);
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   $('open-app-settings').onclick = () => $('app-settings-dialog').showModal();
@@ -2063,6 +2065,6 @@ async function start() {
   window.addEventListener('focus', pollConnection);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollConnection(); });
   setInterval(pollConnection, 5000);
-  window.addEventListener('beforeunload', e => { if ($('save-state').textContent === 'SAVING…' || $('save-state').textContent === 'NOT SAVED') { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (draftStorage.pending || $('save-state').textContent === 'SAVING…' || $('save-state').textContent === 'NOT SAVED') { e.preventDefault(); e.returnValue = ''; } });
 }
 start().catch(e => toast(`Could not open the workspace: ${e.message}`, true));

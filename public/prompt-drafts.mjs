@@ -115,3 +115,66 @@ export function highlightTextDiff(before, after) {
   }
   return { before: left, after: right };
 }
+
+// Large window draft books belong in IndexedDB, not the 5 MB localStorage pool.
+export function indexedDraftBackend(indexedDB) {
+  let opening;
+  const open = () => opening ||= new Promise((resolve, reject) => {
+    const request = indexedDB.open('damage-drafts', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('books');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return {
+    async entries() {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('books', 'readonly'), entries = [];
+        const request = tx.objectStore('books').openCursor();
+        request.onsuccess = () => { const cursor = request.result; if (cursor) { entries.push([cursor.key, cursor.value]); cursor.continue(); } };
+        tx.oncomplete = () => resolve(entries);
+        tx.onabort = tx.onerror = () => reject(tx.error || new Error('Could not read local drafts.'));
+      });
+    },
+    async put(key, value) {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('books', 'readwrite');
+        tx.objectStore('books').put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onabort = tx.onerror = () => reject(tx.error || new Error('Could not save local drafts.'));
+      });
+    }
+  };
+}
+export function createDraftStorage(legacy, backend, onError = () => {}, onSaved = () => {}) {
+  const cache = new Map(); let pending = Promise.resolve(), failures = new Map(), saving = 0;
+  const isDraft = key => key.startsWith('damage-drafts:');
+  return {
+    async init() {
+      for (const entry of await backend.entries()) cache.set(...entry);
+      // Copy every legacy window/project and backup. Remove only after commit,
+      // and never remove a value another still-open tab has since replaced.
+      for (const key of Object.keys(legacy).filter(isDraft)) {
+        const value = legacy.getItem(key); if (value === null) continue;
+        cache.set(key, value);
+        await backend.put(key, value);
+        if (legacy.getItem(key) === value) legacy.removeItem(key);
+      }
+    },
+    getItem(key) { return legacy.getItem(key) ?? cache.get(key) ?? null; },
+    entries() { return [...new Map([...cache, ...Object.entries(legacy).filter(([key]) => isDraft(key))])]; },
+    setItem(key, value) {
+      cache.set(key, value); saving++;
+      const previous = legacy.getItem(key);
+      pending = pending.catch(() => {}).then(() => backend.put(key, value)).then(() => {
+        failures.delete(key);
+        if (previous !== null && legacy.getItem(key) === previous) legacy.removeItem(key);
+        if (--saving === 0 && !failures.size) onSaved();
+      }, error => { saving--; failures.set(key, error); onError(error); });
+      return pending;
+    },
+    async flush() { await pending; if (failures.size) throw failures.values().next().value; },
+    get pending() { return saving > 0; }
+  };
+}
