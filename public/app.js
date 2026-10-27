@@ -186,14 +186,16 @@ async function requestHistory(draft) {
   await persistDraft();
   if (project?.id !== ownerId) return;
   pendingHistory = { projectId: ownerId, draft: snapshot };
-  if (activeDraft?.dirty) $('history-dialog').showModal(); else openHistory();
+  if (activeDraft?.dirty || draftBook.some(record => record.promptId === snapshot.promptId)) $('history-dialog').showModal(); else openHistory();
 }
-function openHistory() {
+function openHistory(discard = false) {
   if (!pendingHistory || project?.id !== pendingHistory.projectId) { pendingHistory = null; $('history-dialog').close(); return; }
   const draft = pendingHistory.draft;
-  const record = newDraftRecord(draft, draft.promptId || activeDraft?.promptId || null, true);
+  const promptId = draft.promptId || activeDraft?.promptId || null;
+  if (discard && promptId) draftBook = draftBook.filter(record => record.promptId !== promptId);
+  const record = newDraftRecord(draft, promptId, true);
   record.explicitHistory = true;
-  pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast('Recorded prompt loaded. Your previous draft is preserved.');
+  pendingHistory = null; $('history-dialog').close(); activateDraft(record); toast(discard ? 'Recorded prompt loaded. Its previous drafts in this window were discarded.' : 'Recorded prompt loaded. Your previous draft is preserved.');
 }
 function renderModels(value) {
   const provider = chosenProvider();
@@ -1553,7 +1555,8 @@ async function start() {
     const prompt = e.target.closest('[data-prompt]'); if (prompt) await selectPrompt(prompt.dataset.prompt);
   });
   $('cancel-history').onclick = () => { pendingHistory = null; $('history-dialog').close(); };
-  $('open-history').onclick = openHistory;
+  $('open-history').onclick = () => openHistory();
+  $('replace-history').onclick = () => openHistory(true);
   $('history-dialog').addEventListener('close', () => { pendingHistory = null; });
   const renamePromptElement = safe(e => {
     if (!e.target.matches('[data-element-name]')) return;
