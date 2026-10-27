@@ -824,3 +824,36 @@ test('agent draft updates initialize named prompts and retain revisions without 
  assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:saved.draft})).status,409);
  await request(base+'/prompts/'+prompt.id,'DELETE');assert.equal((await request(base+'/prompts/'+prompt.id,'PATCH',{draft:changed,expectedDraft:changed})).status,404);
 });
+
+test('generation hosts only selected local audio; hosting failure never submits a paid task', async t => {
+  let uploads = 0, links = 0, submissions = 0, failUpload = false;
+  const fakeFetch = async (url, options) => {
+    if (url.endsWith('/files/upload')) {
+      uploads++; assert.equal(options.body.toString(), 'local audio');
+      return Response.json({ id: 'id:video' }, { status: failUpload ? 403 : 200 });
+    }
+    if (url.endsWith('/get_temporary_link')) { links++; return Response.json({ link: 'https://media.example/hosted.wav' }); }
+    submissions++;
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.content.find(c => c.type === 'audio_url').audio_url.url, 'https://media.example/hosted.wav');
+    assert.equal(payload.content[0].text, 'Follow @Audio 1.');
+    return Response.json({ id: 'task-hosted' });
+  };
+  const { root, origin, request } = await serverFixture(t, { apiKey: 'test', fetchImpl: fakeFetch });
+  await writeFile(path.join(root, '.env'), 'DROPBOX_ACCESS_TOKEN=test\nDROPBOX_FOLDER=/DAMAGE\n');
+  const p = await (await request('/api/projects', 'POST', { name: 'Audio references' })).json();
+  const upload = async name => (await fetch(`${origin}/api/projects/${p.id}/assets?name=${name}`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'audio/wav' }, body: 'local audio' })).json();
+  const asset = await upload('ref.wav'); await upload('unused.wav');
+  const draft = { ...defaultDraft(), prompt: 'Follow @clip.', referenceMode: 'asset-aliases', assetAliases: [{ id: 'clip', assetId: asset.id }] };
+  assert.equal((await request(`/api/projects/${p.id}/shots`, 'POST', draft)).status, 200);
+  assert.equal((await request(`/api/projects/${p.id}/prompt-preview`, 'POST', draft)).status, 200);
+  assert.equal(uploads, 0);
+  assert.equal((await request(`/api/projects/${p.id}/jobs`, 'POST', { ...draft, prompt: '@missing' })).status, 400);
+  assert.equal(uploads, 0);
+  for (let i = 0; i < 2; i++) assert.equal((await request(`/api/projects/${p.id}/jobs`, 'POST', draft)).status, 201);
+  assert.deepEqual([uploads, links, submissions], [1, 1, 2]);
+  const other = await upload('other.wav'); failUpload = true;
+  assert.equal((await request(`/api/projects/${p.id}/jobs`, 'POST', { ...draft, assetAliases: [{ id: 'clip', assetId: other.id }] })).status, 502);
+  assert.equal(submissions, 2);
+  const persisted = await readFile(path.join(root, p.id, 'project.json'), 'utf8'); assert.equal(persisted.includes('media.example'), false);
+});

@@ -173,20 +173,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       return input;
     }
-    const videos = assets.filter(a => draft.references.includes(a.id) && a.mime.startsWith('video/') && !a.uri);
-    // Validate the entire request before uploading any media.
-    for (const asset of videos) {
-      assert(asset.mime === 'video/mp4', 'BytePlus video references must be MP4. Convert this video to MP4 and import it again.');
-      asset.uri = 'https://pending.invalid/video';
+    const localMedia = assets.filter(a => draft.references.includes(a.id) && /^(video|audio)\//.test(a.mime) && !a.uri);
+    // Validate all references before uploading any media; previews never upload.
+    for (const asset of localMedia) {
+      assert(['video/mp4', 'audio/wav', 'audio/mpeg'].includes(asset.mime), 'BytePlus local references must be MP4 video or WAV/MP3 audio.');
+      asset.uri = 'https://pending.invalid/reference';
     }
     const payload = await createPayload(draft, assets, readAsset);
-    if (hostVideos && videos.length) {
+    if (hostVideos && localMedia.length) {
       let source = ''; try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const settings = parseEnv(source);
-      const videoContent = payload.content.filter(item => item.type === 'video_url');
-      const selectedVideos = draft.references.map(id => assets.find(a => a.id === id)).filter(a => a.mime.startsWith('video/'));
-      for (const asset of videos) {
-        videoContent[selectedVideos.indexOf(asset)].video_url.url = await hosting.url(settings, asset.sourceProjectId || project.id, asset, () => readAsset(asset));
+      for (const asset of localMedia) {
+        const type = asset.mime.split('/')[0], key = type + '_url';
+        const selected = draft.references.map(id => assets.find(a => a.id === id)).filter(a => a.mime.startsWith(type + '/'));
+        payload.content.filter(item => item.type === key)[selected.indexOf(asset)][key].url = await hosting.url(settings, asset.sourceProjectId || project.id, asset, () => readAsset(asset));
       }
     }
     return payload;

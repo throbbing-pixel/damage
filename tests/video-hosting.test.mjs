@@ -58,6 +58,6 @@ test('requires credentials, blocks unsupported videos and refreshes OAuth creden
     return Response.json(url.endsWith('/upload') ? { id: 'id:one' } : { link: 'https://media.example/video.mp4' });
   });
   await assert.rejects(host.url({}, 'project', asset, async () => Buffer.from('v')), /Dropbox access token/);
-  await assert.rejects(host.url(settings, 'project', { ...asset, mime: 'video/webm' }, async () => Buffer.from('v')), /Convert/);
+  await assert.rejects(host.url(settings, 'project', { ...asset, mime: 'video/webm' }, async () => Buffer.from('v')), /MP4 video or WAV\/MP3 audio/);
   await host.url({ DROPBOX_REFRESH_TOKEN: 'refresh', DROPBOX_APP_KEY: 'app', DROPBOX_APP_SECRET: 'secret' }, 'project', asset, async () => Buffer.from('v'));
 });
