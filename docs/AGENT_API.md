@@ -204,3 +204,9 @@ To initialize an empty named prompt or deliberately replace its complete content
 When loading a generation, **Discard drafts and load prompt** removes the source prompt’s other local draft records in the current browser window and opens one explicit historical snapshot. It preserves other prompts, other windows, saved server revisions and generation evidence. **Keep draft and load prompt** retains the previous behavior.
 
 Local WAV/MP3 audio references use the same Dropbox hosting and expiring-link cache as MP4 references when generating with BytePlus. Prompt previews validate and compile @Audio labels without uploads. Hosting failure prevents provider submission.
+
+## Text-only functional elements
+
+Elements may contain prompt sections without an asset. Create them with `POST /api/element-library` using `{projectId, name, referenceId, snippet: "", sections: [{title, text}]}` and omit `source`. Attach with `attachLibraryElement` from `public/prompt-state.mjs` so each section retains its element binding and stable source-section ID. These elements are versioned and snapshotted like media-backed elements, but send no media to the provider. Template variables inside their sections remain per-prompt values; editing linked section wording changes the shared element.
+
+For text-only elements, use ordinary text in sections, not `@element-id` media mentions. Keep `snippet` empty to avoid generating an asset-style reference-role prefix. Empty local reference slots still block generation; a text-only element must contribute nonempty section content. Verify each new batch with a preview and preserve the original prompts and generations.

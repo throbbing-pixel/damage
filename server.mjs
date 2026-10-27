@@ -140,7 +140,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     for (const alias of draft.assetAliases || []) {
       if (alias.source === 'element') {
         const version = await elementLibrary.get(alias.elementId, alias.elementVersionId);
-        assert(version.asset?.id === alias.assetId, 'Element asset/version mismatch.');
+        assert((version.asset?.id || '') === alias.assetId, 'Element asset/version mismatch.');
+        if (!version.asset) continue;
         const asset = { ...version.asset, id: alias.assetId, elementId: version.id, elementVersionId: version.versionId };
         if (asset.source?.type === 'human') {
           humans ||= await humanLibrary();

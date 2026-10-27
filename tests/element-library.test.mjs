@@ -375,3 +375,17 @@ test('prompt references retain Real Human provenance until explicitly updated', 
   assert.equal(synced.assetAliases[0].elementAssetSource, 'local');
   assert.equal(attached.assetAliases[0].elementAssetSource, 'human');
 });
+
+test('text-only functional elements snapshot and compile without media; empty slots and media mentions remain guarded', async t => {
+  const { library } = await fixture(t);
+  const element = await library.save({ name: 'Camera', referenceId: 'camera', snippet: '', sections: [{ title: 'CAMERA', text: 'Locked camera.' }] });
+  const draft = attachLibraryElement({ ...defaultDraft(), referenceMode: 'asset-aliases', prompt: '', sections: [], assetAliases: [] }, element);
+  const frozen = await library.snapshots(draft);
+  assert.equal(frozen.elementSnapshots.length, 1);
+  assert.equal(frozen.references.length, 0);
+  const { createPayload } = await import('../lib/domain.mjs');
+  const payload = await createPayload(frozen, [], () => { throw new Error('No media should be read'); });
+  assert.match(payload.content[0].text, /Locked camera/);
+  await assert.rejects(createPayload({ ...frozen, sections: [{ ...frozen.sections[0], text: '@camera supplies framing.' }] }, [], () => {}), /text-only element/);
+  await assert.rejects(createPayload({ ...frozen, assetAliases: [{ id: 'empty', source: 'local', assetId: '' }] }, [], () => {}), /Assign an asset/);
+});
