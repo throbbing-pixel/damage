@@ -1,3 +1,4 @@
+import { criteriaFor, effectiveReview } from './reviews.mjs';
 import { jobsForActivePrompts } from './generations.mjs';
 
 // Compare reusable wording/settings, while allowing each singer their own variables/media.
@@ -13,7 +14,29 @@ export function pitchOutcome(job) {
   const run = [...runs].sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || '')).at(0);
   return run?.status === 'pass' || run?.status === 'fail' ? run.status : 'pending';
 }
-export function pitchLeaderboard(project) {
+// An explicit empty selection is pending, never a vacuous pass.
+export function checklistOutcome(job, selections) {
+  if (!selections.length) return 'pending';
+  const criteria = criteriaFor(job);
+  const ordered = {...job, pitchAnalyses:[...(job.pitchAnalyses || [])].sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || ''))};
+  const outcomes = selections.map(({id,minScore=4})=>{
+    const criterion=criteria.find(c=>c.id===id);
+    if (!criterion) return 'pending';
+    const value=effectiveReview(ordered,id).value;
+    if (criterion.type==='score') return typeof value==='number' ? value>=minScore?'pass':'fail' : 'pending';
+    return value==='pass'||value==='fail' ? value : 'pending';
+  });
+  return outcomes.includes('fail')?'fail':outcomes.every(v=>v==='pass')?'pass':'pending';
+}
+export function leaderboardCriteria(project) {
+  const byId=new Map();
+  for (const c of [...(project.reviewCriteria || []),...(project.jobs || []).flatMap(criteriaFor)]) {
+    if (!byId.has(c.id)) byId.set(c.id,c);
+  }
+  return [...byId.values()];
+}
+export function pitchLeaderboard(project, selections) {
+  const outcome=job=>selections===undefined?pitchOutcome(job):checklistOutcome(job,selections);
   const active = (project.prompts || []).filter(p=>!p.deletedAt&&!p.archivedAt);
   const jobs = jobsForActivePrompts(project.jobs || [],active).reverse().sort((a,b)=>(a.createdAt || '').localeCompare(b.createdAt || ''));
   const groups = new Map();
@@ -32,10 +55,10 @@ export function pitchLeaderboard(project) {
       if (!takes.length) continue;
       // A 1080p final derives from its draft, so it isn't an independent retry.
       const completed = takes.filter(j=>j.assetId&&!j.sourceDraftJobId);
-      const outcomes = completed.slice(0,3).map(pitchOutcome), firstPass = outcomes.indexOf('pass');
+      const outcomes = completed.slice(0,3).map(outcome), firstPass = outcomes.indexOf('pass');
       const pending = outcomes.slice(0,firstPass<0?3:firstPass+1).includes('pending');
       const score = !outcomes.length || pending ? null : firstPass>=0 ? [100,75,50][firstPass] : 0;
-      const allOutcomes = completed.map(pitchOutcome), successIndex = allOutcomes.indexOf('pass');
+      const allOutcomes = completed.map(outcome), successIndex = allOutcomes.indexOf('pass');
       const variableSets = new Map();
       for (const take of completed.length ? completed : takes) {
         const variables = (take.draft.variables || []).map(v=>({name:v.name,value:v.value || v.defaultValue || ''}));
@@ -51,7 +74,7 @@ export function pitchLeaderboard(project) {
         errors:takes.filter(j=>!j.assetId&&['failed','cancelled','expired','submission_unknown'].includes(j.status)).length,
         primaryTakeId:primaryTake.id,variableSets:[...variableSets.values()],id:prompt.id,name:prompt.name,takes,completed:completed.length,score,
         firstPass:firstPass<0?null:firstPass+1,pending,withinThree:firstPass>=0,
-        eventual:completed.some(j=>pitchOutcome(j)==='pass'),
+        eventual:completed.some(j=>outcome(j)==='pass'),
         provisional:score===null || firstPass<0&&completed.length<3});
     }
     group.singers.sort((a,b)=>Number(a.successAttempt===null)-Number(b.successAttempt===null)

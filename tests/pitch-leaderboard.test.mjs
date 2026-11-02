@@ -65,3 +65,38 @@ test('summary preserves every recorded variable set and points to first successf
  assert.equal(s.primaryTakeId,pass.id);assert.equal(s.variableSets.length,3);
  assert.deepEqual(s.variableSets.map(v=>v.variables[0].value),['C4','D4','E4']);assert.equal(s.failuresBeforeSuccess,1);assert.equal(s.failures,2);assert.equal(s.passes,1);
 });
+
+test('selected checklist items distinguish note class from octave and preserve reviews', async()=>{
+ const {checklistOutcome}=await import('../public/pitch-leaderboard.mjs');
+ const j=take('s0','fail');
+ j.reviewCriteria=[{id:'note',type:'binary',name:'Note',pitchMetric:'note'},{id:'octave',type:'binary',name:'Octave',octaveOf:'note'}];
+ Object.assign(j.pitchAnalyses[0],{criterionId:'note',settings:{targetNote:'C4'},noteMatchPercent:100,octaveMatchPercent:0});
+ const before=JSON.stringify(j);
+ assert.equal(checklistOutcome(j,[{id:'note'}]),'pass');
+ assert.equal(checklistOutcome(j,[{id:'note'},{id:'octave'}]),'fail');
+ assert.equal(checklistOutcome(j,[]),'pending');
+ assert.equal(JSON.stringify(j),before);
+ assert.equal(pitchLeaderboard({prompts:[prompts[0]],jobs:[j]},[{id:'note'}])[0].score,100);
+ assert.equal(pitchLeaderboard({prompts:[prompts[0]],jobs:[j]},[{id:'octave'}])[0].score,0);
+});
+test('checklist selection respects manual results, missing items, defaults and rating thresholds',async()=>{
+ const {checklistOutcome,leaderboardCriteria}=await import('../public/pitch-leaderboard.mjs');
+ const j=take('s0');j.reviewCriteria=[{id:'timing',name:'Timing',type:'binary'},{id:'quality',name:'Quality',type:'score'},{id:'happy',name:'Happy',type:'binary',defaultValue:'pass'}];
+ j.reviews={timing:{value:'pass'},quality:{value:3}};
+ assert.equal(checklistOutcome(j,[{id:'timing'}]),'pass');
+ assert.equal(checklistOutcome(j,[{id:'missing'}]),'pending');
+ assert.equal(checklistOutcome(j,[{id:'quality',minScore:4}]),'fail');
+ assert.equal(checklistOutcome(j,[{id:'quality',minScore:3},{id:'happy'}]),'pass');
+ j.reviews.timing.value=null;assert.equal(checklistOutcome(j,[{id:'timing'}]),'pending');
+ j.reviews.timing.value='fail';assert.equal(checklistOutcome(j,[{id:'timing'},{id:'missing'}]),'fail');
+ const criteria=leaderboardCriteria({reviewCriteria:[{id:'timing',name:'New timing'}],jobs:[j]});
+ assert.equal(criteria.find(c=>c.id==='timing').name,'New timing');assert.equal(criteria.length,3);
+});
+test('selected automatic criterion uses newest matching evidence and manual overrides',async()=>{
+ const {checklistOutcome}=await import('../public/pitch-leaderboard.mjs');
+ const j=take('s0','fail');j.reviewCriteria=[{id:'pitch',name:'Pitch',type:'binary'}];j.pitchAnalyses[0].criterionId='pitch';
+ j.pitchAnalyses.push({criterionId:'pitch',assetId:j.assetId,status:'pass',createdAt:'2098'});
+ j.pitchAnalyses.push({criterionId:'pitch',assetId:'other',status:'fail',createdAt:'2099'});
+ assert.equal(checklistOutcome(j,[{id:'pitch'}]),'pass');j.reviews={pitch:{value:'fail'}};
+ assert.equal(checklistOutcome(j,[{id:'pitch'}]),'fail');
+});

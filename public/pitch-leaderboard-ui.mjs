@@ -1,14 +1,14 @@
-import { pitchLeaderboard, pitchOutcome } from './pitch-leaderboard.mjs';
+import { pitchLeaderboard, checklistOutcome, leaderboardCriteria } from './pitch-leaderboard.mjs';
 import { generationPrompt, promptTakeRevisions } from './generations.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
 export function setupPitchLeaderboard(getProject) {
-  let groups=[],selected=0,revisions=new Map();
+  let groups=[],selected=0,revisions=new Map(), selections=[], criteria=[];
   const label=g=>`${g.version ? 'v'+g.version : 'Untemplated'} · variant ${g.variant}`;
   function inspectTake(id) {
     const job=groups[selected]?.jobs.find(j=>j.id===id); if(!job)return;
     const prompt=generationPrompt(job.draft), vars=job.draft.variables || [];
-    $('leaderboard-take-info').textContent=`${revisions.get(job.id)?.label || 'No template version'} · ${job.draft.provider || 'modelark'} · ${job.draft.model} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio} · Pitch: ${pitchOutcome(job)}`;
+    $('leaderboard-take-info').textContent=`${revisions.get(job.id)?.label || 'No template version'} · ${job.draft.provider || 'modelark'} · ${job.draft.model} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio} · Selected checks: ${checklistOutcome(job,selections)}`;
     $('leaderboard-variables').innerHTML=vars.length?`<dl>${vars.map(v=>`<div><dt>{${esc(v.name)}}</dt><dd>${esc(v.value || v.defaultValue || '—')}</dd></div>`).join('')}</dl>`:'<p class="hint">No recorded variables.</p>';
     $('leaderboard-prompt-source').textContent=prompt.exact?'Exact recorded text sent to the provider.':'Reconstructed from the recorded snapshot; exact provider text was not saved for this older take.';
     $('leaderboard-compiled-prompt').textContent=prompt.text;
@@ -29,14 +29,34 @@ export function setupPitchLeaderboard(getProject) {
     }).join('');
     inspectTake($('leaderboard-take').value);
   }
-  $('open-pitch-leaderboard').onclick=()=>{
-    const project=getProject();if(!project)return;
-    groups=pitchLeaderboard(project);revisions=promptTakeRevisions(project.jobs || []);
-    $('leaderboard-project').textContent=`${project.name} · Active prompts only · Pitch results only`;
+  const storageKey=()=>`damage-leaderboard-checks:${getProject().id}`;
+  function renderRanking() {
+    const project=getProject(), previousKey=groups[selected]?.key;
+    groups=pitchLeaderboard(project,selections);revisions=promptTakeRevisions(project.jobs || []);
+    $('leaderboard-project').textContent=`${project.name} · Active prompts only · ${selections.length} selected checks`;
+    $('leaderboard-selection-message').textContent=selections.length?'Pass requires every selected item. Unreviewed or missing results remain pending. Recorded defaults and manual overrides count as they do in the checklist.':'Select at least one checklist item to evaluate.';
     $('leaderboard-ranking').innerHTML=groups.length?`<table><thead><tr><th>Version</th><th>Score / 100</th><th>First take</th><th>Within 3</th><th>Eventually passed</th><th>Tested</th><th>Requests / errors</th></tr></thead><tbody>${groups.map((g,i)=>`<tr><td><button type="button" data-leaderboard-group="${i}" aria-pressed="false">${esc(label(g))}${g.provisional?' · provisional':''}</button></td><td>${g.score===null?'Pending':g.score.toFixed(1)}</td><td>${g.firstTry}/${g.scored}</td><td>${g.withinThree}/${g.scored}</td><td>${g.eventual}/${g.tested}</td><td>${g.tested}/${g.total}</td><td>${g.jobs.length} / ${g.errors}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">No takes for the active prompts yet.</p>';
     $('leaderboard-inspection').hidden=!groups.length;
-    if(groups.length)inspectGroup(0);
+    if(groups.length)inspectGroup(Math.max(0,groups.findIndex(g=>g.key===previousKey)));
+  }
+  $('open-pitch-leaderboard').onclick=()=>{
+    const project=getProject();if(!project)return;
+    criteria=leaderboardCriteria(project);
+    let saved;
+    try { saved=JSON.parse(localStorage.getItem(storageKey())); } catch {}
+    selections=Array.isArray(saved)?saved.filter(s=>criteria.some(c=>c.id===s.id)).map(s=>({id:s.id,minScore:Math.max(1,Math.min(5,Number(s.minScore)||4))})):criteria.filter(c=>c.evaluator||c.octaveOf).map(c=>({id:c.id,minScore:4}));
+    if (!saved && !selections.length) selections=criteria.filter(c=>c.type==='binary').map(c=>({id:c.id,minScore:4}));
+    $('leaderboard-criteria').innerHTML=criteria.length?criteria.map(c=>{
+      const selected=selections.find(s=>s.id===c.id);
+      return `<div class="leaderboard-check"><label><input type="checkbox" data-leaderboard-criterion="${esc(c.id)}" ${selected?'checked':''}>${esc(c.name)}</label>${c.type==='score'?`<label>Minimum score <select data-leaderboard-threshold="${esc(c.id)}" aria-label="Minimum passing score for ${esc(c.name)}">${[1,2,3,4,5].map(n=>`<option value="${n}" ${n===(selected?.minScore||4)?'selected':''}>${n}/5</option>`).join('')}</select></label>`:''}</div>`;
+    }).join(''):'<p class="hint">No checklist items yet. Configure the generation checklist to add them.</p>';
+    renderRanking();
     $('pitch-leaderboard-dialog').showModal();
+  };
+  $('leaderboard-criteria').onchange=()=>{
+    selections=[...$('leaderboard-criteria').querySelectorAll('[data-leaderboard-criterion]:checked')].map(el=>({id:el.dataset.leaderboardCriterion,minScore:Number([...$('leaderboard-criteria').querySelectorAll('[data-leaderboard-threshold]')].find(s=>s.dataset.leaderboardThreshold===el.dataset.leaderboardCriterion)?.value || 4)}));
+    try {localStorage.setItem(storageKey(),JSON.stringify(selections));} catch {}
+    renderRanking();
   };
   $('leaderboard-ranking').onclick=e=>{const button=e.target.closest('[data-leaderboard-group]');if(button)inspectGroup(Number(button.dataset.leaderboardGroup));};
   $('leaderboard-singers').onclick=e=>{const button=e.target.closest('[data-leaderboard-take]');if(button){$('leaderboard-take').value=button.dataset.leaderboardTake;inspectTake(button.dataset.leaderboardTake);$('leaderboard-take').focus();}};
