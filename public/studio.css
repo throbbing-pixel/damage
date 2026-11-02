@@ -654,3 +654,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .leaderboard-check input[type="checkbox"]{width:auto}
 .leaderboard-check select{width:auto;padding:4px 8px}
 #leaderboard-criteria .leaderboard-check label{display:flex;flex-direction:row;align-items:center;gap:8px}
+
+.managed-prompt.is-archived span,.managed-prompt.is-archived small{opacity:.5}
+.managed-prompt.is-archived.selected span,.managed-prompt.is-archived.selected small{opacity:.75}

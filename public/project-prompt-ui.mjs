@@ -6,7 +6,7 @@ export function createProjectPromptUI({ context, persist, api, updated, applyTem
   const rows = () => (project?.prompts || []).filter(p => !p.deletedAt && ($('manage-show-archived').checked || isActivePrompt(p)));
   function render() {
     const visible = rows(), all = (project?.prompts || []).filter(p => !p.deletedAt), picks = all.filter(p => selected.includes(p.id));
-    $('manage-prompt-list').innerHTML = visible.map(p => `<button type="button" role="option" aria-selected="${selected.includes(p.id)}" data-manage-prompt="${p.id}" class="managed-prompt ${selected.includes(p.id) ? 'selected' : ''}"><span>${esc(p.name)}</span><small>${isActivePrompt(p) ? 'Active' : 'Archived'}</small></button>`).join('') || '<p class="hint">No prompts to show.</p>';
+    $('manage-prompt-list').innerHTML = visible.map(p => `<button type="button" role="option" aria-selected="${selected.includes(p.id)}" data-manage-prompt="${p.id}" class="managed-prompt ${isActivePrompt(p) ? '' : 'is-archived'} ${selected.includes(p.id) ? 'selected' : ''}"><span>${esc(p.name)}</span><small>${isActivePrompt(p) ? 'Active' : 'Archived'}</small></button>`).join('') || '<p class="hint">No prompts to show.</p>';
     $('manage-prompt-count').textContent = `${all.filter(isActivePrompt).length} active · ${all.filter(p => p.archivedAt).length} archived · ${picks.length} selected`;
     $('archive-prompts').disabled = !picks.some(isActivePrompt);
     $('restore-prompts').disabled = !picks.some(p => p.archivedAt);
