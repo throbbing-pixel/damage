@@ -35,7 +35,7 @@ Damage rechecks its local connection every five seconds and whenever the tab reg
 
 Uses the [official ModelArk task API](https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api) and [Seedance tutorial](https://docs.byteplus.com/zh-TW/docs/modelark/video-generation-tutorial). Seedance 2.5 is the default for new projects: model ID `dreamina-seedance-2-5-260628`, 4–30 seconds, 480p/720p/1080p, and up to 30 image, 10 video and 10 audio references (50 total). Existing drafts keep their selected model. Seedance 2.0, 2.0 Fast and 1.5 Pro remain available with their previous limits. It supports local images and authorized Real Human image/video/audio references through `asset://` URIs; local MP4 references are uploaded to Dropbox automatically before submission. Type @ in a section and press Enter to insert the first visible suggestion; Shift+Enter keeps a newline. Provider validation errors appear in Generations. An interrupted submission is recorded as uncertain and is never automatically resubmitted; check the provider console before creating another paid task.
 
-The UI and saved drafts use a provider ID plus a provider-owned model ID. The server exposes a provider registry and routes submit/status operations through the selected adapter. Only the `modelark` adapter is installed today. A future Higgsfield adapter can add its own credentials, models, payload builder and task lifecycle without changing projects, folders, tagging, review status or prompt history.
+The UI and saved drafts use a provider ID plus a provider-owned model ID. The server exposes a provider registry and routes submit/status operations through the ModelArk, Higgsfield or Runway adapter while preserving projects, review status and prompt history.
 
 ## Storage and boundaries
 
@@ -83,6 +83,20 @@ In Connections, paste the complete API key from https://open.higgsfield.ai/api-k
 This integration supports text-to-video and reference-to-video, chooses the operation based on attached references, uploads local PNG/JPEG/WebP/MP4/WAV media through Higgsfield signed URLs, and imports completed takes into the project. Batches and element/prompt snapshots work with either provider. BytePlus Real Human asset IDs cannot transfer to Higgsfield. Higgsfield Seedance 2.5 currently exposes neither our native draft finalization nor a seed field, so those controls are unavailable. API billing/account access is separate from the website subscription.
 
 Contracts checked against the official [text-to-video](https://open.higgsfield.ai/models/bytedance/seedance-2.5/text-to-video/api-reference), [reference-to-video](https://open.higgsfield.ai/models/bytedance/seedance-2.5/reference-to-video/api-reference), [uploads](https://docs.higgsfield.ai/docs/concepts/file-uploads), and [request lifecycle](https://docs.higgsfield.ai/docs/concepts/requests) documentation. Automated tests mock the provider; authenticated generation needs an account key and a user-initiated request.
+
+### Runway API
+
+Open **Connections**, paste a [Runway developer API key](https://dev.runwayml.com/) under **Runway**, and save credentials. It stays server-side in the ignored `.env` as `RUNWAYML_API_SECRET`. Saving configures the connection; account access and API credit balance are checked by Runway when a request is submitted. Select **Runway** in Generate video.
+
+- **Gen-4.5** (`gen4.5`): text-to-video or one first-frame image, 2–10 seconds.
+- **Gen-4 Turbo** (`gen4_turbo`): one first-frame image required, 5 or 10 seconds.
+- Both generate silent video at the model's native resolution (the UI calls this 720p). Text-only Gen-4.5 supports 16:9 or 9:16. Image input also supports 1:1, 4:3, 3:4 and 21:9, mapped to Runway's exact pixel dimensions.
+
+The compiled prompt, including section headings and expanded variables, must fit 1,000 UTF-16 code units. Prompt aliases pointing at the image compile to “the first-frame image”; Runway does not use BytePlus's numbered reference tags. Supported first-frame files are local PNG/JPEG/WebP, at least 512 bytes and no larger than DAMAGE's 10 MB image limit. Video, audio and BytePlus Real Human references are rejected before upload. Text-only elements can still supply prompt sections. Seed −1 omits the API seed so Runway chooses a random one; fixed seeds are supported. Seedance draft-to-final rendering is unavailable for these Runway models.
+
+Image submissions use Runway's signed multipart uploads and ephemeral `runway://` URIs. DAMAGE uploads again on a new submission or rerun to avoid expired references; previews never upload. Batches, reruns, status polling, review checks, executed-prompt snapshots and local video downloads use the existing Generations workflow. Ambiguous submissions are preserved as uncertain and never retried automatically.
+
+Implemented against Runway's [API reference](https://docs.dev.runwayml.com/api/), [input rules](https://docs.dev.runwayml.com/assets/inputs/), [upload protocol](https://docs.dev.runwayml.com/assets/uploads/) and official SDK types. Tests use mocked provider responses; no paid generation is part of verification.
 
 ## Prompt variables and templates
 

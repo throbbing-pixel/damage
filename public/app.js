@@ -206,8 +206,9 @@ function renderModels(value) {
 function renderDurations(value = Number($('duration').value) || 5) {
   const model = chosenModel();
   if (!model) return;
-  $('duration').innerHTML = Array.from({ length: model.maxDuration - 3 }, (_, i) => `<option value="${i + 4}">${i + 4} seconds</option>`).join('');
-  $('duration').value = Math.min(value, model.maxDuration);
+  const durations=model.durations || Array.from({length:model.maxDuration-(model.minDuration||4)+1},(_,i)=>i+(model.minDuration||4));
+  $('duration').innerHTML=durations.map(n=>`<option value="${n}">${n} seconds</option>`).join('');
+  $('duration').value=durations.includes(value)?value:durations[0];
   const previousResolution = $('resolution').value || '720p';
   $('resolution').innerHTML = (model.resolutions || ['480p', '720p']).map(r => `<option>${r}</option>`).join('');
   $('resolution').value = (model.resolutions || ['480p', '720p']).includes(previousResolution) ? previousResolution : '720p';
@@ -653,9 +654,11 @@ function renderGenerate() {
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
   $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' ? 'Each request is billed separately. Higgsfield controls variation automatically; seed selection is unavailable.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
   if (chosenProvider()?.id === 'higgsfield') $('model-hint').textContent = 'Text or image, video and WAV references · 4–30s · BytePlus Real Human IDs are not transferable';
+  if (chosenProvider()?.id === 'runway') $('model-hint').textContent='One first-frame PNG/JPEG/WebP, 10 MB max · Turbo requires an image · Text-only: 16:9 or 9:16 · Silent video · 1,000-character prompt limit';
   $('import-human-assets').disabled = !project; $('open-library').disabled = !project;
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
   for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
+  $('audio').disabled = !project || chosenModel()?.audio === false;
   $('seed').disabled = !project || chosenProvider()?.id === 'higgsfield';
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
@@ -1806,7 +1809,7 @@ async function start() {
   };
   $('connection').onclick = safe(async () => {
     const settings = await api('/api/settings');
-    for (const [id, key] of Object.entries({ 'settings-higgsfield-key': 'HF_API_KEY', 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
+    for (const [id, key] of Object.entries({ 'settings-runway-key': 'RUNWAYML_API_SECRET', 'settings-higgsfield-key': 'HF_API_KEY', 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
     $('credentials-status').textContent = '';
     $('connection-dialog').showModal();
   });
@@ -1851,7 +1854,7 @@ async function start() {
   $('credentials-form').onsubmit = safe(async event => {
     event.preventDefault(); $('save-credentials').disabled = true;
     try {
-      await api('/api/settings', 'POST', { HF_API_KEY: $('settings-higgsfield-key').value, ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
+      await api('/api/settings', 'POST', { RUNWAYML_API_SECRET: $('settings-runway-key').value, HF_API_KEY: $('settings-higgsfield-key').value, ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
       await refreshConnection(); $('credentials-status').textContent = 'Saved locally. Generation connection updated.';
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }
@@ -1940,7 +1943,7 @@ async function start() {
       return;
     }
     if (!chosenModel()?.supportsDraft) $('draft-mode').checked = false;
-    renderDurations(); if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft();
+    renderDurations(); if (chosenModel()?.audio === false) $('audio').checked=false; if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft();
   };
   $('draft-mode').onchange = () => { if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft(); };
   $('provider').onchange = () => {
@@ -1951,7 +1954,7 @@ async function start() {
       $('provider').value = previous;
       return;
     }
-    renderModels(); renderDurations(); if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
+    renderModels(); renderDurations(); if (!chosenModel()?.supportsDraft) $('draft-mode').checked=false; if (chosenModel()?.audio === false) $('audio').checked=false; if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
   $('generation-count').onchange = renderGenerate;
   $('generation-prompt').onchange=renderGenerate;

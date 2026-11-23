@@ -123,7 +123,7 @@ test('generation stores task and output locally, refresh is idempotent and carri
   const { request } = await serverFixture(t, { apiKey: 'test-only-key', fetchImpl: fakeFetch });
   const config = await (await request('/api/config')).json();
   assert.equal(config.connected, true); assert.equal(JSON.stringify(config).includes('test-only-key'), false);
-  assert.deepEqual(config.providers.map(provider => provider.id), ['modelark', 'higgsfield']);
+  assert.deepEqual(config.providers.map(provider => provider.id), ['modelark', 'higgsfield', 'runway']);
   assert.equal(config.providers[0].connected, true);
   const p = await (await request('/api/projects', 'POST', { name: 'Generation test' })).json(); const base = `/api/projects/${p.id}`;
   const job = await (await request(`${base}/jobs`, 'POST', { ...defaultDraft(), title: 'Take 01', prompt: 'A paper bird flies.', tags: ['bird'] })).json();

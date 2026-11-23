@@ -11,6 +11,7 @@ import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/v
 import { validateReferenceInputs } from './public/template-references.mjs';
 import { agentContract, agentProjectContext, prepareAgentBatch, commitAgentBatch, agentBatchResult } from './lib/agent-api.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
+import { runwayAdapter, runwayRatios } from './lib/runway.mjs';
 import { higgsfieldAdapter } from './lib/higgsfield.mjs';
 import { readFile, stat, writeFile, rename, chmod, mkdir } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
@@ -65,8 +66,9 @@ function downloadedMediaType(bytes, header) {
   const mime = (header || '').split(';')[0].trim().toLowerCase();
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
-export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000, generationRetryInterval = 5000, retryDelayMs = 5000 } = {}) {
+export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', runwayKey = process.env.RUNWAYML_API_SECRET || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000, generationRetryInterval = 5000, retryDelayMs = 5000 } = {}) {
   const store = new Store(dataDir); let mutation = Promise.resolve();
+  const runway = runwayAdapter(() => runwayKey, fetchImpl);
   const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
   const hosting = new VideoHosting(dataDir, fetchImpl);
   const entities = new EntityStore(dataDir);
@@ -134,6 +136,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   }
   async function payloadFor(draft, project, hostVideos = true) {
     expandVariables(draft); // Validate variables before uploads or other provider work.
+    if (draft.provider === 'runway') assert(!(draft.assetAliases || []).some(a => a.source === 'human' || a.elementAssetSource === 'human'), 'BytePlus Real Human references cannot be used through Runway. Choose a local first-frame image.');
     if (draft.provider === 'higgsfield') assert(!(draft.assetAliases || []).some(a => a.source === 'human' || a.elementAssetSource === 'human'), 'BytePlus Real Human references cannot be used through Higgsfield. Choose local reference media.');
     const assets = project.assets.map(asset => ({ ...asset }));
     let humans;
@@ -144,6 +147,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         if (!version.asset) continue;
         const asset = { ...version.asset, id: alias.assetId, elementId: version.id, elementVersionId: version.versionId };
         if (asset.source?.type === 'human') {
+          assert(draft.provider !== 'runway', 'BytePlus Real Human references cannot be used through Runway. Choose a local first-frame image.');
           humans ||= await humanLibrary();
           const human = humans.find(a => a.Id === asset.source.assetId && a.Status === 'Active');
           assert(human && human.AssetType === asset.source.mediaType, 'This Real Human element is no longer authorized.');
@@ -162,6 +166,18 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
     }
     const readAsset = async a => readFile(a.elementId ? (await elementLibrary.assetPath(a.elementId, a.elementVersionId)).file : store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
+    if (draft.provider === 'runway') {
+      const selected=draft.references.map(id=>assets.find(a=>a.id===id));
+      assert(selected.every(a=>a&&['image/png','image/jpeg','image/webp'].includes(a.mime)&&!a.uri?.startsWith('asset://')), 'Runway supports one local PNG, JPEG or WebP first-frame image; audio, video and Real Human references are not supported by these models.');
+      assert(selected.length<=1,'Runway supports one first-frame image.');
+      assert(draft.model!=='gen4_turbo'||selected.length===1,'Gen-4 Turbo requires a first-frame image.');
+      assert(selected.length || ['16:9','9:16'].includes(draft.ratio),'Runway text-to-video supports 16:9 or 9:16. Attach a first-frame image for other ratios.');
+      const neutral=await createPayload(draft,assets,readAsset);
+      const promptText=neutral.content[0].text.replace(/@Image 1/g,'the first-frame image');
+      assert(promptText.length<=1000,'Runway prompts must be 1,000 characters or fewer after expanding sections and variables.');
+      for(const asset of selected) assert(asset.size>=512&&asset.size<=200*1024*1024,'Runway images must be between 512 bytes and 200 MB.');
+      return {model:draft.model,promptText,duration:draft.duration,ratio:runwayRatios[draft.ratio],...(draft.seed===-1?{}:{seed:draft.seed}),...(selected.length?{promptImage:hostVideos?await runway.upload(selected[0],await readAsset(selected[0])):'runway://preview'}:{})};
+    }
     if (draft.provider === 'higgsfield') {
       const selected = draft.references.map(id => assets.find(a => a.id === id));
       assert(!selected.some(a => a?.uri?.startsWith('asset://')), 'BytePlus Real Human assets cannot be used through Higgsfield.');
@@ -203,7 +219,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     get connected() { return Boolean(apiKey); },
     submit: payload => modelArkRequest('', payload),
     retrieve: taskId => modelArkRequest('/' + encodeURIComponent(taskId)),
-  }], ['higgsfield', higgsfield]]);
+  }], ['higgsfield', higgsfield], ['runway', runway]]);
   function adapterFor(providerId = 'modelark') {
     const adapter = adapters.get(providerId);
     assert(adapter, 'This project uses a video service that is not available in this version of Damage.', 400);
@@ -237,7 +253,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       assert(original?.providerId && Date.now() < Date.parse(original.createdAt) + 7*86400000, 'The source draft has expired. Generate a new 480p draft before rendering a final.');
       payload = {model:draft.model,content:[{type:'draft_task',draft_task:{id:original.providerId}}],resolution:'1080p',output_format:'mp4',watermark:false};
     } else payload = await payloadFor(draft,project);
-    draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
+    draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
     const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || 'Manual rerun',batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
     source.retryJobId = job.id; source.retriedAt = job.createdAt; delete source.nextRetryAt; delete source.autoRetryError;
     project.jobs.unshift(job); await store.save(project); scheduleSubmission(project.id,job,payload); return job;
@@ -489,10 +505,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       let source = '';
       try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const saved = parseEnv(source);
-      const keys = ['HF_API_KEY', 'ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
+      const keys = ['RUNWAYML_API_SECRET', 'HF_API_KEY', 'ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
       if (req.method === 'GET') {
         assert(!req.headers.origin || req.headers.origin === `http://${req.headers.host}`, 'Same-origin requests only.', 403);
-        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'HF_API_KEY' ? higgsfieldKey : key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
+        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'RUNWAYML_API_SECRET' ? runwayKey : key === 'HF_API_KEY' ? higgsfieldKey : key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
       }
       if (req.method === 'POST') {
         const values = await jsonBody(req);
@@ -504,6 +520,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const temporary = envFile + '.' + randomUUID() + '.tmp';
         await writeFile(temporary, content, { mode: 0o600 }); await chmod(temporary, 0o600); await rename(temporary, envFile);
         if (Object.hasOwn(values, 'ARK_API_KEY')) apiKey = values.ARK_API_KEY.trim();
+        if (Object.hasOwn(values, 'RUNWAYML_API_SECRET')) runwayKey = values.RUNWAYML_API_SECRET.trim();
         if (Object.hasOwn(values, 'HF_API_KEY')) higgsfieldKey = values.HF_API_KEY.trim();
         return json(res, { saved: true });
       }
@@ -706,7 +723,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'prompt-preview' && parts.length === 4 && req.method === 'POST') {
         const payload = await payloadFor(await entities.prepare(validateDraft(await jsonBody(req)), project), project, false);
-        return json(res, { prompt: payload.prompt ?? payload.content?.find(c => c.type === 'text')?.text ?? '' });
+        return json(res, { prompt: payload.promptText ?? payload.prompt ?? payload.content?.find(c => c.type === 'text')?.text ?? '' });
       }
       if (parts[3] === 'payload' && req.method === 'POST') {
         const payload = await payloadFor(await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project)), project);
@@ -726,7 +743,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         for (const entry of validated) {
           let draft = await elementLibrary.snapshots(entry.draft);
           const payload = await payloadFor(draft, project);
-          draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
+          draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
           draft = await entities.prepare(draft, project, true);
           for (let i = 0; i < entry.count; i++) {
             const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft:structuredClone(draft),retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
@@ -743,7 +760,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
-        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.prompt || payload.content?.[0]?.text || '';
+        draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
         const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
