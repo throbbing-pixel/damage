@@ -196,3 +196,29 @@ test('pitch summaries do not claim a pass with inconclusive or missing historica
   assert.match(pitchAnalysisSummary({status:'pass',matchPercent:100}),/Note \(ignoring octave\): Can’t tell — match not recorded/);
   assert.match(pitchAnalysisSummary({status:'error',error:'Decoder failed'}),/Decoder failed/);
 });
+
+
+test('generation archives roll back visible results without losing evidence and restore once', async t => {
+  const f=await fixture(t), before=await f.store.get(f.p.id), route=`${f.base}/job-archives`;
+  const ids=before.jobs.slice(0,2).map(j=>j.id);
+  assert.equal((await f.req(route,{jobIds:[ids[0],'missing'],reason:'Wrong guide'})).status,404);
+  assert.deepEqual((await f.store.get(f.p.id)).jobs,before.jobs);
+  assert.equal((await f.req(route,{jobIds:ids,reason:''})).status,400);
+  const result=await f.req(route,{jobIds:ids,reason:'D4 target accidentally used C4 guide'});
+  assert.equal(result.status,201);assert.equal(result.data.archived,2);
+  const after=await f.store.get(f.p.id);
+  assert.deepEqual(after.jobs,before.jobs.slice(2));
+  assert.deepEqual(after.jobArchives[0].jobs,before.jobs.slice(0,2));
+  assert.deepEqual(after.assets,before.assets);assert.deepEqual(after.templates,before.templates);
+  const restored=await f.req(`${route}/${result.data.id}/restore`,{});
+  assert.equal(restored.status,200);
+  assert.equal((await f.req(`${route}/${result.data.id}/restore`,{})).status,200);
+  assert.deepEqual((await f.store.get(f.p.id)).jobs.sort((a,b)=>a.id.localeCompare(b.id)),[...before.jobs].sort((a,b)=>a.id.localeCompare(b.id)));
+});
+
+test('generation archives reject pending work before mutating the project', async t => {
+  const f=await fixture(t), p=await f.store.get(f.p.id);
+  p.jobs[0].status='running';await f.store.save(p);
+  assert.equal((await f.req(`${f.base}/job-archives`,{jobIds:[p.jobs[0].id],reason:'Rollback'})).status,409);
+  assert.deepEqual((await f.store.get(f.p.id)).jobs,p.jobs);
+});

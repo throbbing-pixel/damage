@@ -599,6 +599,33 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, { updated, skipped: preview.skipped });
       }
+      if (parts[3] === 'job-archives' && req.method === 'POST') {
+        project.jobArchives ||= [];
+        if (parts.length === 6 && parts[5] === 'restore') {
+          const archive = project.jobArchives.find(a => a.id === parts[4]);
+          assert(archive, 'Generation archive not found.', 404);
+          if (!archive.restoredAt) {
+            assert(archive.jobs.every(j => !project.jobs.some(current => current.id === j.id)), 'An archived take is already active.', 409);
+            project.jobs.push(...structuredClone(archive.jobs));
+            project.jobs.sort((a,b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            archive.restoredAt = new Date().toISOString();
+            await store.save(project);
+          }
+          return json(res, {id:archive.id, restored:archive.jobs.length});
+        }
+        assert(parts.length === 4, 'Generation archive endpoint not found.', 404);
+        const { jobIds, reason } = await jsonBody(req);
+        assert(Array.isArray(jobIds) && jobIds.length > 0 && jobIds.length <= 500 && new Set(jobIds).size === jobIds.length && jobIds.every(id => typeof id === 'string'), 'Select 1–500 unique take IDs.');
+        assert(typeof reason === 'string' && reason.trim() && reason.length <= 2000, 'Provide an archive reason (up to 2,000 characters).');
+        const jobs = jobIds.map(id => project.jobs.find(j => j.id === id));
+        assert(jobs.every(Boolean), 'A selected take is not in this project.', 404);
+        assert(jobs.every(j => !['submitting','queued','running','download_pending','submission_unknown'].includes(j.status) && !(j.pitchAnalyses || []).some(a => ['queued','running'].includes(a.status))), 'Wait for generation and analysis to finish before archiving.', 409);
+        const archive = {id:randomUUID(), reason:reason.trim(), createdAt:new Date().toISOString(), jobs:structuredClone(jobs)};
+        project.jobArchives.push(archive);
+        project.jobs = project.jobs.filter(j => !jobIds.includes(j.id));
+        await store.save(project);
+        return json(res, {id:archive.id, archived:jobs.length, reason:archive.reason}, 201);
+      }
       if (parts[3] === 'prompt-status' && parts.length === 4 && req.method === 'PATCH') {
         const { promptIds, archived } = await jsonBody(req);
         assert(typeof archived === 'boolean' && Array.isArray(promptIds) && promptIds.length > 0 && promptIds.length <= 500 && new Set(promptIds).size === promptIds.length, 'Select 1–500 unique prompts and an archive state.');
