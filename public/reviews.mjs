@@ -89,11 +89,29 @@ export function matchesReviewFilter(job, filter) {
 }
 
 export function overallReview(job) { return ['pass', 'fail'].includes(job.overallReview) ? job.overallReview : null; }
+export function pitchAnalysisSummary(run) {
+  const target = run.settings?.targetNote || run.targetNote;
+  const threshold = run.settings?.minimumMatchPercent ?? 80;
+  const labels = {pass:'Pass',fail:'Fail',uncertain:'Can’t tell'};
+  const metric = (name, key, result) => `${name}: ${labels[result] || 'Can’t tell'}${Number.isFinite(run[key]) ? ` — ${run[key]}% match` : ' — match not recorded'}`;
+  const exact = ['pass','fail'].includes(run.status) ? run.status : 'uncertain';
+  return [
+    `Pitch analysis${run.createdAt ? ` · ${run.createdAt}` : ''}`,
+    [target && `Target: ${target}`, run.measuredNote && `Measured: ${run.measuredNote}${Number.isFinite(run.measuredHz) ? ` (${run.measuredHz} Hz)` : ''}`].filter(Boolean).join(' · '),
+    metric('Note (ignoring octave)', 'noteMatchPercent', pitchMetricResult(run,'note')),
+    metric('Octave', 'octaveMatchPercent', pitchMetricResult(run,'octave')),
+    metric('Exact pitch (note + octave)', 'matchPercent', exact),
+    `Required match: ${threshold}%${Number.isFinite(run.voicedCoveragePercent) ? ` · Voiced coverage: ${run.voicedCoveragePercent}%` : ''}`,
+    run.status === 'inconclusive' && 'Inconclusive — not enough reliable evidence to pass or fail.',
+    !['pass','fail','inconclusive'].includes(run.status) && `Analysis status: ${run.status || 'unknown'}`,
+    run.reason, run.error, run.notes && (typeof run.notes === 'string' ? run.notes : JSON.stringify(run.notes))
+  ].filter(Boolean).join('\n');
+}
 export function generationNotes(job) {
   const notes = job.overallReviewSource === 'checklist' && job.overallReviewReason ? [`Overall review failed automatically: ${job.overallReviewReason}`] : [];
   for (const [id, review] of Object.entries(job.reviews || {})) if (review.comment) notes.push(`${criteriaFor(job).find(c => c.id === id)?.name || id}: ${review.comment}`);
   for (const run of job.pitchAnalyses || []) {
-    notes.push(`Pitch analysis · ${run.createdAt || ''} · ${run.status}${run.targetNote ? ` · target ${run.targetNote}` : ''}${run.measuredNote ? ` · measured ${run.measuredNote}` : ''}${run.matchPercent != null ? ` · ${run.matchPercent}% match` : ''}${run.voicedCoveragePercent != null ? ` · ${run.voicedCoveragePercent}% voiced` : ''}${run.reason ? ` · ${run.reason}` : ''}${run.error ? ` · ${run.error}` : ''}${run.notes ? ` · ${typeof run.notes === 'string' ? run.notes : JSON.stringify(run.notes)}` : ''}`);
+    notes.push(pitchAnalysisSummary(run));
   }
   for (const [id, error] of Object.entries(job.pitchSetupErrors || {})) notes.push(`Pitch setup (${id}): ${error}`);
   return notes;

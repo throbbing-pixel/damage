@@ -114,7 +114,7 @@ test('overall result persists independently, can be cleared, and rejects invalid
 test('unified notes expose prior comments and automatic pitch evidence without modifying user notes', async () => {
   const { generationNotes } = await import('../public/reviews.mjs');
   const job={notes:'My note',reviewCriteria:criteria,reviews:{pitch:{comment:'A little sharp'}},pitchAnalyses:[{id:'run',status:'fail',targetNote:'C4',measuredNote:'D4',matchPercent:12,voicedCoveragePercent:90,reason:'Sufficient evidence'}]};
-  const notes=generationNotes(job).join('\n');assert.match(notes,/A little sharp/);assert.match(notes,/12% match/);assert.match(notes,/measured D4/);assert.match(notes,/Sufficient evidence/);assert.equal(job.notes,'My note');
+  const notes=generationNotes(job).join('\n');assert.match(notes,/A little sharp/);assert.match(notes,/12% match/);assert.match(notes,/Measured: D4/);assert.match(notes,/Sufficient evidence/);assert.equal(job.notes,'My note');
 });
 
 test('review digest names passed, failed, scored and pending checks including automated evidence', async () => {
@@ -173,4 +173,26 @@ test('quick rating changes preserve legacy results that have no comment field', 
   const job={reviewCriteria:[{id:'quality',name:'Quality',type:'score'}],reviews:{quality:{value:4}}};
   assert.deepEqual(reviewPatch(job,{criterionId:'quality',value:3}).comment,'');
   assert.equal(reviewPatch(job,{criterionId:'quality',value:null}).value,null);
+});
+
+
+test('pitch summaries distinguish note, octave and exact pitch for the two C5 outcomes', async () => {
+  const {pitchAnalysisSummary} = await import('../public/reviews.mjs');
+  const run={status:'fail',settings:{targetNote:'C4',minimumMatchPercent:80},measuredNote:'C5',measuredHz:537.04,matchPercent:0,noteMatchPercent:52,octaveMatchPercent:0,voicedCoveragePercent:93.3};
+  const first=pitchAnalysisSummary(run);
+  assert.match(first,/Target: C4 · Measured: C5/);
+  assert.match(first,/Note \(ignoring octave\): Fail — 52% match/);
+  assert.match(first,/Octave: Fail — 0% match/);
+  assert.match(first,/Exact pitch \(note \+ octave\): Fail — 0% match/);
+  assert.match(first,/Required match: 80% · Voiced coverage: 93.3%/);
+  const second=pitchAnalysisSummary({...run,noteMatchPercent:91.7});
+  assert.match(second,/Note \(ignoring octave\): Pass — 91.7% match/);
+  assert.match(second,/Octave: Fail/);
+});
+
+test('pitch summaries do not claim a pass with inconclusive or missing historical evidence', async () => {
+  const {pitchAnalysisSummary} = await import('../public/reviews.mjs');
+  assert.match(pitchAnalysisSummary({status:'inconclusive',settings:{targetNote:'C4'},noteMatchPercent:100}),/Note \(ignoring octave\): Can’t tell — 100% match/);
+  assert.match(pitchAnalysisSummary({status:'pass',matchPercent:100}),/Note \(ignoring octave\): Can’t tell — match not recorded/);
+  assert.match(pitchAnalysisSummary({status:'error',error:'Decoder failed'}),/Decoder failed/);
 });
