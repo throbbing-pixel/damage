@@ -85,7 +85,7 @@ main > .workspace { display: flex; flex-direction: column; min-width: 0; min-hei
 }
 
 /* One dock owns the editable prompt references or the selected take's immutable inputs. */
-#prompt-asset-panel { position: static; flex: 0 0 auto; padding: 12px 24px; height: auto; min-height: 0; max-height: min(260px, 36dvh); border: 0; border-top: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+#prompt-asset-panel { position: static; flex: 0 0 auto; padding: 12px 24px; height: auto; min-height: 0; max-height: min(260px, 36dvh); border: 0; border-top: 1px solid var(--line); background: var(--studio-surface); overflow: hidden; }
 #prompt-asset-panel .panel-heading { margin: 0; gap: 12px; flex-wrap: wrap; }
 .reference-tray-heading { display: flex; align-items: center; gap: 8px; }
 #reference-tray-count { color: var(--muted); font-size: var(--studio-text-xs); }
