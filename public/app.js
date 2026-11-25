@@ -1,4 +1,4 @@
-import { seedInput } from '/generation-seed.mjs';
+import { seedInput, seedSequence, recordedSeed } from '/generation-seed.mjs';
 import { selectionActions, setupSelectionUI } from '/selection-ui.mjs';
 import { setupPitchLeaderboard } from '/pitch-leaderboard-ui.mjs';
 import { importedAssets, libraryPage } from '/library-assets.mjs';
@@ -96,7 +96,8 @@ function chosenProvider() { return config.providers.find(provider => provider.id
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
-  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: seedInput($('seed').value, project?.draft.seed ?? -1).value };
+  const seedMode = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'random' : $('seed-mode').value;
+  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seedMode, seed: seedMode === 'random' ? -1 : seedInput($('seed').value, project?.draft.seed ?? 0).value };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -142,7 +143,7 @@ function loadDraft(draft) {
   renderSections();
   $('shot-title').value = project.draft.title || ''; $('shot-tags').value = (project.draft.tags || []).join(', ');
   $('provider').value = project.draft.provider || 'modelark'; renderModels(project.draft.model); renderDurations(project.draft.duration);
-  $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed; $('draft-mode').checked = Boolean(project.draft.draftMode);
+  $('ratio').value = project.draft.ratio; $('resolution').value = project.draft.resolution; $('audio').checked = project.draft.audio; $('seed').value = project.draft.seed; $('seed-mode').value = project.draft.seedMode || (project.draft.seed >= 0 ? 'fixed' : 'random'); $('draft-mode').checked = Boolean(project.draft.draftMode);
   $('preview-format').textContent = `${project.draft.ratio} · ${project.draft.resolution}`;
   renderReferences(); renderGenerate(); renderDraftList(); renderJobs(); variableUI.render();
   $('char-count').textContent = `${project.draft.sections.reduce((n, s) => n + s.title.length + s.text.length, 0).toLocaleString()} / 10,000`;
@@ -622,7 +623,7 @@ let generationPreviewKey = '', generationPreviewRequest = 0;
 async function renderGenerationPreview() {
   if (!$('generation-preview').open || !$('generation-dialog').open || !project) return;
   const scope = renderGenerationScope(), draft = readDraft();
-  const settings = Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
+  const settings = Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','seedMode','draftMode'].map(k=>[k,draft[k]]));
   const targets = scope.all ? scope.targets : (project.prompts || []).filter(p=>p.id===scope.selected);
   if(scope.all&&!targets.length){$('generation-preview-content').textContent='Select at least one prompt to preview.';generationPreviewRequest++;generationPreviewKey='';return;}
   const drafts = targets.length ? targets.map(p=>({...generationPromptDraft(p),...settings})) : [draft];
@@ -652,11 +653,15 @@ function renderGenerate() {
   const retries=$('generation-retry-errors').checked?Number($('generation-retry-count').value):0;
   const invalidRetries=$('generation-retry-errors').checked&&(!Number.isInteger(retries)||retries<1||retries>5);
   const seedSupported = chosenProvider()?.id !== 'higgsfield' && chosenModel()?.supportsSeed !== false;
-  const seedState = seedInput($('seed').value, project?.draft.seed ?? -1);
+  if (!seedSupported) $('seed-mode').value = 'random';
+  const mode = $('seed-mode').value, seedCount = scope.all ? 1 : Number($('generation-count').value);
+  const seedState = seedSequence(mode, $('seed').value, seedCount);
+  $('seed-mode').disabled = !project || !seedSupported;
+  $('seed-value-row').hidden = mode === 'random' || !seedSupported;
   $('seed-error').textContent = seedSupported ? seedState.error : '';
   $('seed-error').hidden = !seedSupported || seedState.valid;
   $('seed').setAttribute('aria-invalid', String(seedSupported && !seedState.valid));
-  $('seed-hint').textContent = seedSupported ? '−1 uses a new random seed. Enter a whole number for a fixed seed.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
+  $('seed-hint').textContent = seedSupported ? mode === 'random' ? 'DAMAGE chooses and records a concrete random seed for every take.' : mode === 'sequence' && seedState.valid ? `Seeds ${seedState.value}–${seedState.value + seedCount - 1}.${scope.all ? ' Each prompt starts at the same seed.' : ''} Each take records its seed.` : mode === 'fixed' ? 'Every take uses this same seed. Each take records it.' : 'Enter a starting seed for the sequence.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
   $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries || (seedSupported && !seedState.valid);
   const initial=scope.all?scope.targets.length:Number($('generation-count').value);
   $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
@@ -664,14 +669,14 @@ function renderGenerate() {
   $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.targets.length} video${scope.targets.length===1?'':'s'}` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
-  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'Each request is billed separately. Seed selection is unavailable for this model.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
+  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'Each request is billed separately. Seed selection is unavailable for this model.' : 'Each request is billed separately. Seeds are recorded per take; repeatability depends on the provider and model.';
   if (chosenProvider()?.id === 'higgsfield') $('model-hint').textContent = 'Text or image, video and WAV references · 4–30s · BytePlus Real Human IDs are not transferable';
   if (chosenProvider()?.id === 'runway') $('model-hint').textContent = chosenModel()?.id === 'seedance2_5' ? 'Seedance 2.5 · 4–30s · 480p / 720p / 1080p · Image, video and audio references · Local media only' : chosenModel()?.id === 'kling_4' ? 'Text to video · 3–30s · 720p / 1080p · Audio always on · Media references unavailable in DAMAGE for this model' : 'One first-frame PNG/JPEG/WebP, 10 MB max · Turbo requires an image · Text-only: 16:9 or 9:16 · Silent video · 1,000-character prompt limit';
   $('import-human-assets').disabled = !project; $('open-library').disabled = !project;
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
   for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
   $('audio').disabled = !project || chosenModel()?.audio === false || chosenModel()?.audioRequired;
-  $('seed').disabled = !project || chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false;
+  $('seed').disabled = !project || !seedSupported || mode === 'random';
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
 const generationLayoutObserver = new ResizeObserver(() => fitGenerationGroups());
@@ -767,11 +772,13 @@ function renderJobs() {
 }
 
 function renderTakeActions(j) {
+  $('selected-take-seed').textContent = recordedSeed(j); $('selected-take-seed').hidden = !j;
   if (!j) { $('selected-take-actions').innerHTML = ''; $('selected-take-favorite').innerHTML = ''; $('selected-take-secondary-actions').innerHTML = ''; return; }
   const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
   $('selected-take-favorite').innerHTML = `<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>`;
-  const canRerun = canRetryTake(j), rerunHint = canRerun ? 'Rerun this take using its original prompt, settings and references.' : j.retryJobId ? 'This take already has a rerun. Select its latest attempt to rerun again.' : 'Rerun is available after this request finishes.';
-  $('selected-take-actions').innerHTML = `<button data-history="${j.id}" data-hint="Load this take’s recorded text, variables, references and settings into Prompt Composer. Your current draft is preserved.">Load prompt</button><button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'}</button>`;
+  const canRerun = canRetryTake(j), rerunHint = canRerun ? 'Rerun with the recorded seed, original prompt, settings and references. Older takes without a recorded seed receive a new recorded seed.' : j.retryJobId ? 'This take already has a rerun. Select its latest attempt to rerun again.' : 'Rerun is available after this request finishes.';
+  const seedSupported = j.draft.provider !== 'higgsfield' && config.providers.find(p => p.id === (j.provider || j.draft.provider))?.models.find(m => m.id === j.draft.model)?.supportsSeed !== false;
+  $('selected-take-actions').innerHTML = `<button data-history="${j.id}" data-hint="Load this take’s recorded text, variables, references and settings into Prompt Composer. Your current draft is preserved.">Load prompt</button><button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'}</button>${seedSupported && !j.sourceDraftJobId ? `<button data-retry-new-seed="${j.id}" data-hint="Rerun the same prompt and references with a different recorded seed." ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>New seed</button>` : ''}`;
   $('selected-take-secondary-actions').innerHTML = `${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
 }
 
@@ -1970,6 +1977,7 @@ async function start() {
     }
     renderModels(); renderDurations(); if (!chosenModel()?.supportsDraft) $('draft-mode').checked=false; if (chosenModel()?.audio === false) $('audio').checked=false; if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
+  $('seed-mode').onchange = () => { if ($('seed-mode').value !== 'random' && (!seedInput($('seed').value).valid || Number($('seed').value) < 0)) $('seed').value = '0'; updateDraft(); };
   $('generation-count').onchange = renderGenerate;
   $('generation-prompt').onchange=renderGenerate;
   $('generation-all-prompts').onchange=renderGenerate;
@@ -1987,7 +1995,7 @@ async function start() {
       if(project.id!==id||activeDraft!==record)throw new Error('The selected prompt changed. Reopen Generate video.');
       const revision=draftRevision,scope=renderGenerationScope(),selected=(project.prompts||[]).find(p=>p.id===scope.selected),draft=readDraft();
       const targets=scope.all?scope.targets:selected?[selected]:[];
-      const settings=Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','draftMode'].map(k=>[k,draft[k]]));
+      const settings=Object.fromEntries(['provider','model','duration','ratio','resolution','audio','seed','seedMode','draftMode'].map(k=>[k,draft[k]]));
       const input={draft,count:Number($('generation-count').value),allActive:scope.all,...(scope.all?{promptIds:scope.active.map(p=>p.id),selectedPromptIds:targets.map(p=>p.id)}:selected?{promptId:selected.id}:{}),drafts:targets.map(p=>({promptId:p.id,draft:generationPromptDraft(p)})),settings,retryOnError:$('generation-retry-errors').checked,maxRetries:$('generation-retry-errors').checked?Number($('generation-retry-count').value):0};
       const {jobs}=await api(projectUrl('/job-batches',id),'POST',input);
       const job=jobs.find(j=>j.draft.promptId===(record.promptId||null));
@@ -2033,16 +2041,16 @@ async function start() {
       finally { generating = false; renderGenerate(); renderJobs(); }
       return;
     }
-    const retry = e.target.closest('[data-retry]');
+    const retry = e.target.closest('[data-retry], [data-retry-new-seed]');
     if (retry) {
-      const id = project.id, source = project.jobs.find(j => j.id === retry.dataset.retry);
+      const id = project.id, source = project.jobs.find(j => j.id === (retry.dataset.retry || retry.dataset.retryNewSeed)), newSeed = retry.hasAttribute('data-retry-new-seed');
       if (!canRetryTake(source) || retryingJobs.has(source.id)) return;
       const confirmUnknown = source.status === 'submission_unknown';
       if (confirmUnknown && !confirm('The provider did not confirm the original submission. Check its console first: it may already be running or billed. Submit another request anyway?')) return;
       retryingJobs.add(source.id); renderJobs();
       try {
-        await api(projectUrl('/jobs/' + source.id + '/retry', id), 'POST', { confirmUnknown });
-        await refreshProject(id); toast('Retry submitted using the original take.');
+        await api(projectUrl('/jobs/' + source.id + '/retry', id), 'POST', { confirmUnknown, newSeed });
+        await refreshProject(id); toast(newSeed || source.draft.seed < 0 ? 'Rerun submitted. The seed selected for this attempt is shown in its details.' : 'Rerun submitted using the original take and recorded seed.');
       } finally { retryingJobs.delete(source.id); if (project?.id === id) renderJobs(); }
       return;
     }

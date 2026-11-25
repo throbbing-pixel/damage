@@ -1,3 +1,4 @@
+import { generationSeeds, retrySeed, seededPayload } from './lib/generation-seeds.mjs';
 import { takeInspectionState } from './public/generations.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
@@ -277,10 +278,10 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       await work;
     })().catch(error => console.error('Could not persist generation submission:', error));
   }
-  async function createGenerationRetry(project,source,automatic,reviewRetry = false) {
+  async function createGenerationRetry(project,source,automatic,reviewRetry = false,newSeed = false) {
     const existing = project.jobs.find(j => j.retryOfJobId === source.id);
     if (existing) return existing;
-    const draft = structuredClone(source.draft), provider = source.provider || draft.provider || 'modelark';
+    const { draft, selection: seedSelection } = retrySeed(source, newSeed), provider = source.provider || draft.provider || 'modelark';
     assert(adapterFor(provider).connected, 'Connect the selected video service before rerunning.', 503);
     let payload;
     if (source.sourceDraftJobId) {
@@ -289,7 +290,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       payload = {model:draft.model,content:[{type:'draft_task',draft_task:{id:original.providerId}}],resolution:'1080p',output_format:'mp4',watermark:false};
     } else payload = await payloadFor(draft,project);
     draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || 'Manual rerun',batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
+    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,seedSelection,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || (newSeed ? 'Manual rerun with new seed' : 'Manual rerun with original seed'),batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
     source.retryJobId = job.id; source.retriedAt = job.createdAt; delete source.nextRetryAt; delete source.autoRetryError;
     project.jobs.unshift(job); await store.save(project); scheduleSubmission(project.id,job,payload); return job;
   }
@@ -772,31 +773,33 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const draft = await entities.prepare(entry.draft, project);
           assert(adapterFor(draft.provider).connected, 'Connect the selected video service before generating.', 503);
           try { await payloadFor(draft, project, false); } catch(error) { error.message = `${draft.title}: ${error.message}`; throw error; }
-          validated.push({...entry,draft});
+          validated.push({...entry,draft,seeds:generationSeeds(draft,entry.count)});
         }
         const batchId = randomUUID(), jobs = [], payloads = new Map();
         for (const entry of validated) {
           let draft = await elementLibrary.snapshots(entry.draft);
-          const payload = await payloadFor(draft, project);
+          const payload = await payloadFor({ ...draft, seed: entry.seeds[0].seed }, project);
           draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
           draft = await entities.prepare(draft, project, true);
           for (let i = 0; i < entry.count; i++) {
-            const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft:structuredClone(draft),retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
-            jobs.push(job); payloads.set(job.id,payload);
+            const planned = entry.seeds[i], takeDraft = { ...structuredClone(draft), seed: planned.seed, seedMode: planned.selection.mode === 'provider-random' ? 'random' : planned.selection.mode };
+            const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),takeDraft),draft:takeDraft,seedSelection:planned.selection,retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
+            jobs.push(job); payloads.set(job.id,seededPayload(payload,takeDraft));
           }
         }
-        if (!plan.allActive && (!input.promptId || input.promptId === input.draft?.promptId)) project.draft = structuredClone(jobs[0].draft);
+        if (!plan.allActive && (!input.promptId || input.promptId === input.draft?.promptId)) project.draft = { ...structuredClone(jobs[0].draft), seed: validated[0].draft.seed };
         project.jobs.unshift(...jobs); await store.save(project);
         for (const job of jobs) scheduleSubmission(project.id,job,payloads.get(job.id));
         return json(res, { jobs }, 201);
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
         let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project));
+        const planned = generationSeeds(draft,1)[0]; draft.seed = planned.seed; draft.seedMode = planned.selection.mode === 'provider-random' ? 'random' : planned.selection.mode;
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
-        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, seedSelection: planned.selection, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
@@ -814,11 +817,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const existing = project.jobs.find(j => j.retryOfJobId === source.id);
         if (existing) return json(res, existing);
         assert(source.status === 'succeeded' || (!source.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(source.status)), 'Only completed or unsuccessful generation requests can be rerun.');
-        const { confirmUnknown = false, reviewRetry = false } = await jsonBody(req);
-        assert(typeof reviewRetry === 'boolean', 'Invalid review retry option.');
+        const { confirmUnknown = false, reviewRetry = false, newSeed = false } = await jsonBody(req);
+        assert(typeof reviewRetry === 'boolean' && typeof newSeed === 'boolean', 'Invalid retry option.');
         if (reviewRetry) assert(source.overallReview === 'fail', 'This take is no longer marked failed overall.', 409);
         assert(source.status !== 'submission_unknown' || confirmUnknown === true, 'Check the provider console and confirm before rerunning an unconfirmed submission.', 409);
-        const job = await createGenerationRetry(project,source,false,reviewRetry);
+        const job = await createGenerationRetry(project,source,false,reviewRetry,newSeed);
         return json(res, job, 201);
       }
       if (parts[3] === 'jobs' && parts[5] === 'analyze-pitch' && parts.length === 6 && req.method === 'POST') {

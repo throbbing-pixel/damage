@@ -296,7 +296,7 @@ function compareTakeInputs(before, after) {
   if (text(before) !== text(after) || (!changes.length && generationPrompt(before).text !== generationPrompt(after).text)) changes.push('Prompt text changed');
   const references = draft => JSON.stringify(draft.assetAliases?.length ? draft.assetAliases.map(a=>[a.id,a.source,a.assetId || a.url || '',a.mediaType || '']) : draft.references || []);
   if (references(before) !== references(after)) changes.push('Reference assets changed');
-  for (const key of ['provider','model','duration','resolution','ratio','audio','seed','draftMode']) {
+  for (const key of ['provider','model','duration','resolution','ratio','audio','seed','seedMode','draftMode']) {
     if (before[key] !== after[key]) changes.push(`${key}: ${String(before[key] ?? '(not recorded)')} → ${String(after[key] ?? '(not recorded)')}`);
   }
   return changes;
@@ -309,7 +309,13 @@ export function promptTakeRevisions(jobs) {
     const versions = new Map();
     for (const job of [prompt.current,...prompt.previous].reverse()) {
       const key = templateVersionKey(job), previous = versions.get(key);
-      const changes = previous ? compareTakeInputs(previous.job.draft,job.draft) : [];
+      const revisionInputs = take => {
+        const selection = take.seedSelection, draft = take.draft;
+        const selectedMode = selection?.mode === 'repeat' ? selection.originalMode : selection?.mode;
+        const seedMode = selectedMode === 'sequence' ? 'sequence' : selectedMode === 'random' || selectedMode === 'provider-random' ? 'random' : draft.seedMode || (draft.seed === -1 ? 'random' : 'fixed');
+        return { ...draft, seedMode, seed: selectedMode === 'sequence' ? selection.startingSeed : selectedMode === 'random' ? -1 : draft.seed };
+      };
+      const changes = previous ? compareTakeInputs(revisionInputs(previous.job),revisionInputs(job)) : [];
       const minor = (previous?.minor || 0) + Number(changes.length > 0);
       const version = job.draft.templateSource?.version;
       const revision = {version,minor,label:version ? `v${version}${minor ? '.' + minor : ''}` : '—',changes:changes.length ? changes : previous?.changes || []};

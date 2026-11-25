@@ -14,8 +14,8 @@ export function renameAlias(draft, from, to) {
   return next;
 }
 export function fingerprint(draft) {
-  const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode } = draft;
-  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, draftMode: Boolean(draftMode), variables: draft.variables || [], reviewCriteria: draft.reviewCriteria || [], templateSource: draft.templateSource || null });
+  const { title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, seedMode, draftMode } = draft;
+  return JSON.stringify({ title, prompt, sections, assetAliases, tags, provider, model, duration, ratio, resolution, audio, seed, seedMode, draftMode: Boolean(draftMode), variables: draft.variables || [], reviewCriteria: draft.reviewCriteria || [], templateSource: draft.templateSource || null });
 }
 export function notebookDraft(draft) {
   const next = structuredClone(draft);

@@ -88,3 +88,14 @@ test('generation notes persist independently from the executed snapshot and acce
   assert.equal((await f.req(route,{notes:'',favorite:true},'PATCH')).status,200);
   saved=await f.store.get(f.p.id);assert.equal(saved.jobs[0].notes,'');assert.equal(saved.jobs[0].favorite,true);
 });
+
+test('manual reruns choose a different recorded seed only when requested', async t => {
+  const sent=[]; const f=await fixture(t,async(_url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'varied-task'});});
+  const result=await f.req(`${f.base}/jobs/${f.failed.id}/retry`,{newSeed:true});
+  assert.equal(result.status,201);assert.notEqual(result.data.draft.seed,42);
+  assert.equal(result.data.seedSelection.mode,'random');assert.equal(result.data.seedSelection.originalJobId,f.failed.id);
+  assert.equal(sent[0].seed,result.data.draft.seed);
+  const duplicate=await f.req(`${f.base}/jobs/${f.failed.id}/retry`,{newSeed:true});
+  assert.equal(duplicate.data.id,result.data.id);assert.equal(sent.length,1);
+  assert.equal((await f.store.get(f.p.id)).jobs.find(j=>j.id===f.failed.id).draft.seed,42);
+});

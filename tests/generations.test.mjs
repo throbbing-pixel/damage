@@ -388,3 +388,25 @@ test('prompt subversions reconstruct input changes per template version and rema
   assert.equal(appended.get('last').label,'v15.3');
   assert.equal(jobs[0].id,'g');
 });
+
+test('automatic random and sequence seeds do not create a new authored prompt subversion per take', async () => {
+  const {promptTakeRevisions}=await import('../public/generations.mjs');
+  for(const mode of ['random','sequence']) {
+    const jobs=[1,2,3].map(i=>({id:'s'+i,createdAt:`2026-11-0${i}`,status:'succeeded',seedSelection:{mode,seed:100+i,startingSeed:101,index:i-1},draft:{promptId:'p',title:'Singer',prompt:'Sing ah',sections:[],assetAliases:[],variables:[],seed:100+i,seedMode:mode,templateSource:{version:1,templateId:'t',versionId:'v'}}}));
+    const revisions=promptTakeRevisions(jobs);
+    assert.deepEqual(jobs.map(j=>revisions.get(j.id).label),['v1','v1','v1']);
+  }
+});
+
+test('rerunning a recorded random or sequence seed keeps its original prompt subversion', async () => {
+ const {promptTakeRevisions}=await import('../public/generations.mjs');
+ const {retrySeed}=await import('../lib/generation-seeds.mjs');
+ for(const mode of ['random','sequence']) {
+  const original={id:'a',createdAt:'2026-11-01',status:'failed',seedSelection:{mode,seed:12347,startingSeed:12345,index:2},draft:{provider:'modelark',model:'dreamina-seedance-2-5-260628',promptId:'p',title:'Singer',prompt:'Sing ah',sections:[],assetAliases:[],seedMode:mode,seed:12347,templateSource:{version:1,templateId:'t',versionId:'v'}}};
+  const planned=retrySeed(original);
+  const repeat={...original,id:'b',createdAt:'2026-11-02',draft:planned.draft,seedSelection:planned.selection};
+  const revisions=promptTakeRevisions([repeat,original]);
+  assert.equal(revisions.get('a').label,revisions.get('b').label);
+  assert.equal(repeat.draft.seed,12347);
+ }
+});

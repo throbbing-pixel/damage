@@ -92,3 +92,24 @@ test('all-active scope accepts checked subset and rejects empty, duplicate or in
  assert.throws(()=>generationBatchPlan(p,{...input,promptIds:selected}),/Active prompts changed/);
  assert.throws(()=>generationBatchPlan(p,{...input,count:2}),/one request/);
 });
+
+test('sequence seeds are persisted per take and match provider payloads, with no uploads on overflow',async t=>{
+ const sent=[];const f=await fixture(t,async(_url,options)=>{sent.push(JSON.parse(options.body));return Response.json({id:'seeded-'+sent.length});});
+ const input={draft:d('Sequence'),count:3,settings:{seedMode:'sequence',seed:12345}};
+ const result=await f.req(f.base+'/job-batches',input);assert.equal(result.status,201);
+ await wait(async()=>sent.length===3);
+ assert.deepEqual(result.data.jobs.map(j=>j.draft.seed),[12345,12346,12347]);
+ assert.deepEqual(sent.map(p=>p.seed),[12345,12346,12347]);
+ assert.deepEqual(result.data.jobs.map(j=>j.seedSelection.index),[0,1,2]);
+ const stored=await f.store.get(f.p.id);
+ assert.ok(stored.jobs.every(j=>j.seedSelection.seed===j.draft.seed));
+ const bad=await f.req(f.base+'/job-batches',{...input,settings:{seedMode:'sequence',seed:4294967295}});
+ assert.equal(bad.status,400);assert.match(bad.data.error,/exceeds/);assert.equal(sent.length,3);
+});
+test('random batches persist concrete seeds and automatic retries reuse them',async t=>{
+ const sent=[];const f=await fixture(t,async(_url,options)=>options.method==='POST'?(sent.push(JSON.parse(options.body)),Response.json({id:'seeded-'+sent.length})):Response.json({status:'failed'}),{generationRetryInterval:20,retryDelayMs:0});
+ await f.req(f.base+'/job-batches',{draft:d('Random'),count:1,retryOnError:true,maxRetries:1});
+ const finished=await wait(async()=>{const p=await f.store.get(f.p.id);return p.jobs.length===2&&p.jobs.every(j=>j.status==='failed')?p:null;});
+ assert.equal(sent.length,2);assert.equal(sent[0].seed,sent[1].seed);assert.ok(Number.isInteger(sent[0].seed)&&sent[0].seed>=0);
+ assert.ok(finished.jobs.every(j=>j.draft.seed===sent[0].seed));
+});

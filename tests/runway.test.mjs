@@ -46,7 +46,7 @@ test('Runway credentials, text generation, polling and video download preserve e
   assert.equal(preview.status, 200); assert.deepEqual(await preview.json(), { prompt: 'SCENE\nA paper bird flies.' }); assert.equal(calls.length, 0);
   const response = await request(base + '/jobs', 'POST', input); assert.equal(response.status, 201);
   const job = await response.json(); assert.equal(job.provider, 'runway'); assert.equal(job.providerId, 'runway-task');
-  assert.deepEqual(calls[0], { url: 'https://api.dev.runwayml.com/v1/text_to_video', body: { model: 'gen4.5', promptText: 'SCENE\nA paper bird flies.', duration: 2, ratio: '720:1280' } });
+  assert.deepEqual(calls[0], { url: 'https://api.dev.runwayml.com/v1/text_to_video', body: { model: 'gen4.5', promptText: 'SCENE\nA paper bird flies.', duration: 2, ratio: '720:1280', seed: job.draft.seed } });
   assert.equal(job.draft.submittedPrompt, 'SCENE\nA paper bird flies.');
   for (const [native, expected] of [['THROTTLED', 'queued'], ['RUNNING', 'running'], ['SUCCEEDED', 'succeeded']]) {
     state = native;
@@ -166,7 +166,7 @@ test('Runway batch variations submit native payloads and preserve the provider o
   }
   assert.equal(submissions.length, 3);
   assert.ok(saved.every(j => j.provider === 'runway' && j.status === 'queued' && j.draft.submittedPrompt === 'A paper bird flies.'));
-  assert.ok(submissions.every(payload => payload.seed === undefined && payload.promptText === 'A paper bird flies.'));
+  assert.ok(submissions.every(payload => Number.isInteger(payload.seed) && payload.seed >= 0 && payload.promptText === 'A paper bird flies.'));
 });
 
 test('Runway failures retain details and uncertain submissions are never automatically resubmitted', async t => {
@@ -228,12 +228,12 @@ test('Runway Seedance 2.5 preserves full prompts, audio guides, seed and 480p po
   assert.equal(body.promptImage, undefined); assert.equal(body.resolution, undefined);
 });
 
-test('Runway Seedance supports text-only 1080p and omits random seed, while Gen-4 media restrictions remain unchanged', async t => {
+test('Runway Seedance supports text-only 1080p and records a concrete random seed, while Gen-4 media restrictions remain unchanged', async t => {
   const calls = [];
   const { request, base } = await fixture(t, async (url, options) => { calls.push(JSON.parse(options.body)); return Response.json({ id: 'seedance-task' }); });
   const response = await request(base + '/jobs', 'POST', { ...draft(), model: 'seedance2_5', resolution: '1080p', ratio: '1:1', duration: 4, audio: true });
   assert.equal(response.status, 201);
-  assert.equal(calls[0].ratio, '1440:1440'); assert.equal(calls[0].seed, undefined);
+  assert.equal(calls[0].ratio, '1440:1440'); assert.ok(Number.isInteger(calls[0].seed) && calls[0].seed >= 0);
   const rejected = await request(base + '/payload', 'POST', { ...draft(), model: 'seedance2_5', draftMode: true, resolution: '480p' });
   assert.equal(rejected.status, 400);
 });
