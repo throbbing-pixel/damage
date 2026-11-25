@@ -100,6 +100,7 @@ main > .workspace { display: flex; flex-direction: column; min-width: 0; min-hei
 #prompt-assets .simple-element.reference-active { border-color: var(--studio-reference-role); background: var(--studio-selection); box-shadow: none; }
 #prompt-assets .element-thumbnail { height: 68px; background: var(--studio-media); }
 #prompt-assets .element-name { margin: 3px 0 0; }
+#prompt-assets .reference-filename { margin-top: 3px; min-height: 2.7em; color: var(--muted); font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #prompt-assets .element-name input { min-height: 26px; padding: 3px 4px; background: transparent; border-color: transparent; }
 #prompt-assets .element-name input:hover, #prompt-assets .element-name input:focus { border-color: var(--line); }
 #element-drop-bucket { flex: 0 0 120px; margin: 3px 0; min-height: 0; padding: 12px; text-align: center; background: transparent; border-color: var(--studio-border-strong); }
