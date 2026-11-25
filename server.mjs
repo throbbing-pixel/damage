@@ -167,6 +167,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     const readAsset = async a => readFile(a.elementId ? (await elementLibrary.assetPath(a.elementId, a.elementVersionId)).file : store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
     if (draft.provider === 'runway') {
+      if (draft.model === 'kling_4') {
+        assert(draft.references.length === 0, 'Kling 4.0 currently supports text-to-video in DAMAGE. Remove media references.');
+        const neutral = await createPayload(draft, assets, readAsset);
+        const ratios = draft.resolution === '1080p'
+          ? {'16:9':'1920:1080','9:16':'1080:1920','1:1':'1440:1440','21:9':'2200:940'}
+          : {'16:9':'1280:720','9:16':'720:1280','1:1':'940:940','21:9':'1460:624'};
+        return { model: draft.model, promptText: neutral.content[0].text, duration: draft.duration, ratio: ratios[draft.ratio] };
+      }
       const selected=draft.references.map(id=>assets.find(a=>a.id===id));
       assert(selected.every(a=>a&&['image/png','image/jpeg','image/webp'].includes(a.mime)&&!a.uri?.startsWith('asset://')), 'Runway supports one local PNG, JPEG or WebP first-frame image; audio, video and Real Human references are not supported by these models.');
       assert(selected.length<=1,'Runway supports one first-frame image.');

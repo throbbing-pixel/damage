@@ -212,6 +212,10 @@ function renderDurations(value = Number($('duration').value) || 5) {
   const previousResolution = $('resolution').value || '720p';
   $('resolution').innerHTML = (model.resolutions || ['480p', '720p']).map(r => `<option>${r}</option>`).join('');
   $('resolution').value = (model.resolutions || ['480p', '720p']).includes(previousResolution) ? previousResolution : '720p';
+  for (const option of $('ratio').options) option.disabled = Boolean(model.ratios && !model.ratios.includes(option.value));
+  if (model.ratios && !model.ratios.includes($('ratio').value)) $('ratio').value = model.ratios[0];
+  if (model.audioRequired) $('audio').checked = true;
+  if (model.supportsSeed === false) $('seed').value = -1;
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
@@ -652,14 +656,14 @@ function renderGenerate() {
   $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.targets.length} video${scope.targets.length===1?'':'s'}` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
-  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' ? 'Each request is billed separately. Higgsfield controls variation automatically; seed selection is unavailable.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
+  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'Each request is billed separately. Seed selection is unavailable for this model.' : 'Each request is billed separately. Use seed −1 for different variations; a fixed seed may produce matching takes.';
   if (chosenProvider()?.id === 'higgsfield') $('model-hint').textContent = 'Text or image, video and WAV references · 4–30s · BytePlus Real Human IDs are not transferable';
-  if (chosenProvider()?.id === 'runway') $('model-hint').textContent='One first-frame PNG/JPEG/WebP, 10 MB max · Turbo requires an image · Text-only: 16:9 or 9:16 · Silent video · 1,000-character prompt limit';
+  if (chosenProvider()?.id === 'runway') $('model-hint').textContent = chosenModel()?.id === 'kling_4' ? 'Text to video · 3–30s · 720p / 1080p · Audio always on · Media references unavailable in DAMAGE for this model' : 'One first-frame PNG/JPEG/WebP, 10 MB max · Turbo requires an image · Text-only: 16:9 or 9:16 · Silent video · 1,000-character prompt limit';
   $('import-human-assets').disabled = !project; $('open-library').disabled = !project;
   $('import-assets').disabled = !project; $('export-payload').disabled = !ready;
   for (const id of ['shot-title', 'shot-tags', 'provider', 'model', 'duration', 'resolution', 'ratio', 'audio', 'seed', 'add-section']) $(id).disabled = !project;
-  $('audio').disabled = !project || chosenModel()?.audio === false;
-  $('seed').disabled = !project || chosenProvider()?.id === 'higgsfield';
+  $('audio').disabled = !project || chosenModel()?.audio === false || chosenModel()?.audioRequired;
+  $('seed').disabled = !project || chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false;
   $('resolution').disabled = !project || $('draft-mode').checked;
 }
 const generationLayoutObserver = new ResizeObserver(() => fitGenerationGroups());

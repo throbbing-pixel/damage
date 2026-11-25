@@ -123,6 +123,33 @@ test('Runway validates unsupported settings, references and expanded prompt leng
   assert.equal(calls, 0); assert.equal((await (await request(base)).json()).jobs.length, 0);
 });
 
+test('Kling 4 text previews never call the provider; submission uses native size and always-on audio contract', async t => {
+  const submissions = [];
+  const { request, base } = await fixture(t, async (url, options) => {
+    checkHeaders(options); assert.ok(String(url).endsWith('/text_to_video'));
+    submissions.push(JSON.parse(options.body)); return Response.json({ id: 'kling-task' });
+  });
+  const input = { ...draft(), model: 'kling_4', audio: true, duration: 4, ratio: '1:1', resolution: '1080p', prompt: 'A singer sustains {note}.', variables: [{ name: 'note', type: 'text', required: true, value: 'A4 (440 Hz)' }] };
+  const kling = (await (await request('/api/config')).json()).providers.find(p => p.id === 'runway').models.find(m => m.id === 'kling_4');
+  assert.equal(kling.name, 'Kling 4.0'); assert.equal(kling.audioRequired, true); assert.equal(kling.supportsSeed, false);
+  const preview = await request(base + '/prompt-preview', 'POST', input);
+  assert.equal(preview.status, 200); assert.deepEqual(await preview.json(), { prompt: 'A singer sustains A4 (440 Hz).' }); assert.equal(submissions.length, 0);
+  for (const changes of [{ audio: false }, { seed: 123 }, { ratio: '4:3' }, { duration: 2 }, { duration: 31 }, { references: ['unused'] }]) {
+    const rejected = await request(base + '/jobs', 'POST', { ...input, ...changes });
+    assert.equal(rejected.status, 400); assert.equal(submissions.length, 0);
+  }
+  for (const [resolution, ratio, expected] of [['720p','1:1','940:940'],['1080p','1:1','1440:1440'],['720p','21:9','1460:624'],['1080p','21:9','2200:940'],['720p','16:9','1280:720'],['1080p','16:9','1920:1080'],['720p','9:16','720:1280'],['1080p','9:16','1080:1920']]) {
+    const result = await request(base + '/jobs', 'POST', { ...input, resolution, ratio });
+    assert.equal(result.status, 201);
+    const job = await result.json(); assert.equal(job.draft.audio, true); assert.equal(job.provider, 'runway');
+    assert.deepEqual(submissions.at(-1), { model: 'kling_4', promptText: 'A singer sustains A4 (440 Hz).', duration: 4, ratio: expected });
+  }
+  const longPrompt = { ...input, prompt: 'A detailed scene. '.repeat(100) };
+  const expanded = await (await request(base + '/prompt-preview', 'POST', longPrompt)).json();
+  assert.equal(expanded.prompt, longPrompt.prompt);
+  assert.equal(submissions.length, 8, 'Preview must not submit a paid request');
+});
+
 test('Runway batch variations submit native payloads and preserve the provider on every take', async t => {
   const submissions = [];
   const { request, base } = await fixture(t, async (url, options) => {
