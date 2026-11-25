@@ -1,3 +1,4 @@
+import { seedInput } from '/generation-seed.mjs';
 import { selectionActions, setupSelectionUI } from '/selection-ui.mjs';
 import { setupPitchLeaderboard } from '/pitch-leaderboard-ui.mjs';
 import { importedAssets, libraryPage } from '/library-assets.mjs';
@@ -95,7 +96,7 @@ function chosenProvider() { return config.providers.find(provider => provider.id
 function chosenModel() { return chosenProvider()?.models.find(model => model.id === $('model').value); }
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
-  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: Number($('seed').value) };
+  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seed: seedInput($('seed').value, project?.draft.seed ?? -1).value };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -650,7 +651,13 @@ function renderGenerate() {
   $('generate').textContent = generating ? 'Submitting…' : 'Generate video ↗';
   const retries=$('generation-retry-errors').checked?Number($('generation-retry-count').value):0;
   const invalidRetries=$('generation-retry-errors').checked&&(!Number.isInteger(retries)||retries<1||retries>5);
-  $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries;
+  const seedSupported = chosenProvider()?.id !== 'higgsfield' && chosenModel()?.supportsSeed !== false;
+  const seedState = seedInput($('seed').value, project?.draft.seed ?? -1);
+  $('seed-error').textContent = seedSupported ? seedState.error : '';
+  $('seed-error').hidden = !seedSupported || seedState.valid;
+  $('seed').setAttribute('aria-invalid', String(seedSupported && !seedState.valid));
+  $('seed-hint').textContent = seedSupported ? '−1 uses a new random seed. Enter a whole number for a fixed seed.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
+  $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries || (seedSupported && !seedState.valid);
   const initial=scope.all?scope.targets.length:Number($('generation-count').value);
   $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
   const count = Number($('generation-count').value);
