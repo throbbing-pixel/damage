@@ -657,3 +657,10 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 .managed-prompt.is-archived span,.managed-prompt.is-archived small{opacity:.5}
 .managed-prompt.is-archived.selected span,.managed-prompt.is-archived.selected small{opacity:.75}
+
+/* Selection actions stay with their section heading, before move/remove controls. */
+.section-selection-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
+.section-selection-actions[hidden] { display: none; }
+.section-selection-actions button { min-height: 26px; padding: 2px 7px; font-size: var(--studio-text-xs); color: var(--studio-accent); }
+.section-selection-actions:not([hidden]) + .section-header-actions { margin-left: 4px; }
+#selection-element-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--studio-panel); }

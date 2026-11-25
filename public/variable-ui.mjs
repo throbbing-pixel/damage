@@ -51,16 +51,17 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     try { $('variable-preview').textContent = resolvedPrompt(draft()); }
     catch (error) { $('variable-preview').textContent = error.message; }
   }
-  function edit(name = '', detected = false) {
+  function edit(name = '', detected = false, selection = null) {
     const existing = draft().variables?.find(v => v.name === name);
-    editing = { original: existing?.name, name, owner: key() };
+    editing = { original: existing?.name, name, owner: key(), selection };
     $('variable-definition-heading').textContent = existing ? `Edit {${name}}` : 'Create variable';
     $('variable-detected-message').textContent = detected ? `Found {${name}} in this prompt. Define its value and available choices.` : 'Lists use one complete value per line, such as C4 (261.63 Hz).';
     $('variable-name').value = name; $('variable-name').readOnly = Boolean(existing || detected);
     $('variable-type').value = existing?.type || 'text';
     $('variable-options').value = existing?.options?.join('\n') || '';
     for (const part of ['min', 'max', 'step']) $('variable-' + part).value = existing?.[part] ?? ({ min: 0, max: 100, step: 1 }[part]);
-    $('variable-value').value = existing?.value || ''; $('variable-default').value = existing?.defaultValue || '';
+    $('variable-value').value = existing?.value || selection?.value || ''; $('variable-default').value = existing?.defaultValue || selection?.value || '';
+    if (selection) $('variable-detected-message').textContent = 'Name this variable. The selected text is its current and default value; applying replaces the selection with {name}.';
     $('variable-required').checked = existing?.required ?? true;
     $('variable-definition-error').textContent = ''; typeChanged(); $('variable-definition-dialog').showModal();
   }
@@ -202,7 +203,10 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       try {
         const name = $('variable-name').value.trim(), type = $('variable-type').value;
         const value = { name, type, required: $('variable-required').checked, value: $('variable-value').value, defaultValue: $('variable-default').value, ...(type === 'list' ? { options: $('variable-options').value.split('\n').map(s => s.trim()).filter(Boolean) } : {}), ...(type === 'number' ? Object.fromEntries(['min', 'max', 'step'].map(p => [p, Number($('variable-' + p).value)])) : {}) };
-        draft().variables = validateVariables([...(draft().variables || []).filter(v => v.name !== editing.original), value]);
+        const variables = validateVariables([...(draft().variables || []).filter(v => v.name !== editing.original), value]);
+        if (!editing.original && draft().variables?.some(v => v.name === name)) throw new Error('That variable already exists. Choose another name.');
+        editing.selection?.apply(name);
+        draft().variables = variables;
         ignored.delete(name); changed(); renderList(); $('variable-definition-dialog').close();
       } catch (error) { $('variable-definition-error').textContent = error.message; }
     };
@@ -250,5 +254,5 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       finally { button.disabled = false; }
     };
   }
-  return { setup, render, applyActiveTemplate: version => updates.open(version, { activeOnly: true, allowRollback: true }), validate: () => resolvedPrompt(draft()) };
+  return { setup, render, createFromSelection: (value, apply) => edit('', false, { value, apply }), applyActiveTemplate: version => updates.open(version, { activeOnly: true, allowRollback: true }), validate: () => resolvedPrompt(draft()) };
 }
