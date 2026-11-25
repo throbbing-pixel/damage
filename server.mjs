@@ -167,6 +167,33 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     const readAsset = async a => readFile(a.elementId ? (await elementLibrary.assetPath(a.elementId, a.elementVersionId)).file : store.assetPath(a.sourceProjectId ? await store.get(a.sourceProjectId) : project, a));
     if (draft.provider === 'runway') {
+      if (draft.model === 'seedance2_5') {
+        const selected = draft.references.map(id => assets.find(a => a.id === id));
+        assert(selected.every(a => a && ['image/png','image/jpeg','image/webp','video/mp4','video/webm','audio/wav','audio/mpeg'].includes(a.mime) && !a.uri?.startsWith('asset://')), 'Runway Seedance references must be local image, video or audio files.');
+        for (const asset of selected) {
+          assert(asset.size > 0 && asset.size <= 100 * 1024 * 1024, 'Runway references must be between 1 byte and 100 MB.');
+          asset.uri = 'https://pending.invalid/reference';
+        }
+        const neutral = await createPayload(draft, assets, readAsset);
+        const ratios = {
+          '480p': {'16:9':'854:480','9:16':'480:854','1:1':'640:640','4:3':'752:560','3:4':'560:752','21:9':'992:432'},
+          '720p': {'16:9':'1280:720','9:16':'720:1280','1:1':'960:960','4:3':'1112:834','3:4':'834:1112','21:9':'1470:630'},
+          '1080p': {'16:9':'1920:1080','9:16':'1080:1920','1:1':'1440:1440','4:3':'1664:1248','3:4':'1248:1664','21:9':'2206:946'}
+        };
+        const payload = { model: draft.model, promptText: neutral.content[0].text, duration: draft.duration, ratio: ratios[draft.resolution][draft.ratio], audio: draft.audio, ...(draft.seed === -1 ? {} : { seed: draft.seed }) };
+        for (const asset of selected) {
+          const type = asset.mime.split('/')[0];
+          const key = {image:'references',video:'referenceVideos',audio:'referenceAudio'}[type];
+          let uri = 'runway://preview';
+          if (hostVideos) {
+            const bytes = await readAsset(asset);
+            const data = `data:${asset.mime};base64,${bytes.toString('base64')}`;
+            uri = data.length <= 5 * 1024 * 1024 ? data : await runway.upload(asset, bytes);
+          }
+          (payload[key] ||= []).push({ ...(type === 'image' ? {} : { type }), uri });
+        }
+        return payload;
+      }
       if (draft.model === 'kling_4') {
         assert(draft.references.length === 0, 'Kling 4.0 currently supports text-to-video in DAMAGE. Remove media references.');
         const neutral = await createPayload(draft, assets, readAsset);

@@ -198,3 +198,42 @@ test('Runway adapter rejects missing keys, unknown statuses, missing IDs and fai
   const cancelled = await runwayAdapter(() => 'test', async () => Response.json({ status: 'CANCELLED' })).retrieve('id');
   assert.equal(cancelled.status, 'cancelled');
 });
+
+test('Runway Seedance 2.5 preserves full prompts, audio guides, seed and 480p portrait settings without uploading during preview', async t => {
+  const calls = [];
+  const { request, store, base, project } = await fixture(t, async (url, options) => {
+    calls.push({ url: String(url), body: options.body && JSON.parse(options.body) });
+    return Response.json({ id: 'seedance-runway-task' });
+  });
+  const saved = await store.get(project.id);
+  const audio = await store.addAsset(saved, { name: 'pitch.wav', mime: 'audio/wav', bytes: Buffer.alloc(1024, 1) });
+  const input = { ...draft(), model: 'seedance2_5', audio: true, duration: 4, resolution: '480p', ratio: '9:16', seed: 42, prompt: '', referenceMode: 'asset-aliases', references: [audio.id], assetAliases: [{ id: 'pitch', source: 'local', assetId: audio.id, mediaType: 'Audio' }], variables: [{ name: 'note', type: 'text', required: true, value: 'A#4' }], sections: [{ id: 'sound', title: 'SOUND', text: 'Match @pitch at {note}. ' + 'Keep singing. '.repeat(100) }] };
+  const preview = await request(base + '/prompt-preview', 'POST', input);
+  assert.equal(preview.status, 200);
+  const { prompt } = await preview.json();
+  assert.match(prompt, /Match @Audio 1 at A#4/);
+  assert.ok(prompt.length > 1000); assert.equal(calls.length, 0);
+  const result = await request(base + '/jobs', 'POST', input);
+  assert.equal(result.status, 201);
+  const job = await result.json();
+  assert.equal(job.provider, 'runway'); assert.equal(job.draft.model, 'seedance2_5');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.dev.runwayml.com/v1/text_to_video');
+  const body = calls[0].body;
+  assert.equal(body.model, 'seedance2_5'); assert.equal(body.ratio, '480:854');
+  assert.equal(body.audio, true); assert.equal(body.duration, 4); assert.equal(body.seed, 42);
+  assert.equal(body.promptText, prompt);
+  assert.equal(body.referenceAudio[0].type, 'audio');
+  assert.match(body.referenceAudio[0].uri, /^data:audio\/wav;base64,/);
+  assert.equal(body.promptImage, undefined); assert.equal(body.resolution, undefined);
+});
+
+test('Runway Seedance supports text-only 1080p and omits random seed, while Gen-4 media restrictions remain unchanged', async t => {
+  const calls = [];
+  const { request, base } = await fixture(t, async (url, options) => { calls.push(JSON.parse(options.body)); return Response.json({ id: 'seedance-task' }); });
+  const response = await request(base + '/jobs', 'POST', { ...draft(), model: 'seedance2_5', resolution: '1080p', ratio: '1:1', duration: 4, audio: true });
+  assert.equal(response.status, 201);
+  assert.equal(calls[0].ratio, '1440:1440'); assert.equal(calls[0].seed, undefined);
+  const rejected = await request(base + '/payload', 'POST', { ...draft(), model: 'seedance2_5', draftMode: true, resolution: '480p' });
+  assert.equal(rejected.status, 400);
+});
