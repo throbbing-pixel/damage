@@ -30,6 +30,12 @@ export function upscaleState(job, jobs) {
 export function canRetryTake(job) {
   return !job.retryJobId && (job.status === 'succeeded' || (!job.assetId && ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status)));
 }
+// Use the latest submission, not watch/review state, to identify the current experiment.
+export function latestSubmissionTakeIds(jobs) {
+  const latest = [...jobs].sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+  if (!latest) return new Set();
+  return new Set(jobs.filter(j => latest.batchId ? j.batchId === latest.batchId : j.id === latest.id).map(j=>j.id));
+}
 export function takeIsDimmed(job, watchedThisVisit = new Set()) {
   return Boolean(['submitting', 'queued', 'running'].includes(job.status) || job.error || ['failed', 'cancelled', 'expired', 'submission_unknown'].includes(job.status) || (job.watchedAt && !job.favorite && !watchedThisVisit.has(job.id)));
 }

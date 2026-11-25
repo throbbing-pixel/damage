@@ -665,3 +665,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .section-selection-actions button { min-height: 26px; padding: 2px 7px; font-size: var(--studio-text-xs); color: var(--studio-accent); }
 .section-selection-actions:not([hidden]) + .section-header-actions { margin-left: 4px; }
 #selection-element-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--studio-panel); }
+
+/* Earlier submissions recede while the latest experiment stays readable. */
+:is(#jobs,#generation-history-list) .generation-row.earlier-submission .take-select { opacity: .42; transition: opacity .15s; }
+:is(#jobs,#generation-history-list) .generation-row.earlier-submission:is(:hover,:focus-within,.selected) .take-select { opacity: 1; }

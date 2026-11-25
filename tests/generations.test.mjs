@@ -410,3 +410,13 @@ test('rerunning a recorded random or sequence seed keeps its original prompt sub
   assert.equal(repeat.draft.seed,12347);
  }
 });
+
+
+test('latest submission highlights every take together regardless of playback, review or input order', async () => {
+  const {latestSubmissionTakeIds}=await import('../public/generations.mjs');
+  const old={id:'old',batchId:'before',createdAt:'2026-11-25T22:00:00Z',favorite:true};
+  const latest=Array.from({length:6},(_,i)=>({id:'new'+i,batchId:'current',createdAt:'2026-11-25T23:00:00Z',watchedAt:'now',overallReview:i%2?'pass':'fail'}));
+  assert.deepEqual([...latestSubmissionTakeIds([old,...latest].reverse())].sort(),latest.map(j=>j.id).sort());
+  assert.deepEqual([...latestSubmissionTakeIds([])],[]);
+  assert.deepEqual([...latestSubmissionTakeIds([{id:'legacy-a',createdAt:'2026-11-25T22:00:00Z'},{id:'legacy-b',createdAt:'2026-11-25T23:00:00Z'}])],['legacy-b']);
+});
