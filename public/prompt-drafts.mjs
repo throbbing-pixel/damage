@@ -1,3 +1,4 @@
+import { isActivePrompt } from './project-prompts.mjs';
 import { fingerprint, hasPromptContent } from './prompt-state.mjs';
 
 export function newerSavedPrompt(prompt, draft) {
@@ -177,4 +178,11 @@ export function createDraftStorage(legacy, backend, onError = () => {}, onSaved 
     async flush() { await pending; if (failures.size) throw failures.values().next().value; },
     get pending() { return saving > 0; }
   };
+}
+
+// Template editing copies have no prompt ID, but must survive navigation and reload.
+export function restorableDraftRecords(records, prompts) {
+  // Recover template copies made before the explicit editing marker existed.
+  for (const record of records) if (!record.promptId && !record.history && record.draft?.templateSource && record.draft.title === record.draft.templateSource.name) record.templateEdit ||= structuredClone(record.draft.templateSource);
+  return records.filter(record => record.templateEdit || prompts.some(prompt => prompt.id === record.promptId && isActivePrompt(prompt)));
 }

@@ -674,3 +674,10 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 /* Earlier submissions recede while the latest experiment stays readable. */
 :is(#jobs,#generation-history-list) .generation-row.earlier-submission .take-select { opacity: .42; transition: opacity .15s; }
 :is(#jobs,#generation-history-list) .generation-row.earlier-submission:is(:hover,:focus-within,.selected) .take-select { opacity: 1; }
+
+/* A template copy is a distinct authoring mode, with an explicit publish action. */
+#prompt-composer.editing-template { background: #1c1825; }
+.template-edit-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #30263f; border-left: 3px solid #b49ae0; color: #e1d4f5; }
+.template-edit-banner[hidden] { display: none; }
+.template-edit-banner small { display: block; margin-top: 4px; color: #c0b3ce; }
+.template-edit-banner button { flex-shrink: 0; }

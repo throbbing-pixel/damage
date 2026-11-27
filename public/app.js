@@ -6,7 +6,7 @@ import { isActivePrompt } from '/project-prompts.mjs';
 import { createProjectPromptUI } from '/project-prompt-ui.mjs';
 import { createReviewUI } from '/review-ui.mjs';
 import { setupAssetContextMenu } from '/asset-context-menu.mjs';
-import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord, createDraftStorage, indexedDraftBackend } from '/prompt-drafts.mjs';
+import { restorableDraftRecords, preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord, createDraftStorage, indexedDraftBackend } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
 import { promptNeedsInspection, jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, pitchCheckPending, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, latestSubmissionTakeIds, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
@@ -52,7 +52,14 @@ const variableUI = createVariableUI({ context: () => ({ project, record: activeD
   for (const section of d.sections || []) if (section.elementBindingId) d = toggleOwnedSection(d, section.id, false);
   for (const alias of d.assetAliases || []) { alias.elementLinked = false; delete alias.elementSyncPending; }
   d.templateSource = { templateId: version.templateId, versionId: version.id, version: version.version, name: version.name };
-  activateDraft(newDraftRecord(d, null));
+  const record = draftBook.find(r => r.templateEdit?.versionId === version.id) || newDraftRecord(d, null);
+  record.templateEdit ||= structuredClone(d.templateSource);
+  activateDraft(record);
+}, templateSaved: version => {
+  if (!activeDraft?.templateEdit) return;
+  const source = { templateId: version.templateId, versionId: version.id, version: version.version, name: version.name };
+  activeDraft.templateEdit = source; project.draft.templateSource = structuredClone(source);
+  activeDraft.baseline = fingerprint(project.draft); storeWindowDraft(); variableUI.render(); renderDraftList();
 }, restoreDraft: revision => {
   const record = newDraftRecord(revision.draft, revision.promptId); record.dirty = true;
   activateDraft(record); toast('Previous draft opened. Your other drafts are preserved.');
@@ -158,11 +165,12 @@ function renderDraftList() {
     rows.push({ prompt, record: primary });
     for (const record of records) if (record !== primary && record.dirty) rows.push({ prompt, record });
   }
-  $('draft-list').innerHTML = rows.map(({ prompt, record }) => {
+  const templateRows = draftBook.filter(r => r.templateEdit).map(record => `<div class="prompt-list-row"><button class="draft-button ${record.id === activeDraft?.id ? 'active' : ''} ${record.dirty ? 'dirty' : ''}" data-draft="${record.id}" aria-current="${record.id === activeDraft?.id}"><strong>Template: ${escape(record.templateEdit.name)}</strong></button></div>`).join('');
+  $('draft-list').innerHTML = templateRows + (rows.map(({ prompt, record }) => {
     const uninspected = promptNeedsInspection(project.jobs || [],{promptId:prompt.id,title:prompt.name});
     const status = promptSidebarStatus(project.jobs || [], {promptId:prompt.id,title:prompt.name});
     const indicator = `<span class="prompt-status-indicator" data-tone="${status.tone}" aria-label="${status.label}">${status.kind === 'spinner' ? '<i class="generation-spinner" aria-hidden="true"></i>' : status.kind === 'light' ? '<i class="prompt-status-light" aria-hidden="true"></i>' : ''}</span>`;
-    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}${uninspected ? ' (new takes to inspect)' : ''}"><span class="prompt-uninspected-dot" ${uninspected ? '' : 'data-empty'} aria-hidden="true"></span><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>';
+    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}${uninspected ? ' (new takes to inspect)' : ''}"><span class="prompt-uninspected-dot" ${uninspected ? '' : 'data-empty'} aria-hidden="true"></span><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>');
   $('new-prompt').disabled = !project;
   $('manage-project-prompts').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
@@ -919,7 +927,7 @@ async function selectProject(id) {
   const firstPrompt = project.prompts.find(isActivePrompt);
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const snapshot = firstPrompt ? preferredPromptSnapshot(firstPrompt, project.jobs) : {};
-  const activeRecords = draftBook.filter(d => project.prompts.some(p => p.id === d.promptId && isActivePrompt(p)));
+  const activeRecords = restorableDraftRecords(draftBook, project.prompts);
   activeDraft = activeRecords.find(d => d.id === draftStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();

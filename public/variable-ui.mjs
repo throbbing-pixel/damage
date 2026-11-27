@@ -4,7 +4,7 @@ import { createTemplateUpdateUI } from './template-update-ui.mjs';
 import { variableNames, validateVariables, instantiateTemplate, resolvedPrompt } from './variables.mjs';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, toast }) {
+export function createVariableUI({ context, changed, persist, api, createPrompt, editTemplate, templateSaved, updatedPrompts, restoreDraft, openLatestSaved, openPreviousLocal, toast }) {
   const updates = createTemplateUpdateUI({ context, persist, api, updatedPrompts, restoreDraft, toast });
   let saveTarget = null, saveOwner = null, saveSource = null;
   let timer, owner = '', ignored = new Set(), editing = null, templates = [], templateOwner;
@@ -15,6 +15,11 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     const d = draft();
     $('open-variables').disabled = $('open-templates').disabled = !d;
     $('variable-count').textContent = d?.variables?.length || 0;
+    const templateEdit = context().record?.templateEdit;
+    $('template-edit-banner').hidden = !templateEdit;
+    $('prompt-composer').classList.toggle('editing-template', Boolean(templateEdit));
+    $('template-edit-name').textContent = templateEdit ? `Editing Template: ${templateEdit.name} · v${templateEdit.version}` : '';
+    $('template-edit-status').textContent = context().record?.dirty ? 'Changes kept locally. Save a new version to publish them.' : 'Editing a local copy. Save a new version when ready.';
     const source = d?.templateSource;
     $('template-origin').hidden = !source;
     $('template-origin').textContent = source ? `Template: ${source.name} · v${source.version}` : '';
@@ -164,13 +169,14 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     updates.setup();
     $('open-latest-saved-prompt').onclick = () => openLatestSaved().catch(e => toast(e.message, true));
     $('open-previous-local-draft').onclick = () => openPreviousLocal().catch(e => toast(e.message, true));
+    $('template-edit-save').onclick = () => openSave().catch(error => toast(error.message, true));
     $('template-edit').onclick = async () => {
       try {
         if (templateOwner !== context().project?.id) throw new Error('Open templates again for the active project.');
         await persist();
         const version = templates.find(v => v.id === $('template-choice').value);
         $('template-dialog').close(); if ($('variables-dialog').open) $('variables-dialog').close();
-        editTemplate(version); toast('Editing a template copy. Use Save as template to create the next version.');
+        editTemplate(version); toast('Template editing draft opened. Changes stay local until you save a new version.');
       } catch (e) { toast(e.message, true); }
     };
 
@@ -233,6 +239,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
         if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
 
         const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: sourceDraft, referenceInputs: [], changeNotes: $('template-change-notes').value });
+        templateSaved?.(version);
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
         if ($('template-dialog').open && context().project?.id === id) { $('template-dialog').close(); await openTemplates(version.id); }
       } catch (error) { $('template-save-error').textContent = error.message; }

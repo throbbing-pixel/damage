@@ -144,3 +144,19 @@ test('draft save failures preserve source and in-memory edits, surface failure, 
   store.setItem(key,'new edits');await assert.rejects(store.flush(),/disk full/);assert.equal(errors,1);assert.equal(legacy[key],'original');
   fail=false;store.setItem(key,'new edits');await store.flush();assert.equal(data.get(key),'new edits');assert.equal(store.getItem(key),'new edits');assert.equal(saved,1);assert.equal(legacy[key],undefined);
 });
+
+test('template editing drafts remain selectable after refresh without mixing archived prompts', async () => {
+  const { restorableDraftRecords } = await import('../public/prompt-drafts.mjs');
+  const template = { id: 'editing', promptId: null, templateEdit: { versionId: 'v1', name: 'Choir' }, draft: { sections: [{text: 'Locally edited'}] }, dirty: true };
+  const records = JSON.parse(JSON.stringify([template, {id:'active',promptId:'a'}, {id:'archived',promptId:'b'}]));
+  const restored = restorableDraftRecords(records, [{id:'a'}, {id:'b',archivedAt:'2026-11-27'}]);
+  assert.deepEqual(restored.map(r => r.id), ['editing','active']);
+  assert.equal(restored[0].draft.sections[0].text, 'Locally edited');
+});
+
+test('older hidden template editing copies are recovered with their local edits', async () => {
+  const { restorableDraftRecords } = await import('../public/prompt-drafts.mjs');
+  const record = {id:'old-copy',promptId:null,history:false,draft:{title:'Choir',templateSource:{name:'Choir',versionId:'v1'},sections:[{text:'Unsaved edit'}]}};
+  assert.equal(restorableDraftRecords([record],[])[0].templateEdit.versionId,'v1');
+  assert.equal(record.draft.sections[0].text,'Unsaved edit');
+});
