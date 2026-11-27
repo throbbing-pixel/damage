@@ -195,3 +195,37 @@ test('template apply and rollback preserve the entire prompt variable configurat
   assert.deepEqual(missing.draft.variables, local.variables);
   assert.match(missing.expandedPrompt, /\{new-variable\}/);
 });
+
+test('switching template families requires explicit consent, previews conflicts, and preserves prompt state and history', async t => {
+  const root = await mkdtemp('/tmp/damage-template-switch-'); t.after(() => rm(root, {recursive:true,force:true}));
+  const server = createServer({dataDir:root,envFile:root+'/.env',fetchImpl:()=>assert.fail('No provider calls')});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve)); t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const req = async (route, data) => { const r=await fetch(origin+route,{method:data?'POST':'GET',headers:{Origin:origin,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json()}; };
+  const p=(await req('/api/projects',{name:'Switch fixture'})).data, path=`/api/projects/${p.id}`;
+  const {base,target}=versions();
+  const original=(await req(path+'/templates',{name:'Luca baseline',draft:base.draft})).data;
+  const prompt=(await req(path+'/prompts',{name:'Maya',templateVersionId:original.id,values:{note:'D4'}})).data;
+  const next=(await req(path+'/templates',{name:'Choir baseline',draft:target.draft})).data;
+  const local=structuredClone(prompt.draft); local.sections[0].text='Independent edit {note}';
+  local.variables=[{name:'note',type:'list',required:true,options:['C4','D4'],value:'D4',defaultValue:'C4'}]; local.seed=42;
+  const store=new Store(root), seeded=await store.get(p.id);
+  seeded.jobs=[{id:id(),status:'succeeded',draft:structuredClone(prompt.draft)}];await store.save(seeded);
+  const plan={templateVersionId:next.id,items:[{promptId:prompt.id,draft:local}]};
+  const blocked=(await req(path+'/template-updates',plan)).data;
+  assert.equal(blocked.valid,false);assert.match(blocked.errors[0].message,/different template/);
+  plan.allowTemplateSwitch=true;
+  const preview=(await req(path+'/template-updates',plan)).data;
+  assert.equal(preview.valid,false);assert.equal(preview.items[0].switchingTemplate,true);
+  plan.items[0].choices=Object.fromEntries(preview.items[0].conflicts.map(c=>[c.key,'template']));
+  const resolved=(await req(path+'/template-updates',plan)).data;
+  assert.equal(resolved.valid,true);
+  assert.equal((await req(path)).data.prompts[0].draft.templateSource.templateId,original.templateId);
+  const applied=await req(path+'/template-updates',{...plan,dryRun:false,previewToken:resolved.previewToken});
+  assert.equal(applied.status,200);
+  const saved=(await req(path)).data, result=saved.prompts[0].draft;
+  assert.equal(result.templateSource.templateId,next.templateId); assert.equal(saved.prompts[0].id,prompt.id);
+  assert.equal(result.sections[0].text,target.draft.sections[0].text);
+  assert.deepEqual(result.variables,local.variables);assert.deepEqual(result.assetAliases,local.assetAliases);assert.equal(result.seed,42);
+  assert.deepEqual(saved.jobs,seeded.jobs);assert.deepEqual(saved.promptRevisions.at(-1).draft,local);
+});

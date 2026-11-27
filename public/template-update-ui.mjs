@@ -13,20 +13,21 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
     plan = null; preview = null;
     const candidates = (project.prompts || []).filter(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId) && d?.templateSource?.templateId === version.templateId && (selection.allowRollback || d.templateSource.version <= version.version);
+      return !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId) && d?.templateSource && (selection.allowTemplateSwitch || d.templateSource.templateId === version.templateId) && (selection.allowTemplateSwitch || selection.allowRollback || d.templateSource.version <= version.version);
     });
+    $('template-update-heading').textContent = selection.allowTemplateSwitch ? 'Switch prompt template' : 'Change prompt template version';
     $('template-update-notes').hidden = !version.changeNotes;
     $('template-update-notes').textContent = version.changeNotes || '';
-    $('template-update-target').textContent = `${version.name} · switch to v${version.version}`;
+    $('template-update-target').textContent = `${version.name} · switch to v${version.version}${selection.allowTemplateSwitch ? ' · Switching templates: review the content changes below. Variables, references and generation history are preserved.' : ''}`;
     $('template-update-list').innerHTML = candidates.map(p => {
       const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft;
-      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.activeOnly || selection.promptId || d.templateSource.version <= version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · v${d.templateSource.version} → v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
+      return `<article class="template-update-item"><label class="template-reference-check"><input type="checkbox" data-update-prompt="${p.id}" ${selection.activeOnly || selection.promptId || d.templateSource.version <= version.version ? 'checked' : ''}><strong>${esc(p.name)}</strong> · ${esc(d.templateSource.name)} v${d.templateSource.version} → ${esc(version.name)} v${version.version}</label><div data-update-detail="${p.id}"></div></article>`;
     }).join('') || '<p class="hint">No matching prompts use this template.</p>';
     {
       const scoped = (project.prompts || []).filter(p => !p.deletedAt && (!selection.activeOnly || isActivePrompt(p)) && (!selection.promptId || p.id === selection.promptId));
       const skipped = scoped.filter(p => !candidates.some(c => c.id === p.id));
       if (selection.activeOnly) $('template-update-target').textContent += ' · active prompts only';
-      if (skipped.length) $('template-update-list').insertAdjacentHTML('beforeend', `<div class="hint template-update-skipped">${skipped.map(p => { const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft; return `<p>${esc(p.name)} — ${d?.templateSource?.versionId === version.id ? `on v${version.version}` : 'not eligible for this template update'}.</p>`; }).join('')}</div>`);
+      if (skipped.length) $('template-update-list').insertAdjacentHTML('beforeend', `<div class="hint template-update-skipped">${skipped.map(p => { const d = current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft; return `<p>${esc(p.name)} — ${d?.templateSource?.versionId === version.id ? `on v${version.version}` : d?.templateSource?.templateId !== version.templateId ? `skipped: uses ${esc(d?.templateSource?.name || 'no template')}; select that prompt and use Switch current prompt to this template` : 'not eligible for this template update'}.</p>`; }).join('')}</div>`);
     }
     // Freeze the exact local drafts used for the preview. Apply checks them again.
     records = candidates.map(p => ({ promptId: p.id, draft: structuredClone(current(p)?.draft || p.draft || project.jobs.find(j => j.draft.promptId === p.id)?.draft) }));
@@ -35,7 +36,7 @@ export function createTemplateUpdateUI({ context, persist, api, updatedPrompts, 
     await autoPreview();
   }
   function input() {
-    return { templateVersionId: target.id, ...(selection.activeOnly ? { activeOnly: true } : {}), ...(selection.allowRollback ? { allowRollback: true } : {}), items: [...$('template-update-list').querySelectorAll('[data-update-prompt]:checked')].map(box => ({ ...records.find(r => r.promptId === box.dataset.updatePrompt), choices: Object.fromEntries(Object.entries(choices.get(box.dataset.updatePrompt) || {}).filter(([,value]) => value)) })) };
+    return { templateVersionId: target.id, ...(selection.activeOnly ? { activeOnly: true } : {}), ...(selection.allowRollback ? { allowRollback: true } : {}), ...(selection.allowTemplateSwitch ? { allowTemplateSwitch: true } : {}), items: [...$('template-update-list').querySelectorAll('[data-update-prompt]:checked')].map(box => ({ ...records.find(r => r.promptId === box.dataset.updatePrompt), choices: Object.fromEntries(Object.entries(choices.get(box.dataset.updatePrompt) || {}).filter(([,value]) => value)) })) };
   }
   async function autoPreview() {
     const request = ++requestId;

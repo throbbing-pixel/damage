@@ -100,8 +100,8 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-delete-version').disabled = deleted; $('template-restore-version').hidden = !version?.deletedAt;
     const source = draft()?.templateSource;
     $('template-current-source').textContent = source ? `Current prompt uses ${source.name} · v${source.version}. Choosing another version here does not change the prompt until you apply it.` : 'This prompt is not linked to a template yet.';
-    $('template-switch-current').textContent = source?.versionId === version?.id ? 'Reapply version to current prompt…' : 'Use version for current prompt…';
-    $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || source?.templateId !== version.templateId;
+    $('template-switch-current').textContent = source?.versionId === version?.id ? 'Reapply version to current prompt…' : source && source.templateId !== version?.templateId ? 'Switch current prompt to this template…' : 'Use version for current prompt…';
+    $('template-switch-current').disabled = deleted || !context().record?.promptId || !version || !source?.versionId;
     $('template-revision-notes').hidden = !version?.changeNotes;
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
@@ -200,7 +200,10 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       catch(error) { $('template-create-error').textContent = error.message; }
     };
     $('template-update-prompts').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { allowRollback: true }).catch(e => toast(e.message, true));
-    $('template-switch-current').onclick = () => updates.open(templates.find(v => v.id === $('template-choice').value), { promptId: context().record?.promptId, allowRollback: true }).catch(e => toast(e.message, true));
+    $('template-switch-current').onclick = () => {
+      const version = templates.find(v => v.id === $('template-choice').value);
+      updates.open(version, { promptId: context().record?.promptId, allowRollback: true, allowTemplateSwitch: draft()?.templateSource?.templateId !== version?.templateId }).catch(e => toast(e.message, true));
+    };
     $('open-variables').onclick = () => { owner = key(); renderList(); $('variables-dialog').showModal(); };
     $('add-variable').onclick = () => edit();
     $('variable-type').onchange = typeChanged;
