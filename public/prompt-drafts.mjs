@@ -30,8 +30,15 @@ export function openSavedPromptRecord(record, prompt) {
 export function savedInputsDiffer(prompt, draft, baseline) {
   // Compare the saved baseline in notices so typing local edits does not look
   // like a new external update. Reconciliation compares clean drafts directly.
+  if (!prompt?.draftUpdatedAt || !prompt.draft) return false;
+  const normalize = value => Array.isArray(value) ? value.map(normalize) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, normalize(value[key])])) : value;
+  const inputs = value => JSON.stringify(normalize(JSON.parse(fingerprint({ ...value, title: '', seedMode: value.seedMode || (value.seed >= 0 ? 'fixed' : 'random') }))));
+  const saved = inputs(prompt.draft);
+  // An applied update may still have the original baseline. Nothing is missing
+  // when the current composer already contains exactly the saved inputs.
+  if (saved === inputs(draft)) return false;
   const previous = baseline ? JSON.parse(baseline) : draft;
-  return Boolean(prompt?.draftUpdatedAt && prompt.draft && fingerprint({ ...prompt.draft, title: '' }) !== fingerprint({ ...previous, title: '' }));
+  return saved !== inputs(previous);
 }
 export function reconcilePromptRecord(record, prompt) {
   // Edited and explicitly opened history drafts stay intact, with an explicit

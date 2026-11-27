@@ -69,7 +69,7 @@ const variableUI = createVariableUI({ context: () => ({ project, record: activeD
     const record = draftBook.find(d => d.id === activeDraft?.id && d.promptId === prompt.id) || [...draftBook].reverse().find(d => d.promptId === prompt.id && d.dirty) || [...draftBook].reverse().find(d => d.promptId === prompt.id);
     if (record) {
       record.templateUpdateHistory ||= []; record.templateUpdateHistory.push(structuredClone(record.draft));
-      record.draft = structuredClone(prompt.draft); record.updatedAt = prompt.updatedAt; record.dirty = true;
+      record.draft = structuredClone(prompt.draft); record.updatedAt = prompt.updatedAt; record.baseline = fingerprint(record.draft); record.dirty = false; record.history = false; record.explicitHistory = false;
       if (record === activeDraft) loadDraft(record.draft);
     }
   }
@@ -409,7 +409,6 @@ function renderReferenceDock() {
   $('reference-tray-expand').textContent = referenceTrayExpanded ? 'Compact previews' : 'Larger previews';
   $('reference-tray-expand').setAttribute('aria-pressed', String(referenceTrayExpanded));
   $('reference-tray-expand').hidden = referenceTrayCollapsed;
-  $('workspace-context').textContent = snapshot ? 'Review takes, inspect their inputs, and start the next iteration' : workspaceMode === 'assets' ? 'Browse assets and reusable elements for this prompt' : 'Compose your next take';
   $('shot-title').readOnly = snapshot;
   for (const id of ['open-variables', 'open-templates', 'generate']) $(id).hidden = workspaceMode !== 'composer';
 }

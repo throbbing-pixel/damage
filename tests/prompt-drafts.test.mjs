@@ -160,3 +160,29 @@ test('older hidden template editing copies are recovered with their local edits'
   assert.equal(restorableDraftRecords([record],[])[0].templateEdit.versionId,'v1');
   assert.equal(record.draft.sections[0].text,'Unsaved edit');
 });
+
+test('saved-update notice disappears when current inputs match saved despite a stale baseline', () => {
+  const original = draft(2), current = draft(6);
+  const saved = {...prompt, draftUpdatedAt:'2026-11-27', draft:structuredClone(current)};
+  assert.equal(savedInputsDiffer(saved,current,fingerprint(original)),false);
+  const reordered = Object.fromEntries(Object.entries(current).reverse());
+  reordered.sections = current.sections.map(s=>Object.fromEntries(Object.entries(s).reverse()));
+  assert.equal(savedInputsDiffer(saved,reordered,fingerprint(original)),false);
+  const local = structuredClone(current);local.sections[0].text='My separate local edit';
+  assert.equal(savedInputsDiffer(saved,local,fingerprint(original)),true);
+  assert.equal(savedInputsDiffer(saved,local,fingerprint(current)),false);
+  for (const change of [d=>d.variables=[{name:'note',value:'D4'}], d=>d.seed=42, d=>d.assetAliases=[{id:'pitch',assetId:'other'}]]) {
+    const changed = structuredClone(current); change(changed);
+    assert.equal(savedInputsDiffer({...saved,draft:changed},current,fingerprint(current)),true);
+  }
+});
+
+test('saved-update notices normalize implicit seed behavior from older saved drafts', () => {
+  const savedDraft = {...draft(6), seed:-1};
+  const saved = {...prompt,draftUpdatedAt:'2026-11-27',draft:savedDraft};
+  const current = {...savedDraft, seedMode:'random'};
+  assert.equal(savedInputsDiffer(saved,current,fingerprint(draft(2))),false);
+  saved.draft.seed=42; current.seed=42;current.seedMode='fixed';
+  assert.equal(savedInputsDiffer(saved,current,fingerprint(draft(2))),false);
+  current.seedMode='sequence';assert.equal(savedInputsDiffer(saved,current,fingerprint(draft(2))),true);
+});

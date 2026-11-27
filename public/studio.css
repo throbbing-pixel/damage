@@ -681,3 +681,10 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .template-edit-banner[hidden] { display: none; }
 .template-edit-banner small { display: block; margin-top: 4px; color: #c0b3ce; }
 .template-edit-banner button { flex-shrink: 0; }
+
+.prompt-template-row { display: flex; align-items: center; gap: 12px; margin-top: 6px; min-width: 0; }
+.prompt-template-row[hidden] { display: none; }
+.prompt-template-row #template-origin { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.prompt-template-row .saved-prompt-status { flex: 0 0 auto; max-width: calc(100% - 60px); min-width: 0; padding: 0; margin: 0; border: 0; background: none; flex-wrap: nowrap; gap: 8px; }
+.prompt-template-row .saved-prompt-status p { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.prompt-template-row .saved-prompt-status button { flex-shrink: 0; white-space: nowrap; }
