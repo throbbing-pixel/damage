@@ -317,7 +317,8 @@ export function promptTakeRevisions(jobs) {
   const revisions = new Map();
   for (const prompt of promptsInGeneration(jobs)) {
     const versions = new Map();
-    for (const job of [prompt.current,...prompt.previous].reverse()) {
+    const chronological = [prompt.current,...prompt.previous].sort((a,b) => (a.createdAt || '').localeCompare(b.createdAt || '') || (a.batchId || '').localeCompare(b.batchId || '') || (a.batchIndex || 0) - (b.batchIndex || 0) || a.id.localeCompare(b.id));
+    for (const job of chronological) {
       const key = templateVersionKey(job), previous = versions.get(key);
       const revisionInputs = take => {
         const selection = take.seedSelection, draft = take.draft;
@@ -328,9 +329,11 @@ export function promptTakeRevisions(jobs) {
       const changes = previous ? compareTakeInputs(revisionInputs(previous.job),revisionInputs(job)) : [];
       const minor = (previous?.minor || 0) + Number(changes.length > 0);
       const version = job.draft.templateSource?.version;
-      const revision = {version,minor,label:version ? `v${version}${minor ? '.' + minor : ''}` : '—',changes:changes.length ? changes : previous?.changes || []};
+      const take = previous && !changes.length ? previous.take + 1 : 1;
+      const label = version ? `v${version}${minor ? '.' + minor : ''}` : '—';
+      const revision = {version,minor,take,label,takeLabel:`${label} · t${take}`,changes:changes.length ? changes : previous?.changes || []};
       revisions.set(job.id,revision);
-      versions.set(key,{job,minor,changes:revision.changes});
+      versions.set(key,{job,minor,take,changes:revision.changes});
     }
   }
   return revisions;

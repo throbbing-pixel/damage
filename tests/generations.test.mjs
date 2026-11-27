@@ -436,3 +436,19 @@ test('completed takes show Checking pitch until current-media analysis finishes,
   assert.equal(pitchCheckPending({...take,pitchAnalyses:[{assetId:'old-video',status:'running'}]}),false);
   assert.equal(takeReviewStatus({...take,status:'failed',error:'Provider error',pitchAnalyses:[{assetId:'video',status:'running'}]}).label,'Error');
 });
+
+test('take numbers count attempts within the exact prompt revision and reset for input changes', async () => {
+  const {promptTakeRevisions}=await import('../public/generations.mjs');
+  const make=(id,date,text='Sing C4',version=1,promptId='singer')=>({id,createdAt:date,status:'succeeded',draft:{promptId,title:'Singer',prompt:text,sections:[],assetAliases:[],variables:[],templateSource:{version,templateId:'template',versionId:'v'+version}}});
+  const a=make('a','2026-11-01'),b={...make('b','2026-11-02'),status:'failed'},c=make('c','2026-11-03','Sing D4'),d=make('d','2026-11-04','Sing D4'),e=make('e','2026-11-05','Sing E4',2),f=make('f','2026-11-06','Sing D4'),other=make('other','2026-11-07','Sing C4',1,'other');
+  const jobs=[f,d,b,other,a,e,c], revisions=promptTakeRevisions(jobs);
+  assert.deepEqual([a,b,c,d,e,f,other].map(j=>revisions.get(j.id).takeLabel),['v1 · t1','v1 · t2','v1.1 · t1','v1.1 · t2','v2 · t1','v1.1 · t3','v1 · t1']);
+  assert.equal(promptTakeRevisions(jobs.map(j=>({...j,overallReview:'pass',favorite:true}))).get('f').take,3);
+});
+
+test('simultaneous takes use batch order and retain their identifiers when input order changes', async () => {
+  const {promptTakeRevisions}=await import('../public/generations.mjs');
+  const jobs=[3,1,2].map(i=>({id:'job'+i,batchId:'batch',batchIndex:i,createdAt:'2026-11-27T12:00:00Z',draft:{promptId:'p',prompt:'Sing',templateSource:{version:1,versionId:'v',templateId:'t'}}}));
+  const first=promptTakeRevisions(jobs), second=promptTakeRevisions([...jobs].reverse());
+  for(const job of jobs) {assert.equal(first.get(job.id).take,job.batchIndex);assert.deepEqual(first.get(job.id),second.get(job.id));}
+});

@@ -98,3 +98,13 @@ test('legacy template variables cannot supply defaults or restrict new prompt va
   assert.deepEqual(copy.variables, [{name:'note',type:'text',required:true,value:'B3',defaultValue:''}]);
   assert.ok(version.draft.variables[0].options.length);
 });
+
+test('composer variable tooltips use prompt values, then defaults, and identify missing values', async () => {
+  const {variableTooltip}=await import('../public/variables.mjs');
+  const d={variables:[{name:'note',value:'D4',defaultValue:'C4'},{name:'voice',value:'',defaultValue:'Warm voice'},{name:'empty',value:'',defaultValue:''}]};
+  assert.equal(variableTooltip(d,'note'),'{note}: D4');
+  assert.equal(variableTooltip(d,'voice'),'{voice}: Warm voice');
+  assert.equal(variableTooltip(d,'empty'),'{empty}: No value set.');
+  assert.equal(variableTooltip(d,'unknown'),'{unknown}: Not defined in this prompt.');
+  d.variables[0].value='E4';assert.equal(variableTooltip(d,'note'),'{note}: E4');
+});

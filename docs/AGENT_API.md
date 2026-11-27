@@ -250,3 +250,10 @@ Seed modes are preferences, not authorization to generate. Continue to obtain ex
 ## Reversible generation rollback
 
 To remove invalid experimental takes from active history and leaderboard results without deleting evidence, POST `/api/projects/{projectId}/job-archives` with `{ "jobIds": ["..."], "reason": "D4 target used a C4 guide" }`. Select exact project-owned IDs; every generation and analysis must be finished. The operation atomically moves complete take records (including reviews, seeds, input snapshots and analyses) into `project.jobArchives` and returns an archive ID. Media files, assets, prompts and templates remain unchanged. To restore all records once, POST `{}` to `/api/projects/{projectId}/job-archives/{archiveId}/restore`. Restoration is idempotent. Inspect current state before retrying an archive request after an unknown response; active IDs are removed by the first successful archive.
+
+
+### Identifying individual takes
+
+Generations and the full-history dialog show separate **Version** and **Take** columns. The details title combines them as `v1.12 · t1`. `promptTakeRevisions(project.jobs)` returns `take` and `takeLabel` in addition to the existing revision label. Take numbers count attempts, including errors and reruns, within that prompt's exact displayed revision. Changed inputs start a new subversion at take 1; returning to a template version with unchanged inputs continues its revision's count. Automatic random/sequence seed allocation follows the existing subversion rules. Review edits, favorites and title changes do not renumber takes. Equal submission timestamps use batch ordering and stable IDs. Identifiers are reconstructed from recorded jobs; this does not rewrite prompt versions or generation snapshots.
+
+Hover a `{variable}` token in a composer section or heading to see its current prompt value (or its prompt default when empty). Undefined variables are identified in the tooltip. This is a read-only preview and does not replace placeholders.

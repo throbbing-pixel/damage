@@ -1,3 +1,4 @@
+import { variableTooltip } from '/variables.mjs';
 import { seedInput, seedSequence, recordedSeed } from '/generation-seed.mjs';
 import { selectionActions, setupSelectionUI } from '/selection-ui.mjs';
 import { setupPitchLeaderboard } from '/pitch-leaderboard-ui.mjs';
@@ -531,6 +532,9 @@ function hoverPromptReference(event) {
     referencePointerFrame = null;
     const { editor, x, y } = referencePointer;
     hoveredReferenceId = null;
+    const variable = [...(editor?.querySelectorAll('.prompt-variable') || [])].find(token => [...token.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom));
+    if (variable) showHint(variable);
+    else if (hintTarget?.matches('.prompt-variable')) hideHint();
     for (const token of editor?.querySelectorAll('.reference-highlight mark, .reference-mention, .reference-missing') || []) {
       if ([...token.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) { hoveredReferenceId = token.textContent.slice(1); break; }
     }
@@ -545,7 +549,11 @@ function renderReferenceHighlights() {
   document.querySelectorAll('.reference-editor').forEach(editor => {
     const input = editor.querySelector('input, textarea'), mirror = editor.querySelector('.reference-highlight');
     let matched = false;
-    mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-zA-Z0-9_][a-zA-Z0-9_-]*)/g).map(part => {
+    mirror.innerHTML = input.value.split(/((?:^|[^a-zA-Z0-9_@])@[a-zA-Z0-9_][a-zA-Z0-9_-]*|(?<!\{)\{[a-zA-Z][a-zA-Z0-9_-]{0,47}\}(?!\}))/g).map(part => {
+      if (/^\{[a-zA-Z][a-zA-Z0-9_-]{0,47}\}$/.test(part)) {
+        matched = true;
+        return `<span class="prompt-variable" data-hint="${escape(variableTooltip(project.draft, part.slice(1,-1)))}">${escape(part)}</span>`;
+      }
       const mention = /^(.*)@([a-zA-Z0-9_][a-zA-Z0-9_-]*)$/s.exec(part);
       if (!mention) return escape(part);
       matched = true;
@@ -563,6 +571,11 @@ function renderReferenceHighlights() {
   });
   hoveredReferenceId = null;
   updatePromptReferenceFocus();
+  if (hintTarget?.matches('.prompt-variable')) {
+    const { editor, x, y } = referencePointer || {};
+    if (editor?.isConnected) hoverPromptReference({ target: editor, clientX: x, clientY: y });
+    else hideHint();
+  }
 }
 function addEmptyElement(filename) {
   if (!project) throw new Error('Choose a project first.');
@@ -730,7 +743,7 @@ function renderGenerationRow(j, isSelected = selectedJob === j.id) {
   const upscale = upscaleState(j, project.jobs), status = takeReviewStatus(j);
   const statusText = status.label === 'Failed Review' ? `Failed${status.reason ? ': ' + status.reason : ''}` : status.label;
   const revision = generationRevisions.get(j.id), version = revision?.label || '—';
-  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${latestSubmissionIds.has(j.id) ? '' : 'earlier-submission'}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${status.label === 'Checking pitch' ? '<i class="generation-spinner" aria-hidden="true"></i> ' : ''}${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
+  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${latestSubmissionIds.has(j.id) ? '' : 'earlier-submission'}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-number">${revision?.take || 1}</span><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${status.label === 'Checking pitch' ? '<i class="generation-spinner" aria-hidden="true"></i> ' : ''}${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
 }
 async function markTakeInspected(id) {
   const owner=project.id,job=project.jobs.find(j=>j.id===id);if(!job)return;
@@ -746,7 +759,7 @@ function openGenerationHistory(key) {
   reviewUI.flush(); historyProjectId = project.id; generationRevisions = promptTakeRevisions(project.jobs); latestSubmissionIds = latestSubmissionTakeIds(currentPromptJobs());
   $('generation-history-title').textContent = `Take history · ${prompt.current.draft.title || 'Untitled prompt'}`;
   $('generation-history-count').textContent = `${prompt.previous.length+1} generations · newest first`;
-  $('generation-history-list').innerHTML = `<div class="generation-history-columns">${['Version','Status','Settings','Generated'].map(label=>`<span>${label}</span>`).join('')}</div>` + [prompt.current,...prompt.previous].map(j=>renderGenerationRow(j)).join('');
+  $('generation-history-list').innerHTML = `<div class="generation-history-columns">${['Version','Take','Status','Settings','Generated'].map(label=>`<span>${label}</span>`).join('')}</div>` + [prompt.current,...prompt.previous].map(j=>renderGenerationRow(j)).join('');
   $('generation-history-dialog').showModal();
   const body = $('generation-history-dialog').querySelector('.dialog-panel-body');
   body.scrollTop = 0; body.scrollLeft = 0;
@@ -774,7 +787,7 @@ function renderJobs() {
   selectedJob = nextSelected;
   generationLayoutObserver.disconnect();
   if (prompts.length) {
-    const headings = ['Version','Status','Settings','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
+    const headings = ['Version','Take','Status','Settings','Generated'].map(label=>`<span class="prompt-column-label">${label}</span>`).join('');
     const cards = sortPromptGenerationSections(prompts).map(p=>{
       const promptKey = `${project.id}:prompt:${p.id}`;
       const selectedSection = [p.current,...p.previous].some(j=>j.id===selectedJob), panelId = `prompt-takes-${p.current.id}`;
@@ -847,7 +860,7 @@ function renderGenerationViewer(job) {
       if (project?.id === id) { Object.assign(project.jobs.find(j => j.id === job.id), saved); renderJobs(); }
     });
   }
-  $('selected-take-title').textContent = job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
+  $('selected-take-title').textContent = job ? `${generationRevisions.get(job.id)?.takeLabel || 'Take ' + promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'}` : 'Select a take';
   renderTakeActions(job);
   reviewUI.render(job);
   $('executed-prompt-label').title = job && !generationPrompt(job.draft).exact ? 'Reconstructed from the recorded prompt snapshot' : 'Full text sent to the provider';
@@ -1721,7 +1734,7 @@ async function start() {
     if (row) selectSectionOwner(row);
   });
   $('prompt-sections').addEventListener('pointermove', hoverPromptReference);
-  $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; updatePromptReferenceFocus(); });
+  $('prompt-sections').addEventListener('pointerleave', () => { referencePointer = { editor: null, x: 0, y: 0 }; hoveredReferenceId = null; if (hintTarget?.matches('.prompt-variable')) hideHint(); updatePromptReferenceFocus(); });
   $('prompt-sections').addEventListener('scroll', e => { if (e.target.matches('[data-section-title], [data-section-text]')) renderReferenceHighlights(); }, true);
   const pastedSectionInputs = new WeakSet();
   $('prompt-sections').addEventListener('focusout', e => {

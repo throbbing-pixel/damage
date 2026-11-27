@@ -688,3 +688,18 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .prompt-template-row .saved-prompt-status { flex: 0 0 auto; max-width: calc(100% - 60px); min-width: 0; padding: 0; margin: 0; border: 0; background: none; flex-wrap: nowrap; gap: 8px; }
 .prompt-template-row .saved-prompt-status p { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .prompt-template-row .saved-prompt-status button { flex-shrink: 0; white-space: nowrap; }
+
+/* Version-local take numbers align in the list and complete-history dialog. */
+.prompt-take-section .generation-status-heading,
+#jobs .generation-prompt-group .take-select,
+#generation-history-list .take-select,
+#generation-history-list .generation-history-columns { grid-template-columns: 85px 40px minmax(100px,1fr) 145px 150px; }
+.take-number { font-variant-numeric: tabular-nums; color: var(--muted); }
+@media(max-width:900px) {
+  .prompt-take-section .generation-status-heading,
+  #jobs .generation-prompt-group .take-select,
+  #generation-history-list .take-select,
+  #generation-history-list .generation-history-columns { grid-template-columns: 65px 32px minmax(95px,1fr) 115px 130px; gap: 4px; }
+}
+
+.reference-highlight .prompt-variable { color: inherit; }

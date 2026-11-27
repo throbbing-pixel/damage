@@ -75,3 +75,10 @@ export function templateWithoutVariables(version) {
   delete copy.draft.variables;
   return copy;
 }
+
+export function variableTooltip(draft, name) {
+  const variable = draft?.variables?.find(v => v.name === name);
+  if (!variable) return `{${name}}: Not defined in this prompt.`;
+  const value = variable.value || variable.defaultValue;
+  return `{${name}}: ${value || 'No value set.'}`;
+}
