@@ -391,14 +391,7 @@ let referenceTrayExpanded = localStorage.getItem('studio-reference-expanded') ==
 function renderReferenceDock() {
   const snapshot = workspaceMode === 'generations';
   $('prompt-asset-panel').hidden = snapshot;
-  const job = project?.jobs.find(j => j.id === selectedJob);
-  const draft = snapshot ? job?.draft : project?.draft;
-  const count = draft?.assetAliases?.length || draft?.references?.length || 0;
-  $('reference-tray-title').textContent = snapshot ? 'References used' : 'Prompt references';
-  $('reference-tray-count').textContent = String(count);
-  $('reference-tray-context').textContent = snapshot
-    ? job ? `Take ${promptTakeSummary(job, project.jobs).number} · ${job.draft.title || 'Untitled'} · Read-only snapshot` : 'Select a take to see its recorded inputs'
-    : `${draft?.title || 'Current prompt'} · Drop to add; drop onto a reference to replace`;
+  $('element-drop-bucket').hidden = workspaceMode !== 'assets';
   $('prompt-reference-actions').hidden = snapshot;
   $('prompt-reference-content').hidden = snapshot;
   $('generation-reference-tray').hidden = !snapshot;
@@ -429,12 +422,33 @@ function updateAssetBadges() {
     else if (!current) card.querySelector('.asset-card-body strong')?.insertAdjacentHTML('afterend', badge);
   });
 }
+function referenceFilenameMarkup(alias, source) {
+  return alias.assetId ? `<div class="reference-filename" tabindex="0" aria-label="Attached file: ${escape(source.name)}"><span>${escape(source.name)}</span></div>` : '';
+}
+function prepareFilenameScroll(filename) {
+  const text = filename.querySelector('span');
+  const padding = parseFloat(getComputedStyle(filename).paddingLeft) + parseFloat(getComputedStyle(filename).paddingRight);
+  const overflow = Math.max(0, text.getBoundingClientRect().width - filename.clientWidth + padding);
+  filename.style.setProperty('--filename-overflow', `${overflow}px`);
+  filename.style.setProperty('--filename-duration', `${Math.max(3, overflow / 30 + 2)}s`);
+  filename.classList.toggle('is-overflowing', overflow > 1);
+}
+document.addEventListener('pointerover', event => {
+  const preview = event.target.closest('#prompt-assets .element-thumbnail');
+  if (!preview || preview.contains(event.relatedTarget)) return;
+  const filename = preview.querySelector('.reference-filename');
+  if (filename) prepareFilenameScroll(filename);
+});
+document.addEventListener('focusin', event => {
+  const filename = event.target.closest('#prompt-assets .reference-filename');
+  if (filename) prepareFilenameScroll(filename);
+});
 function renderReferences() {
   $('add-element').disabled = !project;
   const tray = $('prompt-assets'), nextTiles = document.createElement('template');
   nextTiles.innerHTML = (project?.draft.assetAliases || []).map((alias, i) => {
     const source = bindingSource(alias);
-    return `<article tabindex="0" aria-label="Element @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-reference-key="${escape(JSON.stringify([alias, source.name, promptReferenceStatus(project.draft, alias)]))}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : alias.elementId ? '<span>Text element</span>' : '<span>+ Drop asset</span>'}${alias.assetId && isHumanReference(alias) ? realHumanBadge() : ''}</div>${alias.elementId ? referenceStatusMarkup(alias) : `<div class="reference-status-space">${alias.assetId ? `<span class="reference-media-tag">${escape(source.mediaType.toUpperCase())}</span>` : ''}</div>`}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label><div class="reference-filename"${alias.assetId ? ` data-hint="${escape(source.name)}" tabindex="0" aria-label="Attached file: ${escape(source.name)}"` : ''}>${alias.assetId ? escape(source.name) : alias.elementId ? 'Text only' : 'No asset'}</div></article>`;
+    return `<article tabindex="0" aria-label="Reference @${escape(alias.id)}" class="prompt-asset simple-element ${selectedElement === alias.id ? 'selected' : ''}" data-alias="${i}" data-reference-key="${escape(JSON.stringify([alias, source.name, promptReferenceStatus(project.draft, alias)]))}" data-element-id="${escape(alias.id)}"><div class="element-thumbnail" data-element-drop tabindex="0" aria-label="Drop asset for @${escape(alias.id)}">${alias.assetId ? source.mediaType === 'Image' ? `<img src="${sourcePreview(source)}" alt="${escape(source.name)}">` : source.mediaType === 'Video' ? `<video src="${sourcePreview(source)}#t=0.1" preload="metadata" muted playsinline></video>` : '<span class="media-icon">♫</span>' : alias.elementId ? '<span>Text element</span>' : '<span>+ Drop asset</span>'}${alias.assetId && isHumanReference(alias) ? realHumanBadge() : ''}${referenceFilenameMarkup(alias,source)}</div>${referenceStatusMarkup(alias)}<label class="element-name"><span>@</span><input data-element-name value="${escape(alias.id)}" aria-label="Element name" maxlength="48"></label></article>`;
   }).join('');
   // Reuse unchanged media tiles: attaching a reference must not restart every
   // video decoder, discard keyboard focus, or reset the horizontal scroll.

@@ -85,26 +85,31 @@ main > .workspace { display: flex; flex-direction: column; min-width: 0; min-hei
 }
 
 /* One dock owns the editable prompt references or the selected take's immutable inputs. */
-#prompt-asset-panel { position: static; flex: 0 0 auto; padding: 12px 24px; height: auto; min-height: 0; max-height: min(260px, 36dvh); border: 0; border-top: 1px solid var(--line); background: var(--studio-surface); overflow: hidden; }
+#prompt-asset-panel { position: static; flex: 0 0 auto; padding: 8px 24px; height: auto; min-height: 0; max-height: min(200px, 30dvh); border: 0; border-top: 1px solid var(--line); background: var(--studio-surface); overflow: hidden; }
 #prompt-asset-panel .panel-heading { margin: 0; gap: 12px; flex-wrap: wrap; }
-.reference-tray-heading { display: flex; align-items: center; gap: 8px; }
-#reference-tray-count { color: var(--muted); font-size: var(--studio-text-xs); }
-#reference-tray-context { font-size: var(--studio-text-xs); color: var(--muted); margin: 2px 0 0; }
-.reference-tray-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.reference-tray-actions { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; flex-wrap: wrap; }
+.reference-tray-actions .element-tray-actions { margin-right: auto; }
 .reference-tray-actions .quiet { padding: 3px 7px; min-height: 28px; }
-#reference-tray-body { display: flex; flex-direction: column; min-height: 0; padding-top: 10px; }
+#reference-tray-body { display: flex; flex-direction: column; min-height: 0; padding-top: 4px; }
 #prompt-reference-content { display: flex; gap: 12px; min-height: 0; }
 #prompt-assets, #generation-reference-tray { display: flex; gap: 10px; min-height: 0; padding: 3px; margin: 0; flex: 1; overflow: auto; border: 0; border-radius: 0; background: transparent; }
-#prompt-assets .simple-element { flex: 0 0 126px; padding: 7px; background: var(--studio-workspace); border-color: var(--line); }
+#prompt-assets .simple-element { flex: 0 0 126px; padding: 5px; background: var(--studio-workspace); border-color: var(--line); }
 #prompt-assets .simple-element.selected { border-color: var(--studio-accent); background: var(--studio-selection); box-shadow: 0 0 0 1px var(--studio-accent); }
 #prompt-assets .simple-element.reference-active { border-color: var(--studio-reference-role); background: var(--studio-selection); box-shadow: none; }
-#prompt-assets .element-thumbnail { height: 68px; background: var(--studio-media); }
+#prompt-assets .element-thumbnail { position: relative; height: 68px; background: var(--studio-media); }
 #prompt-assets .element-name { margin: 3px 0 0; }
-#prompt-assets .reference-filename { margin-top: 3px; min-height: 2.7em; color: var(--muted); font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#prompt-assets .reference-filename { position: absolute; inset: auto 0 0; z-index: 1; padding: 3px 4px; background: rgb(0 0 0 / 38%); color: #fff; text-shadow: 0 1px 2px #000; font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#prompt-assets .reference-filename span { white-space: nowrap; }
+#prompt-assets .element-thumbnail:hover .reference-filename.is-overflowing, #prompt-assets .reference-filename.is-overflowing:focus { text-overflow: clip; }
+#prompt-assets .element-thumbnail:hover .reference-filename.is-overflowing span, #prompt-assets .reference-filename.is-overflowing:focus span { display: inline-block; animation: reference-filename-scroll var(--filename-duration,4s) linear infinite alternate; }
+#prompt-assets .reference-status { height: 20px; margin: 3px 0 0; }
+@keyframes reference-filename-scroll { 0%,15% { transform: translateX(0); } 85%,100% { transform: translateX(calc(-1 * var(--filename-overflow,0px))); } }
+@media(prefers-reduced-motion:reduce) { #prompt-assets .reference-filename.is-overflowing { overflow-x: auto; } #prompt-assets .reference-filename.is-overflowing span { animation: none !important; } }
 #prompt-assets .element-name input { min-height: 26px; padding: 3px 4px; background: transparent; border-color: transparent; }
 #prompt-assets .element-name input:hover, #prompt-assets .element-name input:focus { border-color: var(--line); }
+#element-drop-bucket[hidden] { display: none; }
 #element-drop-bucket { flex: 0 0 120px; margin: 3px 0; min-height: 0; padding: 12px; text-align: center; background: transparent; border-color: var(--studio-border-strong); }
-#prompt-asset-panel[data-expanded="true"] { max-height: min(400px, 50dvh); }
+#prompt-asset-panel[data-expanded="true"] { max-height: min(320px, 46dvh); }
 #prompt-asset-panel[data-expanded="true"] .element-thumbnail { height: 140px; }
 #prompt-asset-panel[data-expanded="true"] #prompt-assets .simple-element { flex-basis: 174px; }
 #prompt-asset-panel[data-expanded="true"] #generation-reference-tray figure { flex-basis: 174px; }
@@ -233,7 +238,7 @@ dialog p, dialog li { color: var(--muted); }
   .asset-library, .workspace #generation-management { padding: 16px; }
   .asset-detail { display: flex; }.generation-layout { display: flex; flex-direction: column; }
   .take-list-panel { max-height: 220px; overflow: auto; }.generation-scope-controls { justify-content: flex-start; }
-  #generation-review-panel { padding-top: 16px; }#prompt-asset-panel { padding: 12px 16px; width: 100%; }
+  #generation-review-panel { padding-top: 16px; }#prompt-asset-panel { padding: 8px 16px; width: 100%; }
   .reference-tray-actions { margin-left: 0; }.reference-tray-heading { flex-wrap: wrap; }
   #element-drop-bucket { flex-basis: 85px; }#prompt-assets .simple-element { flex-basis: 116px; }
   .local-label { display: none; }input,textarea,select { font-size: 16px; }
