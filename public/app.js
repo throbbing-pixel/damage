@@ -9,7 +9,7 @@ import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord, createDraftStorage, indexedDraftBackend } from '/prompt-drafts.mjs';
 import { createGenerationSounds } from '/generation-sounds.mjs';
 import { createVariableUI } from '/variable-ui.mjs';
-import { promptNeedsInspection, jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, latestSubmissionTakeIds, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
+import { promptNeedsInspection, jobsForActivePrompts, jobsForPrompt, promptSidebarStatus, pitchCheckPending, promptTakeRevisions, takeReviewStatus, statusListHeights, upscaleState, canRetryTake, latestSubmissionTakeIds, promptsInGeneration, promptTakeSummary, generationErrorMessage, sortPromptGenerationSections, generationPrompt, draftFromTake, selectedTakeId } from '/generations.mjs';
 import { aliasPattern, renameAlias, fingerprint, notebookDraft, elementIdFromFilename, removePromptElement, addMissingPasteElements, attachLibraryElement, referenceIdAt, migrateOwnedSections, ownedElementPatch, syncOwnedElement, unlinkOwnedElement, reorderPromptSections, isReferenceRoleSection, toggleOwnedSection, toggleReferenceRoleLinks, removeNotebookSection, promptReferenceStatus, hasPromptContent, recoverWindowDraft } from '/prompt-state.mjs';
 const $ = id => document.getElementById(id);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -710,7 +710,7 @@ function renderGenerationRow(j, isSelected = selectedJob === j.id) {
   const upscale = upscaleState(j, project.jobs), status = takeReviewStatus(j);
   const statusText = status.label === 'Failed Review' ? `Failed${status.reason ? ': ' + status.reason : ''}` : status.label;
   const revision = generationRevisions.get(j.id), version = revision?.label || '—';
-  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${latestSubmissionIds.has(j.id) ? '' : 'earlier-submission'}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
+  return `<article class="job generation-row ${isSelected ? 'selected' : ''} ${upscale ? 'upscaled' : ''} ${latestSubmissionIds.has(j.id) ? '' : 'earlier-submission'}" data-job-row="${j.id}"><button class="take-select" data-view-job="${j.id}" aria-pressed="${isSelected}"><strong class="take-title">${version}${j.favorite ? ' ★' : ''}${upscale ? `<small class="upscale-label">1080p</small>` : ''}</strong><span class="take-status-line"><span class="take-status" data-tone="${status.tone}">${status.label === 'Checking pitch' ? '<i class="generation-spinner" aria-hidden="true"></i> ' : ''}${escape(statusText)}</span></span><span class="take-settings">${escape([j.draft.duration ? j.draft.duration + 's' : null,j.draft.resolution,j.draft.ratio].filter(Boolean).join(' · '))}</span><time class="take-date" datetime="${escape(j.createdAt)}">${escape(new Date(j.createdAt).toLocaleString())}</time></button></article>`;
 }
 async function markTakeInspected(id) {
   const owner=project.id,job=project.jobs.find(j=>j.id===id);if(!job)return;
@@ -748,7 +748,7 @@ function renderJobs() {
     localStorage.setItem(seenKey, JSON.stringify(seen));
   }
   const unseen = job => seen[job.id] !== notificationState(job);
-  $('generation-indicators').innerHTML = `${generating || jobs.some(j=>['queued','running','submitting'].includes(j.status)) ? '<i class="generation-spinner" title="Running"></i>' : ''}${jobs.some(j=>j.assetId && unseen(j)) ? '<i class="review-dot success" title="New takes"></i>' : ''}${jobs.some(j=>j.error && unseen(j)) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
+  $('generation-indicators').innerHTML = `${generating || jobs.some(j=>['queued','running','submitting'].includes(j.status) || pitchCheckPending(j)) ? '<i class="generation-spinner" title="Generating or checking pitch"></i>' : ''}${jobs.some(j=>j.assetId && unseen(j)) ? '<i class="review-dot success" title="New takes"></i>' : ''}${jobs.some(j=>j.error && unseen(j)) ? '<i class="review-dot failure" title="Generation errors"></i>' : ''}`;
   const nextSelected = selectedTakeId(jobs,selectedJob);
   if (nextSelected !== selectedJob) reviewUI.flush();
   selectedJob = nextSelected;

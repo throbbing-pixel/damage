@@ -348,7 +348,7 @@ test('prompt sidebar reports running work first and isolates success, failed rev
   assert.equal(promptSidebarStatus([passed,failed,error],{promptId:'q',title:'q'}).tone,'review-failed');
   assert.equal(promptSidebarStatus([passed,failed,error],{promptId:'r',title:'r'}).tone,'danger');
   assert.equal(promptSidebarStatus([passed,make('running','p','queued',null,'2026-10-20')],prompt).kind,'spinner');
-  assert.equal(promptSidebarStatus([{...passed,assetId:'video',pitchAnalyses:[{assetId:'video',status:'running'}]}],prompt).label,'Checking');
+  assert.equal(promptSidebarStatus([{...passed,assetId:'video',pitchAnalyses:[{assetId:'video',status:'running'}]}],prompt).label,'Checking pitch');
   assert.equal(promptSidebarStatus([make('unreviewed','p','succeeded')],prompt).label,'Unreviewed');
   assert.equal(promptSidebarStatus([passed],{promptId:'empty',title:'Empty'}).kind,'empty');
   assert.equal(promptSidebarStatus([passed,make('new','p','failed',null,'2026-10-22')],prompt).label,'Error');
@@ -419,4 +419,20 @@ test('latest submission highlights every take together regardless of playback, r
   assert.deepEqual([...latestSubmissionTakeIds([old,...latest].reverse())].sort(),latest.map(j=>j.id).sort());
   assert.deepEqual([...latestSubmissionTakeIds([])],[]);
   assert.deepEqual([...latestSubmissionTakeIds([{id:'legacy-a',createdAt:'2026-11-25T22:00:00Z'},{id:'legacy-b',createdAt:'2026-11-25T23:00:00Z'}])],['legacy-b']);
+});
+
+
+test('completed takes show Checking pitch until current-media analysis finishes, ahead of earlier review results', async () => {
+  const {takeReviewStatus,pitchCheckPending}=await import('../public/generations.mjs');
+  const take={status:'succeeded',assetId:'video',overallReview:'pass',pitchAnalyses:[]};
+  for(const status of ['queued','running']){
+    const checking={...take,pitchAnalyses:[{assetId:'video',status}]};
+    assert.equal(pitchCheckPending(checking),true);
+    assert.deepEqual(takeReviewStatus(checking),{label:'Checking pitch',tone:'info'});
+    assert.equal(takeReviewStatus({...checking,overallReview:'fail'}).label,'Checking pitch');
+  }
+  assert.equal(takeReviewStatus({...take,pitchAnalyses:[{assetId:'video',status:'pass'}]}).label,'Succeeded');
+  assert.equal(takeReviewStatus({...take,overallReview:'fail',pitchAnalyses:[{assetId:'video',status:'fail'}]}).label,'Failed Review');
+  assert.equal(pitchCheckPending({...take,pitchAnalyses:[{assetId:'old-video',status:'running'}]}),false);
+  assert.equal(takeReviewStatus({...take,status:'failed',error:'Provider error',pitchAnalyses:[{assetId:'video',status:'running'}]}).label,'Error');
 });

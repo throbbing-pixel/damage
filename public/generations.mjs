@@ -13,11 +13,14 @@ export function jobsForPrompt(jobs, prompt, { allProject = false } = {}) {
   if (!prompt) return [];
   return jobs.filter(job => job.draft.promptId ? job.draft.promptId === prompt.promptId : job.draft.title === prompt.title);
 }
+export function pitchCheckPending(job) {
+  return Boolean(job?.assetId && (job.pitchAnalyses || []).some(run => run.assetId === job.assetId && ['queued','running'].includes(run.status)));
+}
 export function promptSidebarStatus(jobs, prompt) {
   const takes = jobsForPrompt(jobs,prompt).sort((a,b)=>(b.createdAt || '').localeCompare(a.createdAt || '') || b.id.localeCompare(a.id));
   if (!takes.length) return {label:'No generations',tone:'neutral',kind:'empty'};
   if (takes.some(j=>['queued','running','submitting'].includes(j.status))) return {label:'Generating',tone:'info',kind:'spinner'};
-  if (takes.some(j=>(j.pitchAnalyses || []).some(r=>r.assetId === j.assetId && ['queued','running'].includes(r.status)))) return {label:'Checking',tone:'info',kind:'spinner'};
+  if (takes.some(pitchCheckPending)) return {label:'Checking pitch',tone:'info',kind:'spinner'};
   return {...takeReviewStatus(takes[0]),kind:'light'};
 }
 export function upscaleState(job, jobs) {
@@ -244,6 +247,7 @@ export function promptGenerationSummary(prompt) {
 export function takeReviewStatus(job) {
   if (['queued','running','submitting'].includes(job.status)) return {label:'Running',tone:'info'};
   if (generationErrorMessage(job)) return {label:'Error',tone:'danger'};
+  if (pitchCheckPending(job)) return {label:'Checking pitch',tone:'info'};
   if (job.status === 'succeeded' && job.overallReview === 'pass') return {label:'Succeeded',tone:'success'};
   const failures = reviewDigest(job).fail;
   if (job.overallReview === 'fail' || failures.length) {
