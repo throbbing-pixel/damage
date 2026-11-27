@@ -361,7 +361,9 @@ export function generationErrorMessage(job) {
 
 export function takeInspectionState(job) { return JSON.stringify([job.status,job.assetId || '',job.error || '']); }
 export function promptNeedsInspection(jobs,prompt) {
-  return jobsForPrompt(jobs,prompt).some(job=>{
+  const promptJobs = jobsForPrompt(jobs,prompt);
+  const latest = latestSubmissionTakeIds(promptJobs);
+  return promptJobs.filter(job => latest.has(job.id)).some(job=>{
     const terminal=Boolean(job.assetId || job.error || ['failed','cancelled','expired','submission_unknown'].includes(job.status));
     if(!terminal)return false;
     if(job.inspectedState===takeInspectionState(job))return false;
