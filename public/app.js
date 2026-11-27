@@ -165,12 +165,11 @@ function renderDraftList() {
     rows.push({ prompt, record: primary });
     for (const record of records) if (record !== primary && record.dirty) rows.push({ prompt, record });
   }
-  const templateRows = draftBook.filter(r => r.templateEdit).map(record => `<div class="prompt-list-row"><button class="draft-button ${record.id === activeDraft?.id ? 'active' : ''} ${record.dirty ? 'dirty' : ''}" data-draft="${record.id}" aria-current="${record.id === activeDraft?.id}"><strong>Template: ${escape(record.templateEdit.name)}</strong></button></div>`).join('');
-  $('draft-list').innerHTML = templateRows + (rows.map(({ prompt, record }) => {
+  $('draft-list').innerHTML = rows.map(({ prompt, record }) => {
     const uninspected = promptNeedsInspection(project.jobs || [],{promptId:prompt.id,title:prompt.name});
     const status = promptSidebarStatus(project.jobs || [], {promptId:prompt.id,title:prompt.name});
     const indicator = `<span class="prompt-status-indicator" data-tone="${status.tone}" aria-label="${status.label}">${status.kind === 'spinner' ? '<i class="generation-spinner" aria-hidden="true"></i>' : status.kind === 'light' ? '<i class="prompt-status-light" aria-hidden="true"></i>' : ''}</span>`;
-    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}${uninspected ? ' (new takes to inspect)' : ''}"><span class="prompt-uninspected-dot" ${uninspected ? '' : 'data-empty'} aria-hidden="true"></span><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>');
+    return `<div class="prompt-list-row"><button aria-current="${record?.id === activeDraft?.id}" class="draft-button studio-selection-arrow ${record?.id === activeDraft?.id ? 'active' : ''} ${record?.dirty ? 'dirty' : ''}" ${record ? `data-draft="${record.id}"` : `data-prompt="${prompt.id}"`} aria-label="${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}${record?.dirty ? ' (edited)' : ''}${uninspected ? ' (new takes to inspect)' : ''}"><span class="prompt-uninspected-dot" ${uninspected ? '' : 'data-empty'} aria-hidden="true"></span><strong>${escape(prompt?.name || record?.draft.title || 'Untitled prompt')}</strong>${indicator}</button></div>`; }).join('') || '<p class="hint">Create a prompt to start composing.</p>';
   $('new-prompt').disabled = !project;
   $('manage-project-prompts').disabled = !project;
   $('delete-prompt').disabled = !project?.prompts.some(p => p.id === activeDraft?.promptId && !p.deletedAt);
