@@ -92,6 +92,6 @@ test('saving a template uses the supplied selected prompt rather than the latest
  const f=await fixture(t),selected=structuredClone(f.p.prompts[0].draft);
  selected.sections[0].text='Selected C4 prompt with local edits';f.p.draft=structuredClone(f.p.prompts[2].draft);f.p.draft.sections[0].text='Most recent E4 content';await f.store.save(f.p);
  const saved=await f.req(`${f.route}/templates`,{name:'Selected source snapshot',nextVersion:false,draft:selected,referenceInputs:[]});assert.equal(saved.status,201);
- assert.equal(saved.data.draft.title,'C4');assert.equal(saved.data.draft.sections[0].text,'Selected C4 prompt with local edits');assert.equal(saved.data.draft.variables[0].value,'C4');
+ assert.equal(saved.data.draft.title,'C4');assert.equal(saved.data.draft.sections[0].text,'Selected C4 prompt with local edits');assert.equal(saved.data.draft.variables,undefined);
  assert.equal((await f.store.get(f.p.id)).draft.sections[0].text,'Most recent E4 content');
 });

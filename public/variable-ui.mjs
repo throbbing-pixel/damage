@@ -16,6 +16,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('open-variables').disabled = $('open-templates').disabled = !d;
     $('variable-count').textContent = d?.variables?.length || 0;
     const templateEdit = context().record?.templateEdit;
+    $('open-variables').disabled = Boolean(templateEdit) || !d;
     $('template-edit-banner').hidden = !templateEdit;
     $('prompt-composer').classList.toggle('editing-template', Boolean(templateEdit));
     $('template-edit-name').textContent = templateEdit ? `Editing Template: ${templateEdit.name} · v${templateEdit.version}` : '';
@@ -33,7 +34,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     clearTimeout(timer); timer = setTimeout(detect, 650);
   }
   function detect() {
-    if (!draft()) return;
+    if (!draft() || context().record?.templateEdit) return;
     if (owner !== key()) { owner = key(); ignored = new Set(); }
     const names = variableNames(draft());
     for (const name of ignored) if (!names.includes(name)) ignored.delete(name);
@@ -105,7 +106,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     $('template-revision-notes-text').textContent = version?.changeNotes || '';
     $('template-create-error').textContent = '';
     $('template-prompt-name').value = version ? version.name + ' — variation' : '';
-    $('template-values').innerHTML = (version?.draft.variables || []).map((v, i) => `<label>{${escape(v.name)}}${v.required ? ' · Required' : ''}${control(v, i, true)}</label>`).join('');
+    $('template-values').innerHTML = (version ? variableNames(version.draft).map(name => ({ name, type: 'text', required: true, defaultValue: '' })) : []).map((v, i) => `<label>{${escape(v.name)}}${v.required ? ' · Required' : ''}${control(v, i, true)}</label>`).join('');
   }
   function nextVersionChanged() {
     const enabled = $('template-next-version').checked && saveTarget;
@@ -130,7 +131,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
     const sourceVersion = templates.find(v => v.id === saveSource.draft.templateSource?.versionId);
     const differences = sourceVersion ? templateContentChanges(saveSource.draft, sourceVersion) : [];
     $('template-save-differences').hidden = !sourceVersion;
-    $('template-save-differences').textContent = sourceVersion ? differences.length ? `Includes current text changes from v${sourceVersion.version}: ${differences.join(', ')}. Review the snapshot below before saving.` : `Prompt text matches v${sourceVersion.version}. Current variable definitions and references will also be saved.` : '';
+    $('template-save-differences').textContent = sourceVersion ? differences.length ? `Includes current text changes from v${sourceVersion.version}: ${differences.join(', ')}. Review the snapshot below before saving.` : `Prompt text matches v${sourceVersion.version}. Reference bindings will also be saved. Variables remain with each prompt.` : '';
 
     const diffPanel = $('template-save-changes');
     diffPanel.replaceChildren();
@@ -235,9 +236,6 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       try {
         const id = context().project.id; if (id !== saveOwner || context().record?.id !== saveSource?.recordId) throw new Error('The selected prompt changed. Reopen Save as template.');
         const sourceDraft = saveSource.draft;
-        const missing = variableNames(sourceDraft).filter(n => !sourceDraft.variables?.some(v => v.name === n));
-        if (missing.length) throw new Error('Define these variables first: ' + missing.map(n => `{${n}}`).join(', '));
-
         const version = await api(`/api/projects/${id}/templates`, 'POST', { name: $('template-next-version').checked ? saveTarget.name : $('template-save-name').value, nextVersion: $('template-next-version').checked, ...($('template-next-version').checked ? { templateId: saveTarget.templateId, expectedVersionId: saveTarget.id } : {}), draft: sourceDraft, referenceInputs: [], changeNotes: $('template-change-notes').value });
         templateSaved?.(version);
         $('save-template-dialog').close(); toast(`${version.name} v${version.version} saved.`);
@@ -250,7 +248,7 @@ export function createVariableUI({ context, changed, persist, api, createPrompt,
       try {
         if (templateOwner !== context().project?.id) throw new Error('The active project changed. Open templates again.');
         const version = templates.find(v => v.id === $('template-choice').value);
-        const values = Object.fromEntries([...$('template-values').querySelectorAll('[data-template-value]')].map(input => [version.draft.variables[Number(input.dataset.templateValue)].name, input.value]));
+        const values = Object.fromEntries([...$('template-values').querySelectorAll('[data-template-value]')].map(input => [variableNames(version.draft)[Number(input.dataset.templateValue)], input.value]));
         const name = $('template-prompt-name').value.trim();
         instantiateTemplate({ ...version, referenceInputs: [] }, name, values); await persist();
 

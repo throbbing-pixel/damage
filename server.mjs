@@ -8,7 +8,7 @@ import { previewReviewChecklist, projectReviewCriteria, applyReviewFailure } fro
 import { revealInFinder, assertLocalFile } from './lib/reveal-file.mjs';
 import { previewTemplateUpdates } from './lib/template-updates.mjs';
 import http from 'node:http';
-import { expandVariables, resolvedPrompt, instantiateTemplate } from './public/variables.mjs';
+import { expandVariables, resolvedPrompt, instantiateTemplate, templateWithoutVariables } from './public/variables.mjs';
 import { validateReferenceInputs } from './public/template-references.mjs';
 import { agentContract, agentProjectContext, prepareAgentBatch, commitAgentBatch, agentBatchResult } from './lib/agent-api.mjs';
 import { projectHumanAssetIds } from './lib/project-media.mjs';
@@ -663,7 +663,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'templates' && parts.length === 4) {
         project.templates ||= [];
-        if (req.method === 'GET') return json(res, url.searchParams.get('includeDeleted') === 'true' ? project.templates : project.templates.filter(v => !v.deletedAt));
+        if (req.method === 'GET') return json(res, (url.searchParams.get('includeDeleted') === 'true' ? project.templates : project.templates.filter(v => !v.deletedAt)).map(templateWithoutVariables));
         if (req.method === 'POST') {
           const { name, draft: input, referenceInputs: settings = [], changeNotes = '', nextVersion, templateId, expectedVersionId } = await jsonBody(req);
           assert(typeof name === 'string' && name.trim() && name.length <= 160, 'Enter a template name (up to 160 characters).');
@@ -676,8 +676,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
             assert(previous.name === name.trim(), 'Keep the template name when saving its next version.');
           } else if (nextVersion === false) { assert(!previous, 'A template with this name already exists. Choose a new name or enable Next version.', 409); }
 
-          const draft = await elementLibrary.snapshots(validateDraft(input));
+          const draft = await elementLibrary.snapshots(validateDraft({ ...input, variables: [] }));
           draft.reviewCriteria = [];
+          delete draft.variables;
           const referenceInputs = validateReferenceInputs(draft, settings);
           for (let i = 0; i < referenceInputs.length; i++) referenceInputs[i].defaultReference = settings[i].defaultKey && settings[i].defaultKey !== 'current' ? await templateMedia(project, draft, settings[i].defaultKey) : null;
           const version = { id: randomUUID(), templateId: previous?.templateId || randomUUID(), name: name.trim(), version: (previous?.version || 0) + 1, createdAt: new Date().toISOString(), changeNotes: changeNotes.trim(), draft, referenceInputs };

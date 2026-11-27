@@ -34,14 +34,14 @@ test('independent edits require explicit conflict choices and preserve added loc
   assert.equal(updated.draft.sections[0].text, target.draft.sections[0].text); assert.equal(updated.draft.sections[1].text, 'Keep me');
 });
 test('legacy instances align unique section headings and flag ambiguous ancestry conservatively', () => {
-  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer');
+  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer', { note: 'C4' });
   delete local.sections[0].templateSectionId;
   assert.equal(mergeTemplateDraft(local, base, target).draft.sections[0].text, target.draft.sections[0].text);
   local.sections[0].title = 'Renamed'; local.sections[0].text = 'Independent';
   assert.equal(mergeTemplateDraft(local, base, target).conflicts[0].key, 'legacy-sections');
 });
 test('changed linked text detaches its section without modifying source references or unchanged linked content', () => {
-  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer');
+  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer', { note: 'C4' });
   local.sections[0].elementBindingId = 'binding'; local.sections[0].elementSectionId = 'source-section';
   local.assetAliases = [{ id: 'voice', source: 'local', assetId: '', bindingId: 'binding', elementLinked: true }];
   const result = mergeTemplateDraft(local, base, target);
@@ -49,14 +49,14 @@ test('changed linked text detaches its section without modifying source referenc
   assert.deepEqual(result.draft.assetAliases[0].detachedSectionIds, ['source-section']);
   assert.equal(local.assetAliases[0].elementLinked, true);
 });
-test('added/deleted sections and incompatible variable values are handled explicitly', () => {
-  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer');
+test('added/deleted sections merge without template options constraining prompt values', () => {
+  const { base, target } = versions(), local = instantiateTemplate(base, 'Singer', { note: 'C4' });
   target.draft.sections.push({ id: id(), title: 'New', text: 'New section' });
   assert.equal(mergeTemplateDraft(local, base, target).draft.sections.length, 2);
   const removed = structuredClone(target); removed.draft.sections = [];
   assert.equal(mergeTemplateDraft(local, base, removed).draft.sections.length, 0);
   local.variables[0].value = 'D4'; target.draft.variables[0].options = ['C4'];
-  assert.throws(() => mergeTemplateDraft(local, base, target), /listed value/);
+  assert.deepEqual(mergeTemplateDraft(local, base, target).draft.variables, local.variables);
 });
 test('bulk updates preview without writes, require token and conflict resolution, retain prior drafts and generations', async t => {
   const root = await mkdtemp('/tmp/damage-template-updates-'); t.after(() => rm(root, { recursive: true, force: true }));
@@ -114,7 +114,7 @@ test('template order updates and local reorders use three-way resolution', () =>
   const { base, target } = versions();
   base.draft.sections.push({ id: id(), title: 'Sound', text: 'Quiet' }, { id: id(), title: 'End', text: 'Hold' });
   target.draft.sections = structuredClone(base.draft.sections).reverse();
-  const local = instantiateTemplate(base, 'Singer');
+  const local = instantiateTemplate(base, 'Singer', { note: 'C4' });
   assert.deepEqual(mergeTemplateDraft(local, base, target).draft.sections.map(s => s.title), ['End', 'Sound', 'PERFORMANCE']);
   [local.sections[0], local.sections[1]] = [local.sections[1], local.sections[0]];
   const result = mergeTemplateDraft(local, base, target);
@@ -136,7 +136,7 @@ test('legacy duplicate Reference Roles headings match exact snippets before head
   const { base, target } = versions();
   base.draft.sections = [{id:id(),title:'REFERENCE ROLES',text:'@one is first'}, {id:id(),title:'REFERENCE ROLES',text:'@two is second'}];
   target.draft.sections = structuredClone(base.draft.sections); target.draft.sections[0].text = '@one revised';
-  const local = instantiateTemplate(base, 'Singer'); local.sections.forEach(s => delete s.templateSectionId);
+  const local = instantiateTemplate(base, 'Singer', { note: 'C4' }); local.sections.forEach(s => delete s.templateSectionId);
   const result = mergeTemplateDraft(local, base, target);
   assert.equal(result.conflicts.length,0); assert.equal(result.draft.sections[0].text,'@one revised');
   assert.equal(result.draft.sections[1].text,'@two is second');
@@ -169,7 +169,7 @@ test('rollback surfaces experimental text even when its field never changed betw
   const { base, target } = versions();
   base.draft.sections.push({ id: id(), title: 'TIMELINE', text: 'Original timing' });
   target.draft.sections.push(structuredClone(base.draft.sections[1]));
-  const local = instantiateTemplate(target, 'Italian boy');
+  const local = instantiateTemplate(target, 'Italian boy', { note: 'C4' });
   local.sections[1].text = 'Independent experimental timing';
   const rollback = mergeTemplateDraft(local, target, base, {}, { reconcile: true });
   assert.equal(rollback.conflicts.length, 1);
@@ -179,4 +179,19 @@ test('rollback surfaces experimental text even when its field never changed betw
   assert.equal(restored.draft.sections[1].text, 'Original timing');
   // Forward revisions still preserve unrelated instance edits without forcing replacement.
   assert.equal(mergeTemplateDraft(local, base, target).draft.sections[1].text, local.sections[1].text);
+});
+
+test('template apply and rollback preserve the entire prompt variable configuration', () => {
+  const { base, target } = versions();
+  const local = instantiateTemplate(base, 'Singer', {note:'D4'});
+  local.variables = [{name:'note',type:'list',required:true,options:['D4','E4'],value:'D4',defaultValue:'E4'}, {name:'unused',type:'number',required:false,min:1,max:5,step:1,value:'3',defaultValue:'2'}];
+  target.draft.variables = [{name:'note',type:'text',required:false,value:'Wrong singer',defaultValue:'Wrong default'}];
+  const updated = mergeTemplateDraft(local, base, target);
+  assert.deepEqual(updated.draft.variables, local.variables);
+  assert.equal(updated.conflicts.some(c=>c.key.startsWith('variable:')), false);
+  assert.deepEqual(mergeTemplateDraft(updated.draft, target, base, {}, {reconcile:true}).draft.variables, local.variables);
+  target.draft.sections[0].text += ' {new-variable}';
+  const missing = mergeTemplateDraft(local, base, target);
+  assert.deepEqual(missing.draft.variables, local.variables);
+  assert.match(missing.expandedPrompt, /\{new-variable\}/);
 });

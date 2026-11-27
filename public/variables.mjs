@@ -56,7 +56,8 @@ export function resolvedPrompt(draft) {
 export function instantiateTemplate(version, title, values = {}, references = {}) {
   const draft = applyTemplateReferences(version, references);
   draft.title = title; draft.promptId = null; draft.reviewCriteria = [];
-  draft.variables = validateVariables((draft.variables || []).map(v => ({ ...v, value: Object.hasOwn(values, v.name) ? values[v.name] : v.defaultValue || '' })));
+  // A template supplies placeholders, never definitions, defaults or values.
+  draft.variables = validateVariables(variableNames(draft).map(name => ({ name, type: 'text', required: true, value: values[name] ?? '', defaultValue: '' })));
   expandVariables(draft);
   const sectionIds = new Map((draft.sections || []).map(s => [s.id, crypto.randomUUID()]));
   const bindingIds = new Map((draft.assetAliases || []).filter(a => a.bindingId).map(a => [a.bindingId, crypto.randomUUID()]));
@@ -65,4 +66,12 @@ export function instantiateTemplate(version, title, values = {}, references = {}
   draft.templateSource = { templateId: version.templateId, versionId: version.id, version: version.version, name: version.name };
   delete draft.resolvedPrompt; delete draft.submittedPrompt;
   return draft;
+}
+
+// Legacy template versions remain on disk for historical evidence, but their
+// variable data is never exposed as configuration for new prompts.
+export function templateWithoutVariables(version) {
+  const copy = structuredClone(version);
+  delete copy.draft.variables;
+  return copy;
 }

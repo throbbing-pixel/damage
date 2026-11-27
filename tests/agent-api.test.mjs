@@ -54,7 +54,7 @@ test('preview is read-only; apply creates all prompts atomically, leaves compose
   assert.equal((await f.request(f.endpoint, changed)).status, 409); assert.equal((await f.store.get(f.p.id)).prompts.length, 2); assert.equal(f.providerCalls(), 0);
 });
 test('invalid items, missing mappings, unknown variables, cross-project assets and duplicate names never partially create prompts', async t => {
-  const f = await fixture(t), bad = structuredClone(f.plan); bad.items[1].values.note = 'bad-note';
+  const f = await fixture(t), bad = structuredClone(f.plan); delete bad.items[1].values.note;
   const invalid = await f.request(f.endpoint, bad); assert.equal(invalid.status, 422); assert.equal(invalid.data.errors[0].key, 'd4');
   assert.equal((await f.request(f.endpoint, { ...bad, dryRun: false, previewToken: '0'.repeat(64) })).status, 422);
   const missing = structuredClone(f.plan); missing.items[0].references = {}; assert.equal((await f.request(f.endpoint, missing)).status, 422);

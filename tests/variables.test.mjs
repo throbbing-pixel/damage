@@ -61,6 +61,7 @@ test('project templates retain immutable versions, instantiate named prompts and
   const first = (await request(base + '/templates', 'POST', { name: 'Singer template', draft: draft() })).data;
   const changed = draft(); changed.sections[0].text = 'New instruction {note}';
   const second = (await request(base + '/templates', 'POST', { name: 'Singer template', draft: changed })).data;
+  assert.equal(first.draft.variables, undefined); assert.equal(second.draft.variables, undefined);
   assert.equal(second.templateId, first.templateId); assert.equal(second.version, 2);
   assert.equal((await request(base + '/templates')).data[1].draft.sections[0].text, first.draft.sections[0].text);
   assert.equal((await request(base + '/prompts', 'POST', { name: 'Missing', templateVersionId: first.id, values: {} })).status, 400);
@@ -87,4 +88,13 @@ test('project templates retain immutable versions, instantiate named prompts and
   await library.save({ snippet: '@voice sings something different.' }, element.id);
   assert.equal((await library.get(element.id, element.versionId)).snippet, '@voice sings {note}.');
   assert.equal((await request(base + '/templates')).data[0].draft.sections.find(s => s.elementSectionKind === 'reference').text, '@voice sings {note}.');
+});
+
+test('legacy template variables cannot supply defaults or restrict new prompt variables', () => {
+  const version = { id: crypto.randomUUID(), templateId: crypto.randomUUID(), version: 1, name: 'Legacy', draft: draft() };
+  version.draft.variables[0].defaultValue = 'C4 (261.63 Hz)';
+  assert.throws(() => instantiateTemplate(version, 'New singer'), /Choose a value/);
+  const copy = instantiateTemplate(version, 'New singer', { note: 'B3' });
+  assert.deepEqual(copy.variables, [{name:'note',type:'text',required:true,value:'B3',defaultValue:''}]);
+  assert.ok(version.draft.variables[0].options.length);
 });
