@@ -257,3 +257,14 @@ To remove invalid experimental takes from active history and leaderboard results
 Generations and the full-history dialog show separate **Version** and **Take** columns. The details title combines them as `v1.12 · t1`. `promptTakeRevisions(project.jobs)` returns `take` and `takeLabel` in addition to the existing revision label. Take numbers count attempts, including errors and reruns, within that prompt's exact displayed revision. Changed inputs start a new subversion at take 1; returning to a template version with unchanged inputs continues its revision's count. Automatic random/sequence seed allocation follows the existing subversion rules. Review edits, favorites and title changes do not renumber takes. Equal submission timestamps use batch ordering and stable IDs. Identifiers are reconstructed from recorded jobs; this does not rewrite prompt versions or generation snapshots.
 
 Hover a `{variable}` token in a composer section or heading to see its current prompt value (or its prompt default when empty). Undefined variables are identified in the tooltip. This is a read-only preview and does not replace placeholders.
+
+
+## Prompt groups
+
+Groups are project-local named sets of existing prompt IDs. They do not copy prompt content or generation history. Prompt Manager supports **Save active as group…** and **Add selected to group…** (choose a new or existing group); Cmd/Ctrl and Shift selection work as before. Checking a group restores its members, unchecking archives them. Mixed groups show an indeterminate checkbox and active/total count. Membership may overlap: changing a shared prompt's activation affects all groups containing it. Ungrouped prompts are untouched. Existing archive/restore remains available.
+
+- `GET /api/projects/:projectId/prompt-groups` lists `{id,name,promptIds,createdAt,updatedAt?}`.
+- `POST .../prompt-groups` takes `{name,promptIds}` or `{name,activeOnly:true}` to snapshot the current active set. Creation does not change activation.
+- `PATCH .../prompt-groups/:groupId` takes `{addPromptIds}` (idempotent additions), `{active:true|false}`, and/or `{name}`. Validation is atomic and project-scoped. Returns `{group,groups,prompts}`; `prompts` contains changed activation records.
+
+Turning groups on/off never submits generations or rewrites drafts, templates, assets, or historical takes. For controlled tests, duplicate prompts through the duplicate API, validate the compiled content, archive the copies initially, and group the originals and each treatment separately. The duplicate API also accepts optional `{name,archived:true}` to create a named inactive test copy in one write without briefly activating it. Keep evaluation-only variables when needed for checklist target resolution, but verify that those values are absent from the compiled experimental prompt.

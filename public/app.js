@@ -34,9 +34,10 @@ const draftStorage = createDraftStorage(localStorage, indexedDraftBackend(indexe
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
 const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promptId: activeDraft?.promptId }), persist: persistDraft, api, toast,
-  updated: async (prompts, name) => {
+  updated: async (prompts, name, groups) => {
     await persistDraft();
     for (const prompt of prompts) Object.assign(project.prompts.find(p => p.id === prompt.id), prompt, { archivedAt: prompt.archivedAt || null });
+    if (groups) project.promptGroups = groups;
     const summary = projects.find(p => p.id === project.id);
     if (name) { project.name = name; if (summary) summary.name = name; }
     if (summary) summary.prompts = project.prompts;

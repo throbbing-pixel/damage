@@ -12,3 +12,9 @@ export function selectPromptRange(rows, selected, anchor, id, { shiftKey = false
   } else { next.clear(); next.add(id); anchor = id; }
   return { selected: [...next], anchor };
 }
+
+export function promptGroupState(group, prompts) {
+  const members = prompts.filter(p => !p.deletedAt && group.promptIds.includes(p.id));
+  const active = members.filter(isActivePrompt).length;
+  return { total: members.length, active, checked: members.length > 0 && active === members.length, mixed: active > 0 && active < members.length };
+}

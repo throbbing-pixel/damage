@@ -703,3 +703,12 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 }
 
 .reference-highlight .prompt-variable { color: inherit; }
+
+.manage-prompt-groups { margin: 16px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.manage-prompt-groups .panel-heading { gap: 8px; flex-wrap: wrap; }
+.manage-prompt-groups h3 { margin: 0 auto 0 0; font-size: 12px; }
+.manage-prompt-groups .prompt-group-row { display: flex; flex-direction: row; text-align: left; justify-content: flex-start; align-items: center; gap: 10px; margin: 0; padding: 8px 0; }
+.prompt-group-row input { width: auto; margin: 0; }
+.prompt-group-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prompt-group-row small { color: var(--muted); white-space: nowrap; }
+#prompt-group-dialog { width: min(520px,calc(100vw - 32px)); }

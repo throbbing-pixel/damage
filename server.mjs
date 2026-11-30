@@ -1,3 +1,4 @@
+import { createPromptGroup, updatePromptGroup } from './lib/prompt-groups.mjs';
 import { generationSeeds, retrySeed, seededPayload } from './lib/generation-seeds.mjs';
 import { takeInspectionState } from './public/generations.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
@@ -626,6 +627,17 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         await store.save(project);
         return json(res, {id:archive.id, archived:jobs.length, reason:archive.reason}, 201);
       }
+      if (parts[3] === 'prompt-groups') {
+        if (parts.length === 4 && req.method === 'GET') return json(res, project.promptGroups || []);
+        if (parts.length === 4 && req.method === 'POST') {
+          const result = createPromptGroup(project, await jsonBody(req));
+          await store.save(project); return json(res, result, 201);
+        }
+        if (parts.length === 5 && req.method === 'PATCH') {
+          const result = updatePromptGroup(project, parts[4], await jsonBody(req));
+          await store.save(project); return json(res, result);
+        }
+      }
       if (parts[3] === 'prompt-status' && parts.length === 4 && req.method === 'PATCH') {
         const { promptIds, archived } = await jsonBody(req);
         assert(typeof archived === 'boolean' && Array.isArray(promptIds) && promptIds.length > 0 && promptIds.length <= 500 && new Set(promptIds).size === promptIds.length, 'Select 1–500 unique prompts and an archive state.');
@@ -692,12 +704,15 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           assert(source, 'Prompt not found.', 404);
           const input = await jsonBody(req);
           const original = input.draft || source.draft || project.jobs.find(j => j.draft?.promptId === source.id)?.draft;
-          const id = randomUUID(); let number = 1, name;
-          do { const suffix = number===1 ? ' — copy' : ` — copy ${number}`; name = source.name.slice(0,160-suffix.length)+suffix; number++; }
+          assert(input.archived === undefined || typeof input.archived === 'boolean', 'archived must be true or false.');
+          assert(input.name === undefined || (typeof input.name === 'string' && input.name.trim() && input.name.trim().length <= 160), 'Enter a prompt name (up to 160 characters).');
+          const id = randomUUID(); let number = 1, name = input.name?.trim();
+          if (name) assert(!project.prompts.some(p=>!p.deletedAt&&p.name===name), 'A prompt with this name already exists.', 409);
+          else do { const suffix = number===1 ? ' — copy' : ` — copy ${number}`; name = source.name.slice(0,160-suffix.length)+suffix; number++; }
           while (project.prompts.some(p=>!p.deletedAt&&p.name===name));
           const draft = validateDraft({ ...(original || defaultDraft()), promptId:id, title:name });
           draft.promptId = id;
-          const prompt = { id, name, draft, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString() };
+          const prompt = { id, name, draft, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), ...(input.archived ? {archivedAt:new Date().toISOString()} : {}) };
           project.prompts.push(prompt); await store.save(project); return json(res,prompt,201);
         }
         if (req.method === 'POST' && parts.length === 4) {
