@@ -712,3 +712,8 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .prompt-group-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-group-row small { color: var(--muted); white-space: nowrap; }
 #prompt-group-dialog { width: min(520px,calc(100vw - 32px)); }
+
+.element-detail > .element-identity { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.element-identity label { min-width: 0; margin: 0; }
+.element-identity input { width: 100%; }
+.element-content .panel-heading h3 { font-size: 11px; line-height: 1.4; }
