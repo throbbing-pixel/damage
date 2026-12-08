@@ -46,3 +46,19 @@ test('legacy final renders never invent a seed that their draft-task payload can
  assert.equal(planned.selection.originalSeedUnknown,true);
  assert.throws(()=>retrySeed(source,true),/original draft/);
 });
+
+test('service randomness skips local allocation, omits Runway seed, and survives retries', async () => {
+  const { seededPayload } = await import('../lib/generation-seeds.mjs');
+  const draft={...defaultDraft(),provider:'runway',model:'seedance2_5',seedMode:'provider-random',seed:-1};
+  const seeds=generationSeeds(draft,3,()=>{throw Error('Must not allocate a local seed');});
+  assert.deepEqual(seeds.map(s=>s.seed),[-1,-1,-1]);
+  assert.ok(seeds.every(s=>s.selection.mode==='provider-random'&&s.selection.seed===null));
+  assert.deepEqual(seededPayload({promptText:'Test',seed:123},draft),{promptText:'Test'});
+  assert.equal(seededPayload({prompt:'Test'},{...defaultDraft(),seed:-1}).seed,-1);
+  const source={id:'service-take',draft,seedSelection:seeds[0].selection};
+  assert.equal(retrySeed(source).draft.seed,-1);
+  assert.equal(retrySeed(source).selection.mode,'provider-random');
+  assert.ok(retrySeed(source,true).draft.seed>=0);
+  assert.equal(seedSequence('provider-random','invalid',3).valid,true);
+  assert.match(recordedSeed(source),/Service-chosen/);
+});

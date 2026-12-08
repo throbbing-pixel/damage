@@ -825,7 +825,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
           draft = await entities.prepare(draft, project, true);
           for (let i = 0; i < entry.count; i++) {
-            const planned = entry.seeds[i], takeDraft = { ...structuredClone(draft), seed: planned.seed, seedMode: planned.selection.mode === 'provider-random' ? 'random' : planned.selection.mode };
+            const planned = entry.seeds[i], takeDraft = { ...structuredClone(draft), seed: planned.seed, seedMode: planned.selection.mode };
             const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),takeDraft),draft:takeDraft,seedSelection:planned.selection,retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
             jobs.push(job); payloads.set(job.id,seededPayload(payload,takeDraft));
           }
@@ -837,7 +837,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       }
       if (parts[3] === 'jobs' && parts.length === 4 && req.method === 'POST') {
         let draft = await elementLibrary.snapshots(await entities.prepare(validateDraft(await jsonBody(req)), project));
-        const planned = generationSeeds(draft,1)[0]; draft.seed = planned.seed; draft.seedMode = planned.selection.mode === 'provider-random' ? 'random' : planned.selection.mode;
+        const planned = generationSeeds(draft,1)[0]; draft.seed = planned.seed; draft.seedMode = planned.selection.mode;
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const payload = await payloadFor(draft, project);

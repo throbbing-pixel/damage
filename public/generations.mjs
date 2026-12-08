@@ -323,7 +323,7 @@ export function promptTakeRevisions(jobs) {
       const revisionInputs = take => {
         const selection = take.seedSelection, draft = take.draft;
         const selectedMode = selection?.mode === 'repeat' ? selection.originalMode : selection?.mode;
-        const seedMode = selectedMode === 'sequence' ? 'sequence' : selectedMode === 'random' || selectedMode === 'provider-random' ? 'random' : draft.seedMode || (draft.seed === -1 ? 'random' : 'fixed');
+        const seedMode = selectedMode === 'sequence' ? 'sequence' : selectedMode === 'provider-random' ? 'provider-random' : selectedMode === 'random' ? 'random' : draft.seedMode || (draft.seed === -1 ? 'random' : 'fixed');
         return { ...draft, seedMode, seed: selectedMode === 'sequence' ? selection.startingSeed : selectedMode === 'random' ? -1 : draft.seed };
       };
       const changes = previous ? compareTakeInputs(revisionInputs(previous.job),revisionInputs(job)) : [];

@@ -235,13 +235,16 @@ Kling 4.0 setup: use `provider: "runway"`, `model: "kling_4"`, `audio: true`, `s
 
 For models that accept seeds, DAMAGE allocates a concrete unsigned 32-bit seed before provider submission and stores it in each job's `draft.seed`. This applies to both `POST /jobs` and `/job-batches`. Preview/payload inspection does not allocate or persist seeds. Models without seed support (currently Higgsfield and Runway Kling 4.0) retain provider-controlled randomness; their jobs explicitly record `seedSelection.mode: "provider-random"` with `seed: null`. Never claim to reproduce their unknown seed.
 
+`provider-random` delegates randomness to the service (Runway omits the seed; ModelArk sends -1). No concrete seed is invented or promised for replay; reruns keep service randomness unless explicitly requesting a new DAMAGE seed.
+
 `settings.seedMode` on a generation batch (or `draft.seedMode` on a single job) accepts:
 
 - `random`: DAMAGE chooses a concrete seed per take. Duplicate draws within one prompt's batch are discarded. `draft.seed` may remain `-1` in a saved composer/template preference; the submitted job snapshot always contains the allocated seed.
+- `provider-random`: let the service choose for every take; no concrete seed is allocated locally.
 - `sequence`: set a nonnegative `seed` as the start. Three requests starting at 12345 submit 12345, 12346, 12347. Each selected prompt starts from the same value, allowing matching seeds across prompt variations. Reject overflow before uploads/submission; do not wrap around at 4,294,967,295.
 - `fixed`: use the same nonnegative seed for every take.
 
-Backward compatibility: requests omitting `seedMode` infer random for `seed:-1`, and fixed for a nonnegative seed. Job `seedSelection` records `mode`, the concrete `seed`, and, for sequences, `startingSeed` and zero-based `index`. These are seeds submitted to the provider, not a guarantee of deterministic output across providers or model changes. Automatic per-take seed allocation is not treated as an authored prompt subversion change; actual seeds remain visible in take details.
+Backward compatibility: requests omitting `seedMode` infer random for `seed:-1`, and fixed for a nonnegative seed. Job `seedSelection` records `mode`, the concrete `seed` (or null for service randomness), and, for sequences, `startingSeed` and zero-based `index`. These are seeds submitted to the provider, not a guarantee of deterministic output across providers or model changes. Automatic per-take seed allocation is not treated as an authored prompt subversion change; actual seeds remain visible in take details.
 
 A normal `POST /api/projects/{projectId}/jobs/{jobId}/retry` reuses the recorded seed, including automatic error retries. Optional `{ "newSeed": true }` selects a different concrete seed, preserves text/media/settings and records the originating job. Deduplication still applies: one rerun per source take; select its descendant for another attempt. Reruns of legacy jobs with an unknown seed allocate a new seed and record `originalSeedUnknown:true`; the original number cannot be reconstructed. Unsupported models reject `newSeed:true`. Final renders derived from draft tasks must reuse their original draft, so change the seed by rerunning the source draft instead.
 

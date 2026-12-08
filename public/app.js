@@ -106,7 +106,7 @@ function chosenModel() { return chosenProvider()?.models.find(model => model.id 
 function readDraft() {
   const aliases = structuredClone(project?.draft.assetAliases || []);
   const seedMode = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'random' : $('seed-mode').value;
-  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seedMode, seed: seedMode === 'random' ? -1 : seedInput($('seed').value, project?.draft.seed ?? 0).value };
+  return { title: $('shot-title').value, reviewCriteria: structuredClone(project?.draft.reviewCriteria || []), variables: structuredClone(project?.draft.variables || []), ...(project?.draft.templateSource ? { templateSource: structuredClone(project.draft.templateSource) } : {}), prompt: '', referenceMode: 'asset-aliases', promptId: activeDraft?.promptId || null, tags: tagsFrom($('shot-tags').value), references: [...new Set(aliases.filter(a => a.assetId).map(a => a.assetId))], assetAliases: aliases, sections: structuredClone(project?.draft.sections || []), entityRefs: [], referenceRoles: [], provider: $('provider').value, model: $('model').value, duration: Number($('duration').value), ratio: $('ratio').value, resolution: $('resolution').value, audio: $('audio').checked, draftMode: $('draft-mode').checked, seedMode, seed: ['random','provider-random'].includes(seedMode) ? -1 : seedInput($('seed').value, project?.draft.seed ?? 0).value };
 }
 function storeWindowDraft() {
   if (!project || !activeDraft) return;
@@ -691,11 +691,11 @@ function renderGenerate() {
   const mode = $('seed-mode').value, seedCount = scope.all ? 1 : Number($('generation-count').value);
   const seedState = seedSequence(mode, $('seed').value, seedCount);
   $('seed-mode').disabled = !project || !seedSupported;
-  $('seed-value-row').hidden = mode === 'random' || !seedSupported;
+  $('seed-value-row').hidden = ['random','provider-random'].includes(mode) || !seedSupported;
   $('seed-error').textContent = seedSupported ? seedState.error : '';
   $('seed-error').hidden = !seedSupported || seedState.valid;
   $('seed').setAttribute('aria-invalid', String(seedSupported && !seedState.valid));
-  $('seed-hint').textContent = seedSupported ? mode === 'random' ? 'DAMAGE chooses and records a concrete random seed for every take.' : mode === 'sequence' && seedState.valid ? `Seeds ${seedState.value}–${seedState.value + seedCount - 1}.${scope.all ? ' Each prompt starts at the same seed.' : ''} Each take records its seed.` : mode === 'fixed' ? 'Every take uses this same seed. Each take records it.' : 'Enter a starting seed for the sequence.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
+  $('seed-hint').textContent = seedSupported ? mode === 'provider-random' ? 'The service chooses a random seed for each take. Its seed may not be returned, so exact seed replay may be unavailable.' : mode === 'random' ? 'DAMAGE chooses and records a concrete random seed for every take.' : mode === 'sequence' && seedState.valid ? `Seeds ${seedState.value}–${seedState.value + seedCount - 1}.${scope.all ? ' Each prompt starts at the same seed.' : ''} Each take records its seed.` : mode === 'fixed' ? 'Every take uses this same seed. Each take records it.' : 'Enter a starting seed for the sequence.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
   $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries || (seedSupported && !seedState.valid);
   const initial=scope.all?scope.targets.length:Number($('generation-count').value);
   $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
@@ -703,7 +703,7 @@ function renderGenerate() {
   $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.targets.length} video${scope.targets.length===1?'':'s'}` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
   $('draft-mode-row').hidden = !chosenModel()?.supportsDraft;
   $('draft-mode').disabled = !project || generating || !chosenModel()?.supportsDraft;
-  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'Each request is billed separately. Seed selection is unavailable for this model.' : 'Each request is billed separately. Seeds are recorded per take; repeatability depends on the provider and model.';
+  $('generation-billing-hint').textContent = chosenProvider()?.id === 'higgsfield' || chosenModel()?.supportsSeed === false ? 'Each request is billed separately. Seed selection is unavailable for this model.' : 'Each request is billed separately. DAMAGE-chosen seeds are recorded per take; service-chosen seeds may be unavailable.';
   if (chosenProvider()?.id === 'higgsfield') $('model-hint').textContent = 'Text or image, video and WAV references · 4–30s · BytePlus Real Human IDs are not transferable';
   if (chosenProvider()?.id === 'runway') $('model-hint').textContent = chosenModel()?.id === 'seedance2_5' ? 'Seedance 2.5 · 4–30s · 480p / 720p / 1080p · Image, video and audio references · Local media only' : chosenModel()?.id === 'kling_4' ? 'Text to video · 3–30s · 720p / 1080p · Audio always on · Media references unavailable in DAMAGE for this model' : 'One first-frame PNG/JPEG/WebP, 10 MB max · Turbo requires an image · Text-only: 16:9 or 9:16 · Silent video · 1,000-character prompt limit';
   $('import-human-assets').disabled = !project; $('open-library').disabled = !project;
@@ -2062,7 +2062,7 @@ async function start() {
     }
     renderModels(); renderDurations(); if (!chosenModel()?.supportsDraft) $('draft-mode').checked=false; if (chosenModel()?.audio === false) $('audio').checked=false; if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
-  $('seed-mode').onchange = () => { if ($('seed-mode').value !== 'random' && (!seedInput($('seed').value).valid || Number($('seed').value) < 0)) $('seed').value = '0'; updateDraft(); };
+  $('seed-mode').onchange = () => { if (!['random','provider-random'].includes($('seed-mode').value) && (!seedInput($('seed').value).valid || Number($('seed').value) < 0)) $('seed').value = '0'; updateDraft(); };
   $('generation-count').onchange = renderGenerate;
   $('generation-prompt').onchange=renderGenerate;
   $('generation-all-prompts').onchange=renderGenerate;
