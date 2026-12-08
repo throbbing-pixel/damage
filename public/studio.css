@@ -728,12 +728,24 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .element-editor-footer .row { margin: 0; }
 .element-version-details h3 { font-size: 11px; }
 #element-details-dialog { width: min(1100px,calc(100vw - 40px)); max-width: calc(100vw - 40px); height: min(88dvh,900px); }
-#element-details-dialog > #element-editor-form { flex: 1; min-height: 0; overflow: hidden; padding: 20px 24px 12px; }
+#element-details-dialog > #element-editor-form { flex: 1; min-height: 0; overflow: hidden; padding: 14px 18px; gap: 10px; }
 #element-details-dialog .element-detail > .panel-heading,
 #element-details-dialog .element-detail > .element-identity { flex: none; }
 #element-details-dialog .element-identity { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+#element-details-dialog .panel-heading { margin: 0; }
+#element-details-dialog #element-editor-heading { margin: 0; font-size: 14px; line-height: 1.4; }
+#element-details-dialog .element-identity label { display: flex; flex-direction: row; align-items: center; gap: 10px; white-space: nowrap; font-size: 11px; }
+#element-details-dialog .element-identity input { min-width: 0; padding: 6px 9px; font-size: 12px; }
 #element-details-dialog .element-tab-panels { flex: 1; overflow: auto; overscroll-behavior: contain; }
-#element-details-dialog .element-editor-asset { height: clamp(220px,43dvh,520px); border-radius: 0; }
+#element-details-dialog #element-asset-panel:not([hidden]) { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+#element-details-dialog .element-editor-asset { flex: 1; height: auto; min-height: 140px; border-radius: 0; }
+#element-details-dialog #element-asset-panel > .hint { margin: 0; font-size: 11px; }
+#element-details-dialog .element-asset-options { flex: none; max-height: 45%; overflow: auto; font-size: 11px; }
+#element-details-dialog .element-editor-footer { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+#element-details-dialog .element-editor-footer .row { flex: none; display: flex; }
+#element-details-dialog .element-editor-footer button { padding: 6px 10px; font-size: 11px; }
+#element-details-dialog #element-editor-status { margin: 0; font-size: 11px; }
+#element-details-dialog > .dialog-panel-footer { display: none; }
 #element-details-dialog .element-content textarea { min-height: 100px; }
 #element-details-dialog .element-version-details { margin-top: 16px; }
 #element-details-dialog .element-uuid { white-space: pre-wrap; overflow-wrap: anywhere; }
