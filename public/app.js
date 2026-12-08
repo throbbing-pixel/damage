@@ -231,7 +231,9 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
-  $('projects').innerHTML = projects.length ? projects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
+  $('hidden-projects-toggle').hidden = !projects.some(p => p.hidden);
+  const visibleProjects = projects.filter(p => !p.hidden || $('show-hidden-projects').checked);
+  $('projects').innerHTML = visibleProjects.length ? visibleProjects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}${p.hidden ? ' (hidden)' : ''}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
   renderDraftList();
   const assets = importedAssets(project);
   const tags = [...new Set([...assets, ...(project?.shots || [])].flatMap(a => a.tags))].sort();
@@ -1590,7 +1592,9 @@ async function start() {
   setupElementLibrary(); await refreshElementLibrary();
   applyConnectionState(initialConfig);
   const savedId = localStorage.getItem('damage-project') || localStorage.getItem('video-prompting-project');
-  if (projects.length) await selectProject(projects.some(p => p.id === savedId) ? savedId : projects[0].id); else renderAll();
+  const availableProjects = projects.filter(p => !p.hidden);
+  if (availableProjects.length) await selectProject(availableProjects.some(p => p.id === savedId) ? savedId : availableProjects[0].id); else renderAll();
+  $('show-hidden-projects').onchange = renderSidebar;
   const views = ['composer', 'assets', 'generations'];
   for (const type of views) {
     const button = $('manage-' + type);

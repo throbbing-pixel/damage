@@ -857,3 +857,29 @@ test('generation hosts only selected local audio; hosting failure never submits 
   assert.equal(submissions, 2);
   const persisted = await readFile(path.join(root, p.id, 'project.json'), 'utf8'); assert.equal(persisted.includes('media.example'), false);
 });
+
+test('checkpoint copies restore historical prompts and independent media without changing their source', async t => {
+  const {store}=await fixture(t),p=await store.create('Original choir');
+  const asset=await store.addAsset(p,{name:'reference.png',mime:'image/png',bytes:png});
+  const promptId=crypto.randomUUID();
+  const old={...defaultDraft(),title:'Old',promptId,prompt:'Historical text',variables:[{name:'note',value:'C4'}],assetAliases:[{id:'face',assetId:asset.id,projectId:p.id}],references:[asset.id]};
+  p.prompts=[{id:promptId,name:'C4 — Singer',createdAt:'2026-10-01T00:00:00Z',draft:{...old,prompt:'Changed'},archivedAt:'2026-11-01'}];
+  p.jobs=[{id:'old-take',status:'succeeded',overallReview:'pass',createdAt:'2026-10-22T02:00:00Z',draft:old,retryPolicy:{maxRetries:3}},{id:'new-take',status:'failed',createdAt:'2026-10-27T00:00:00Z',draft:{...old,prompt:'Later'}}];
+  await store.save(p);const before=structuredClone(await store.get(p.id));
+  const copy=await store.checkpointCopy(p,{name:'Demo',cutoff:'2026-10-22T03:49:10.306Z',promptIds:[promptId]});
+  assert.notEqual(copy.id,p.id);assert.equal(copy.prompts[0].draft.prompt,'Historical text');assert.equal(copy.prompts[0].archivedAt,undefined);
+  assert.deepEqual(copy.jobs.map(j=>j.id),['old-take']);assert.equal(copy.jobs[0].retryPolicy.maxRetries,0);
+  assert.equal(copy.prompts[0].draft.assetAliases[0].projectId,copy.id);assert.equal(copy.checkpointSource.projectId,p.id);
+  assert.deepEqual(await readFile(store.assetPath(copy,copy.assets[0])),png);
+  assert.deepEqual(await store.get(p.id),before);
+  await writeFile(store.assetPath(copy,copy.assets[0]),'changed copy');assert.deepEqual(await readFile(store.assetPath(p,asset)),png);
+  await assert.rejects(store.checkpointCopy(p,{name:'Bad',cutoff:'2026-10-22',promptIds:['other']}),/not in this project/);
+});
+
+test('project visibility can be hidden and restored without altering history', async t => {
+  const {request}=await serverFixture(t);
+  const p=await(await request('/api/projects','POST',{name:'Singers'})).json();
+  assert.equal((await request('/api/projects/'+p.id,'PATCH',{hidden:'yes'})).status,400);
+  const hidden=await(await request('/api/projects/'+p.id,'PATCH',{hidden:true})).json();assert.equal(hidden.hidden,true);assert.deepEqual(hidden.jobs,p.jobs);
+  const restored=await(await request('/api/projects/'+p.id,'PATCH',{hidden:false})).json();assert.equal(restored.hidden,false);assert.equal(restored.name,p.name);
+});

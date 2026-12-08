@@ -577,11 +577,13 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       if (parts.length === 3 && req.method === 'GET') return json(res, project);
       if (parts.length === 3 && req.method === 'PATCH') {
         const patch = await jsonBody(req);
+        if (patch.hidden !== undefined) { assert(typeof patch.hidden === 'boolean', 'Invalid project visibility.'); project.hidden = patch.hidden; }
         if (patch.name !== undefined) { assert(typeof patch.name === 'string' && patch.name.trim() && patch.name.length <= 100, 'Invalid project name.'); project.name = patch.name.trim(); }
         if (patch.hiddenHumanAssets !== undefined) { assert(Array.isArray(patch.hiddenHumanAssets) && patch.hiddenHumanAssets.length <= 10000 && patch.hiddenHumanAssets.every(id => typeof id === 'string' && id.length <= 200), 'Invalid hidden assets.'); project.hiddenHumanAssets = [...new Set(patch.hiddenHumanAssets)]; }
         if (patch.draft !== undefined) project.draft = await entities.resolve(validateDraft(patch.draft), project.id);
         return json(res, await store.save(project));
       }
+      if (parts[3] === 'checkpoint-copies' && parts.length === 4 && req.method === 'POST') return json(res, await store.checkpointCopy(project, await jsonBody(req)), 201);
       if (parts[3] === 'export' && req.method === 'GET') { res.setHeader('Content-Disposition', 'attachment; filename="project.json"'); return json(res, project); }
       if (parts[3] === 'template-updates' && parts.length === 4 && req.method === 'POST') {
         const input = await jsonBody(req);

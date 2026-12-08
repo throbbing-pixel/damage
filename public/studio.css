@@ -750,3 +750,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #element-details-dialog .element-version-details { margin-top: 16px; }
 #element-details-dialog .element-uuid { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width:600px) { #element-details-dialog .element-identity { grid-template-columns: minmax(0,1fr); } }
+
+#hidden-projects-toggle:not([hidden]) { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 11px; }
+#hidden-projects-toggle input { width: auto; }
