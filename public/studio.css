@@ -717,3 +717,24 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .element-identity label { min-width: 0; margin: 0; }
 .element-identity input { width: 100%; }
 .element-content .panel-heading h3 { font-size: 11px; line-height: 1.4; }
+
+.element-detail-tabs { flex: none; display: flex; gap: 16px; border-bottom: 1px solid var(--line); }
+.element-detail-tabs button { border: 0; border-radius: 0; background: transparent; padding: 8px 0; color: var(--muted); }
+.element-detail-tabs button[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px var(--studio-accent); }
+.element-tab-panels { min-height: 0; }
+.element-tab-panels [hidden] { display: none; }
+.element-tab-panels .element-content { margin-top: 0; }
+.element-editor-footer { flex: none; }
+.element-editor-footer .row { margin: 0; }
+.element-version-details h3 { font-size: 11px; }
+#element-details-dialog { width: min(1100px,calc(100vw - 40px)); max-width: calc(100vw - 40px); height: min(88dvh,900px); }
+#element-details-dialog > #element-editor-form { flex: 1; min-height: 0; overflow: hidden; padding: 20px 24px 12px; }
+#element-details-dialog .element-detail > .panel-heading,
+#element-details-dialog .element-detail > .element-identity { flex: none; }
+#element-details-dialog .element-identity { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+#element-details-dialog .element-tab-panels { flex: 1; overflow: auto; overscroll-behavior: contain; }
+#element-details-dialog .element-editor-asset { height: clamp(220px,43dvh,520px); border-radius: 0; }
+#element-details-dialog .element-content textarea { min-height: 100px; }
+#element-details-dialog .element-version-details { margin-top: 16px; }
+#element-details-dialog .element-uuid { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width:600px) { #element-details-dialog .element-identity { grid-template-columns: minmax(0,1fr); } }

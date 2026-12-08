@@ -1401,6 +1401,30 @@ async function openElementEditor(id, versionId) {
   if (selectedLibraryElements[0] !== id) { selectedLibraryElements = id ? [id] : []; librarySelectionAnchor = id; }
   elementEditorOpen = true; $('element-editor').hidden = false; showWorkspace('assets'); renderPreview(); renderElementLibrary();
 }
+function showElementDetailTab(name) {
+  for (const button of document.querySelectorAll('[data-element-tab]')) {
+    const active = button.dataset.elementTab === name;
+    button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
+    $('element-' + button.dataset.elementTab + '-panel').hidden = !active;
+  }
+  if (name !== 'asset') $('element-editor-asset').querySelectorAll('video,audio').forEach(media => media.pause());
+}
+function restoreInlineElementEditor() {
+  $('element-editor').append($('element-editor-form'));
+  $('element-editor-close').setAttribute('aria-label', 'Deselect element');
+}
+function openElementDetails() {
+  const dialog = $('element-details-dialog');
+  if (dialog.open) return;
+  dialog.insertBefore($('element-editor-form'), dialog.firstElementChild);
+  $('element-editor-close').setAttribute('aria-label', 'Close element details');
+  showElementDetailTab('asset'); dialog.showModal();
+}
+async function closeElementDetails() {
+  await flushElementSave();
+  $('element-editor-asset').querySelectorAll('video,audio').forEach(media => media.pause());
+  $('element-details-dialog').close();
+}
 function showElementCategory() { folder = 'elements'; tab = 'assets'; $('search').value = ''; showWorkspace('assets'); renderAssets(); }
 async function closeElementEditor() { await flushElementSave(); selectedLibraryElements = []; librarySelectionAnchor = null; elementEditorOpen = false; $('element-editor').hidden = true; renderPreview(); renderElementLibrary(); }
 function setEditorSource(assetId, humanId) {
@@ -1411,6 +1435,25 @@ function setEditorSource(assetId, humanId) {
   renderEditorAssets(); scheduleElementSave();
 }
 function setupElementLibrary() {
+  let lastElementClick = null;
+  document.querySelector('.element-detail-tabs').onclick = event => {
+    const button = event.target.closest('[data-element-tab]'); if (button) showElementDetailTab(button.dataset.elementTab);
+  };
+  document.querySelector('.element-detail-tabs').onkeydown = event => {
+    const tabs = [...document.querySelectorAll('[data-element-tab]')], index = tabs.indexOf(event.target);
+    if (index < 0 || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    showElementDetailTab(tabs[next].dataset.elementTab); tabs[next].focus();
+  };
+  $('element-details-dialog').addEventListener('close', restoreInlineElementEditor);
+  $('element-details-dialog').addEventListener('cancel', event => { event.preventDefault(); closeElementDetails().catch(error=>toast(error.message,true)); });
+  $('element-library-grid').ondblclick = safe(async event => {
+    const tile = event.target.closest('[data-library-element]'); if (event.target.closest('button') || $('element-details-dialog').open) return;
+    const id = tile?.dataset.libraryElement || (lastElementClick && Date.now() - lastElementClick.time < 500 ? lastElementClick.id : null);
+    if (!id) return;
+    await openElementEditor(id); openElementDetails();
+  });
  $('show-hidden-elements').onchange = renderAssets;
   for (const id of ['filter-local', 'filter-human', 'filter-images', 'filter-video', 'filter-audio', 'show-hidden-assets']) $(id).onchange = renderAssets;
   $('hide-library-element').onclick = safe(async () => {
@@ -1447,7 +1490,14 @@ function setupElementLibrary() {
     } finally { $('new-library-element').disabled = false; }
   });
   $('element-library-grid').onclick = safe(async e => {
-    const card = e.target.closest('[data-library-element]'); if (card && Date.now() - lastLibraryDrag > 300) await selectLibraryElement(card.dataset.libraryElement, e);
+    const card = e.target.closest('[data-library-element]');
+    if (card && Date.now() - lastLibraryDrag > 300) {
+      const id = card.dataset.libraryElement, now = Date.now();
+      const double = !e.shiftKey && !e.metaKey && !e.ctrlKey && (e.detail >= 2 || (lastElementClick?.id === id && now - lastElementClick.time < 400));
+      lastElementClick = {id,time:now};
+      await selectLibraryElement(id, e);
+      if (double && !$('element-details-dialog').open) { await openElementEditor(id); openElementDetails(); }
+    }
   });
   $('element-library-grid').ondragstart = e => { const card = e.target.closest('[data-library-element]'); if (card) { const ids = selectedLibraryElements.includes(card.dataset.libraryElement) ? selectedLibraryElements : [card.dataset.libraryElement]; e.dataTransfer.setData('application/x-damage-elements', JSON.stringify(ids)); e.dataTransfer.setData('application/x-damage-element', card.dataset.libraryElement); } };
   $('element-library-grid').onkeydown = safe(async e => { const card = e.target.closest('[data-library-element]'); if (card && !e.target.closest('button') && ['Enter', ' '].includes(e.key)) { e.preventDefault(); await selectLibraryElement(card.dataset.libraryElement, e); } });
@@ -1915,7 +1965,7 @@ async function start() {
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }
   });
-  document.querySelectorAll('[data-close]').forEach(button => button.onclick = safe(() => button.dataset.close === 'element-editor' ? closeElementEditor() : $(button.dataset.close).close()));
+  document.querySelectorAll('[data-close]').forEach(button => button.onclick = safe(() => button.dataset.close === 'element-editor' ? ($('element-details-dialog').open ? closeElementDetails() : closeElementEditor()) : button.dataset.close === 'element-details-dialog' ? closeElementDetails() : $(button.dataset.close).close()));
   let creatingProject = false;
   $('project-form').onsubmit = safe(async event => {
     event.preventDefault(); if (creatingProject) return;
