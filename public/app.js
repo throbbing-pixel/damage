@@ -5,6 +5,7 @@ import { setupPitchLeaderboard } from '/pitch-leaderboard-ui.mjs';
 import { importedAssets, libraryPage } from '/library-assets.mjs';
 import { isActivePrompt } from '/project-prompts.mjs';
 import { createProjectPromptUI } from '/project-prompt-ui.mjs';
+import { renderToolCatalog } from '/tools-ui.mjs';
 import { createReviewUI } from '/review-ui.mjs';
 import { setupAssetContextMenu } from '/asset-context-menu.mjs';
 import { restorableDraftRecords, preferredPromptSnapshot, reconcilePromptRecord, openSavedPromptRecord, createDraftStorage, indexedDraftBackend } from '/prompt-drafts.mjs';
@@ -1574,7 +1575,24 @@ async function start() {
   await draftStorage.init();
   setupPitchLeaderboard(() => project);
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
-  $('open-app-settings').onclick = () => $('app-settings-dialog').showModal();
+  const refreshAppTools = async () => {
+    const owner = project?.id;
+    $('refresh-app-tools').disabled = true;
+    $('app-tools-project').textContent = project ? 'Configure checks for ' + project.name + '. Settings belong to this project, independently of prompt templates.' : 'Select a project to configure generation checks.';
+    $('app-tools-list').textContent = 'Checking available tools…';
+    try {
+      const [catalog, checklist] = await Promise.all([api('/api/evaluators'), owner ? api(`/api/projects/${owner}/review-checklist`) : Promise.resolve({criteria:[]})]);
+      $('app-tools-list').innerHTML = renderToolCatalog(catalog.evaluators, checklist.criteria, Boolean(owner));
+    } catch (error) { $('app-tools-list').textContent = 'Could not check tools: ' + error.message; }
+    finally { $('refresh-app-tools').disabled = false; }
+  };
+  $('open-app-settings').onclick = () => { $('app-settings-dialog').showModal(); void refreshAppTools(); };
+  $('refresh-app-tools').onclick = refreshAppTools;
+  $('app-tools-list').onclick = safe(async event => {
+    if (!event.target.closest('[data-configure-tool]') || !project) return;
+    await reviewUI.editChecklist();
+    $('app-settings-dialog').close();
+  });
   const updatePauseControl = () => { $('pause-live-updates').checked = liveUpdatesPaused; $('open-app-settings').title = liveUpdatesPaused ? 'App settings · live updates paused' : 'App settings'; };
   updatePauseControl();
   $('pause-live-updates').onchange = e => { liveUpdatesPaused = e.target.checked; localStorage.setItem('damage-pause-live-updates', String(liveUpdatesPaused)); updatePauseControl(); };

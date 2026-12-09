@@ -567,7 +567,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       connected: [...adapters.values()].some(adapter => adapter.connected),
       providers: providers.map(provider => ({ ...provider, connected: adapterFor(provider.id).connected })),
     });
-    if (url.pathname === '/api/evaluators' && req.method === 'GET') return json(res, { evaluators: [{ id: 'pitch', version: '1', sourceHash: pitchSourceHash, name: 'Pitch analysis', defaults: pitchDefaults, requirements: ['Python 3', 'NumPy', 'FFmpeg'], modes: ['manual','automatic'], setup: await pitchDependencies() }] });
+    if (url.pathname === '/api/evaluators' && req.method === 'GET') return json(res, { evaluators: [{ id: 'pitch', version: '1', sourceHash: pitchSourceHash, name: 'Pitch analysis', description: 'Checks the sung note, octave and sustained pitch against a target.', implementation: 'evaluators/pitch/analyze.py', configuration: 'project-checklist', defaults: pitchDefaults, requirements: ['Python 3', 'NumPy', 'FFmpeg'], modes: ['manual','automatic'], setup: await pitchDependencies() }] });
     if (url.pathname === '/api/projects') {
       if (req.method === 'GET') return json(res, await store.list());
       if (req.method === 'POST') return json(res, await store.create((await jsonBody(req)).name), 201);
@@ -949,7 +949,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

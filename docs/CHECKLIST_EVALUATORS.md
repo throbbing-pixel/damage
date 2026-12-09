@@ -6,6 +6,10 @@ DAMAGE has a built-in **pitch** evaluator (version `1`), an isolated local Pytho
 
 Pitch checks belong to generation reviews, independently of prompt template versions. They never change prompt text or create a template version. Reports are separate from manual ratings: an explicit manual result takes precedence. Otherwise the latest completed pitch result contributes Pass / Fail / Can't tell to the checklist summary and review filters. Runner errors do not mark a take as failing.
 
+## App settings
+
+Open **App settings → Tools** for the installed tool catalog, readiness, implementation/version, dependency details, and checks configured for the current project. **Refresh status** rechecks dependencies without running an analysis. **Configure project checks…** opens the project checklist editor, including target note, time window, tolerances, automatic execution, and overall-failure behavior. This UI does not upload or install arbitrary scripts.
+
 ## Install and verify dependencies
 
 The implementation is `evaluators/pitch/analyze.py`, adapted from the user's original `../output/damage-c4-b4-run-20261018/analyze.py`. The original batch script and its evidence remain untouched. The installed implementation preserves its target-independent YIN estimator and harmonic-based octave correction, while parameterizing evaluation settings and adding coverage checks.

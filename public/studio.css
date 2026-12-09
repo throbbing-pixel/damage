@@ -753,3 +753,22 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 #hidden-projects-toggle:not([hidden]) { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 11px; }
 #hidden-projects-toggle input { width: auto; }
+
+#app-settings-dialog { width: min(780px,calc(100vw - 40px)); max-width: calc(100vw - 40px); }
+.app-tools { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.app-tools > .panel-heading h3 { margin: 0; }
+.app-tool-card { margin-top: 14px; padding: 16px; border: 1px solid var(--line); background: var(--studio-workspace); }
+.app-tool-card h4 { margin: 0; font-size: 13px; }
+.app-tool-card h4 small { color: var(--muted); font-weight: normal; }
+.app-tool-card p,.tool-checks { font-size: 12px; line-height: 1.5; }
+.tool-readiness { font-size: 11px; }
+.tool-readiness.ready { color: var(--studio-success); }
+.tool-readiness.unavailable,.tool-setup-error { color: #e4ad70; }
+.tool-checks { padding-left: 18px; }
+.tool-checks li { margin: 8px 0; }
+.tool-checks li span { display: block; color: var(--muted); }
+.tool-implementation { margin-top: 16px; font-size: 11px; }
+.tool-implementation summary { cursor: pointer; color: var(--muted); }
+.tool-implementation dl { display: grid; grid-template-columns: 80px minmax(0,1fr); gap: 8px; }
+.tool-implementation dt { color: var(--muted); }
+.tool-implementation dd { margin: 0; overflow-wrap: anywhere; }

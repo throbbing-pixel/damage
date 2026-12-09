@@ -883,3 +883,9 @@ test('project visibility can be hidden and restored without altering history', a
   const hidden=await(await request('/api/projects/'+p.id,'PATCH',{hidden:true})).json();assert.equal(hidden.hidden,true);assert.deepEqual(hidden.jobs,p.jobs);
   const restored=await(await request('/api/projects/'+p.id,'PATCH',{hidden:false})).json();assert.equal(restored.hidden,false);assert.equal(restored.name,p.name);
 });
+
+test('App settings tool catalog module and evaluator metadata are available',async t=>{
+  const {request}=await serverFixture(t);
+  const module=await request('/tools-ui.mjs');assert.equal(module.status,200);assert.match(await module.text(),/renderToolCatalog/);
+  const catalog=await(await request('/api/evaluators')).json();const pitch=catalog.evaluators.find(e=>e.id==='pitch');assert.equal(pitch.implementation,'evaluators/pitch/analyze.py');assert.equal(pitch.configuration,'project-checklist');assert.equal(typeof pitch.setup.ready,'boolean');
+});
