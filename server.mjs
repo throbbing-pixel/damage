@@ -1,3 +1,4 @@
+import { CustomTools } from './lib/custom-tools.mjs';
 import { createPromptGroup, updatePromptGroup } from './lib/prompt-groups.mjs';
 import { generationSeeds, retrySeed, seededPayload } from './lib/generation-seeds.mjs';
 import { takeInspectionState } from './public/generations.mjs';
@@ -69,6 +70,7 @@ function downloadedMediaType(bytes, header) {
   return { 'image/jpg': 'image/jpeg', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav', 'audio/mp3': 'audio/mpeg' }[mime] || mime;
 }
 export function createServer({ dataDir = path.join(here, 'data/projects'), apiKey = process.env.ARK_API_KEY || '', higgsfieldKey = process.env.HF_API_KEY || '', runwayKey = process.env.RUNWAYML_API_SECRET || '', envFile = path.join(here, '.env'), fetchImpl = fetch, revealFile = revealInFinder, pitchRunner = analyzePitch, pitchScanInterval = 5000, generationRetryInterval = 5000, retryDelayMs = 5000 } = {}) {
+  const customTools = new CustomTools(dataDir, fetchImpl);
   const store = new Store(dataDir); let mutation = Promise.resolve();
   const runway = runwayAdapter(() => runwayKey, fetchImpl);
   const higgsfield = higgsfieldAdapter(() => higgsfieldKey, fetchImpl);
@@ -350,22 +352,23 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
           run = job?.pitchAnalyses.find(r => r.id === runId);
           if (!run || !['queued','running'].includes(run.status)) { run = null; return; }
+          run.evaluator ||= 'pitch'; run.version ||= '1';
           const asset = latest.assets.find(a => a.id === run.assetId);
           assert(asset && asset.id === job.assetId, 'Generation media changed before analysis.');
-          file = store.assetPath(latest, asset); run.status = 'running'; run.sourceHash = pitchSourceHash; run.startedAt = new Date().toISOString();
+          file = store.assetPath(latest, asset); run.status = 'running'; if (run.evaluator === 'pitch') run.sourceHash = pitchSourceHash; run.startedAt = new Date().toISOString();
           await store.save(latest);
         });
         if (!run) return;
-        const report = await pitchRunner(file, run.settings);
+        const report = run.evaluator === 'pitch' ? await pitchRunner(file, run.settings) : await customTools.run(file, run);
         assert(['pass','fail','inconclusive'].includes(report.status), 'Invalid analysis result.');
-        const complete = { ...report, analysisId: run.id, criterionId: run.criterionId, assetId: run.assetId, projectId, jobId: run.jobId, evaluator: 'pitch', version: '1', sourceHash: pitchSourceHash, settings: run.settings };
+        const complete = { ...report, analysisId: run.id, criterionId: run.criterionId, assetId: run.assetId, projectId, jobId: run.jobId, evaluator: run.evaluator, version: run.version, sourceHash: run.sourceHash, settings: run.settings };
         const reportPath = pitchReportPath(projectId, run.id);
         await mkdir(path.dirname(reportPath), { recursive: true });
         await writeFile(reportPath + '.tmp', JSON.stringify(complete)); await rename(reportPath + '.tmp', reportPath);
         await mutatePitch(async () => {
           const latest = await store.get(projectId), job = latest.jobs.find(j => (j.pitchAnalyses || []).some(r => r.id === runId));
           const saved = job?.pitchAnalyses.find(r => r.id === runId); if (!saved) return;
-          const { frames, spectralChecks, ...summary } = report;
+          const { frames, spectralChecks, details, ...summary } = report;
           Object.assign(saved, summary, { finishedAt: new Date().toISOString() });
           if (report.status === 'fail') applyReviewFailure(latest, job, run.criterionId);
           for (const criterion of criteriaFor(job).filter(c=>c.octaveOf===run.criterionId)) applyReviewFailure(latest,job,criterion.id);
@@ -385,7 +388,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     const asset = project.assets.find(a => a.id === job.assetId);
     assert(asset?.mime.startsWith('video/'), 'This generation has no local video.');
     let plan;
-    try { plan = pitchPlan(project, job, criterionId, overrides); }
+    try { const evaluator = projectReviewCriteria(project).find(c => c.id === criterionId)?.evaluator || criteriaFor(job).find(c => c.id === criterionId)?.evaluator; plan = evaluator?.id && evaluator.id !== 'pitch' ? await customTools.plan(project, job, criterionId) : pitchPlan(project, job, criterionId, overrides); }
     catch (error) {
       if (!automatic) throw error;
       job.pitchSetupErrors ||= {}; if (job.pitchSetupErrors[criterionId] !== error.message) { job.pitchSetupErrors[criterionId] = error.message; await store.save(project); } return null;
@@ -567,7 +570,12 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       connected: [...adapters.values()].some(adapter => adapter.connected),
       providers: providers.map(provider => ({ ...provider, connected: adapterFor(provider.id).connected })),
     });
-    if (url.pathname === '/api/evaluators' && req.method === 'GET') return json(res, { evaluators: [{ id: 'pitch', version: '1', sourceHash: pitchSourceHash, name: 'Pitch analysis', description: 'Checks the sung note, octave and sustained pitch against a target.', implementation: 'evaluators/pitch/analyze.py', configuration: 'project-checklist', defaults: pitchDefaults, requirements: ['Python 3', 'NumPy', 'FFmpeg'], modes: ['manual','automatic'], setup: await pitchDependencies() }] });
+    if (url.pathname === '/api/tools' && req.method === 'POST') return json(res, await customTools.save(await jsonBody(req)), 201);
+    if (parts[0] === 'api' && parts[1] === 'tools' && parts.length === 3) {
+      if (req.method === 'GET') { const tool = await customTools.get(parts[2]); return json(res, {...customTools.public(tool), ...(tool.kind === 'python' ? {script:tool.script} : {})}); }
+      if (req.method === 'PATCH') return json(res, await customTools.save(await jsonBody(req), parts[2]));
+    }
+    if (url.pathname === '/api/evaluators' && req.method === 'GET') return json(res, { evaluators: [{ id: 'pitch', version: '1', sourceHash: pitchSourceHash, name: 'Pitch analysis', description: 'Checks the sung note, octave and sustained pitch against a target.', implementation: 'evaluators/pitch/analyze.py', configuration: 'project-checklist', defaults: pitchDefaults, requirements: ['Python 3', 'NumPy', 'FFmpeg'], modes: ['manual','automatic'], setup: await pitchDependencies() }, ...await customTools.list()] });
     if (url.pathname === '/api/projects') {
       if (req.method === 'GET') return json(res, await store.list());
       if (req.method === 'POST') return json(res, await store.create((await jsonBody(req)).name), 201);
@@ -869,6 +877,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const job = await createGenerationRetry(project,source,false,reviewRetry,newSeed);
         return json(res, job, 201);
       }
+      if (parts[3] === 'jobs' && parts[5] === 'analyze-tool' && parts.length === 6 && req.method === 'POST') {
+        const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
+        const input = await jsonBody(req); assert(typeof input.criterionId === 'string', 'Choose a tool criterion.');
+        return json(res, await queuePitch(project, job, input.criterionId), 202);
+      }
       if (parts[3] === 'jobs' && parts[5] === 'analyze-pitch' && parts.length === 6 && req.method === 'POST') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         const { criterionId, ...overrides } = await jsonBody(req);
@@ -949,7 +962,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

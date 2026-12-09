@@ -772,3 +772,7 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .tool-implementation dl { display: grid; grid-template-columns: 80px minmax(0,1fr); gap: 8px; }
 .tool-implementation dt { color: var(--muted); }
 .tool-implementation dd { margin: 0; overflow-wrap: anywhere; }
+#tool-editor-dialog { width: min(850px,calc(100vw - 40px)); max-width: calc(100vw - 40px); }
+#tool-editor-dialog textarea { width: 100%; font-family: monospace; font-size: 12px; }
+.tool-example { white-space: pre-wrap; padding: 12px; background: var(--studio-workspace); font-size: 12px; }
+.app-tool-card [data-edit-tool] { margin-left: 8px; }

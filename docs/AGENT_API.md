@@ -277,3 +277,7 @@ Turning groups on/off never submits generations or rewrites drafts, templates, a
 `POST /api/projects/{id}/checkpoint-copies` accepts `{name, cutoff, promptIds}`. It creates a new project with the selected prompts restored from their latest recorded generation at or before the ISO timestamp. It copies finished generation history up to that point, relevant templates, and independent local media files. Prompt/job/asset IDs remain stable inside the new project; project ownership and local URLs are remapped. Character names are retained with historical note assignments. The original is unchanged. Copies reject unfinished history and linked-element/entity snapshots until independent element cloning is implemented. Automatic paid retries are disabled on copied historical jobs. The response is the new project; preserve its ID and inspect before retrying an uncertain response to avoid duplicate copies.
 
 `PATCH /api/projects/{id}` with `{hidden:true}` hides a project from the default sidebar; `{hidden:false}` restores it. This does not delete or alter prompts or generations. **Show hidden projects** in the sidebar makes hidden projects accessible. All projects remain available through the API.
+
+## Custom analysis tools
+
+App settings → Tools → Add tool registers Python or HTTP checklist tools. See [CHECKLIST_EVALUATORS.md](CHECKLIST_EVALUATORS.md#registering-your-own-tool) for the protocol and APIs. Preserve existing criteria/results. Registration does not authorize running unrelated scripts or sending media to an unapproved destination.

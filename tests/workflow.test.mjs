@@ -889,3 +889,18 @@ test('App settings tool catalog module and evaluator metadata are available',asy
   const module=await request('/tools-ui.mjs');assert.equal(module.status,200);assert.match(await module.text(),/renderToolCatalog/);
   const catalog=await(await request('/api/evaluators')).json();const pitch=catalog.evaluators.find(e=>e.id==='pitch');assert.equal(pitch.implementation,'evaluators/pitch/analyze.py');assert.equal(pitch.configuration,'project-checklist');assert.equal(typeof pitch.setup.ready,'boolean');
 });
+
+test('registered tools run through the checklist lifecycle, save reports, and honor failure policy',async t=>{
+ const {request,root}=await serverFixture(t),p=await(await request('/api/projects','POST',{name:'Tool checks'})).json(),store=new Store(root);
+ const created=await request('/api/tools','POST',{name:'Test check',kind:'python',trusted:true,settings:{expected:'{note}'},script:'import sys,json\nx=json.load(sys.stdin)\nprint(json.dumps({"status":"fail","summary":"Expected "+x["settings"]["expected"],"details":{"checked":True}}))'});assert.equal(created.status,201);const tool=await created.json();
+ const c={id:'custom',name:'Custom check',type:'binary',failOverallOnFail:true,evaluator:{id:tool.id,version:tool.version,automatic:false,settings:{}}};
+ assert.equal((await request('/api/projects/'+p.id+'/review-checklist','PATCH',{criteria:[c]})).status,200);
+ const latest=await store.get(p.id),asset=await store.addAsset(latest,{name:'take.mp4',mime:'video/mp4',bytes:Buffer.from('mock video'),generation:{}});
+ latest.jobs=[{id:'custom-job',status:'succeeded',assetId:asset.id,createdAt:new Date().toISOString(),draft:{...defaultDraft(),variables:[{name:'note',value:'C4'}]},reviewCriteria:[c]}];await store.save(latest);
+ const start=await request('/api/projects/'+p.id+'/jobs/custom-job/analyze-tool','POST',{criterionId:'custom'});assert.equal(start.status,202);const queued=await start.json();assert.equal(queued.evaluator,tool.id);
+ let job;for(let n=0;n<100;n++){job=(await store.get(p.id)).jobs[0];if(job.pitchAnalyses?.[0]?.status==='fail')break;await new Promise(r=>setTimeout(r,20));}
+ assert.equal(job.pitchAnalyses[0].status,'fail');assert.equal(job.pitchAnalyses[0].summary,'Expected C4');assert.equal(job.overallReview,'fail');
+ const report=await(await request('/api/projects/'+p.id+'/jobs/custom-job/pitch-analyses/'+queued.id)).json();assert.equal(report.details.checked,true);assert.equal(report.evaluator,tool.id);
+ const stored=await(await request('/api/tools/'+tool.id)).json();assert.equal(stored.token,undefined);assert.match(stored.script,/json/);
+ const staticModule=await request('/tool-settings.mjs');assert.equal(staticModule.status,200);
+});

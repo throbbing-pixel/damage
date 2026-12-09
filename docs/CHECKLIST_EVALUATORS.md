@@ -2,13 +2,13 @@
 
 ## Implemented capabilities
 
-DAMAGE has a built-in **pitch** evaluator (version `1`), an isolated local Python runner, per-take reports, and optional automatic checks for new generations. It does not execute arbitrary uploaded scripts or provide a generic evaluator plugin installer. Read [AGENT_API.md](AGENT_API.md#generation-review-checklists) for project checklist and manual review APIs.
+DAMAGE has a built-in **pitch** evaluator (version `1`), an isolated local Python runner, per-take reports, and optional automatic checks for new generations. You can also register trusted Python scripts and HTTP services in App settings → Tools → Add tool. Read [AGENT_API.md](AGENT_API.md#generation-review-checklists) for project checklist and manual review APIs.
 
 Pitch checks belong to generation reviews, independently of prompt template versions. They never change prompt text or create a template version. Reports are separate from manual ratings: an explicit manual result takes precedence. Otherwise the latest completed pitch result contributes Pass / Fail / Can't tell to the checklist summary and review filters. Runner errors do not mark a take as failing.
 
 ## App settings
 
-Open **App settings → Tools** for the installed tool catalog, readiness, implementation/version, dependency details, and checks configured for the current project. **Refresh status** rechecks dependencies without running an analysis. **Configure project checks…** opens the project checklist editor, including target note, time window, tolerances, automatic execution, and overall-failure behavior. This UI does not upload or install arbitrary scripts.
+Open **App settings → Tools** for the installed tool catalog, readiness, implementation/version, dependency details, and checks configured for the current project. **Refresh status** rechecks dependencies without running an analysis. **Configure project checks…** opens the project checklist editor, including target note, time window, tolerances, automatic execution, and overall-failure behavior. Use **Add tool** to upload/paste a Python script or register an HTTP endpoint. Custom tools can be edited and disabled without removing historical results.
 
 ## Install and verify dependencies
 
@@ -110,3 +110,41 @@ New reports include `noteMatchPercent` (distance modulo 12 semitones, using the 
 For an explicitly requested update to existing frozen criterion definitions, `POST /review-checklists` can include `refreshCriterionIds: ["ID"]` in both preview and apply. This replaces only those existing definitions with the project's current definitions, adds missing criteria as usual, and backs up prior definitions in each affected job's `reviewCriteriaHistory`. Manual ratings, comments, reports and prompt snapshots remain untouched. Default calls remain additive. Use this only for an authorized criterion migration, not routine backfill.
 
 Analysis notes display the target and measured pitch, then separate Note (ignoring octave), Octave, and Exact pitch (note + octave) results and match percentages. The recorded required-match threshold and voiced coverage are shown separately. A C5 performance can pass Note for a C4 target while failing Octave and Exact pitch. Inconclusive or missing historical evidence is labeled Can’t tell; this display does not change stored results or manual overrides.
+
+
+## Registering your own tool
+
+Open **App settings → Tools → Add tool**. Choose **Local Python script** or **HTTP service**, give it a name, and supply default inputs as a JSON object. Inputs such as `{"target":"{note}"}` resolve from the generation snapshot, not today's prompt. Confirm the trust/access checkbox and save. Saving registers the tool; it does not execute it. Python source is limited to 128 KB; dependencies are not installed automatically. The script uses the same Python environment as pitch. HTTP endpoints use HTTPS, or HTTP on localhost; an optional Bearer token is stored locally and omitted from API responses. Redirects are not followed.
+
+Select **Configure project checks…**, add or choose a **Pass / Fail** criterion, and choose your tool from **Check**. Set its JSON inputs and optionally enable automatic checking and automatic overall failure. Save the checklist. Apply it to an existing take if necessary, then click **Run check**. Existing result history and manual ratings remain intact. Tool errors do not count as failed reviews.
+
+Both kinds use protocol version `1` and must return JSON:
+
+```json
+{"status":"pass","summary":"No unwanted background sounds detected.","details":{"confidence":0.94}}
+```
+
+`status` is `pass`, `fail`, or `inconclusive`; `summary` is optional text up to 4,000 characters. `details` can contain JSON evidence. Reports are limited to 1 MB; checks time out after 90 seconds.
+
+Python receives one JSON object on stdin with `mediaPath` (the selected local video), `settings`, `context` (projectId, jobId, criterionId), and `protocolVersion`. Write only the JSON report to stdout; diagnostics go to stderr. DAMAGE invokes Python directly without a shell. Provider credentials are not inherited as environment variables. Scripts still have the local account's filesystem access; register code you trust.
+
+```python
+import json, sys
+request = json.load(sys.stdin)
+# Analyze request["mediaPath"] using request["settings"].
+print(json.dumps({"status": "inconclusive", "summary": "Analysis not implemented yet."}))
+```
+
+HTTP receives a multipart POST: `media` is the selected video; `input` is JSON text with protocolVersion, settings, and context. Return the same JSON result. Local paths are not sent. Automatic mode authorizes sending eligible new videos to the configured service.
+
+## Custom tool API for agents
+
+- `GET /api/evaluators`: installed catalog, without tokens or Python source.
+- `POST /api/tools`: register `{name, description, kind, settings, enabled, trusted:true, script}` for Python; use `url` and optional `token` for HTTP.
+- `GET /api/tools/{id}`: editable configuration and Python source; tokens omitted.
+- `PATCH /api/tools/{id}`: replace configuration with the same fields. Omit token to preserve it, or send an empty string to clear it. Explicit trust is required. `enabled:false` stops execution and preserves history.
+- Attach `{id:"tool-UUID", version:"1", automatic:false, settings:{...}}` to a binary criterion through the project checklist API.
+- `POST /api/projects/{projectId}/jobs/{jobId}/analyze-tool` with `{criterionId}` queues the check.
+- Existing `pitch-analyses` list/report routes expose custom checks too; the storage field retains its historical name for compatibility.
+
+Tool IDs are stable; edits increment the version/fingerprint. Checks pin the actual tool version, fingerprint, resolved inputs, and media identity. Queued checks refuse to run after a tool changes or is disabled. The existing serialized analysis queue, automatic-check timing, status indicators, and failure handling are shared. Definitions and reports live in ignored runtime data. Do not commit tokens or user scripts. Per-take requests cannot override executable, media path, or endpoint.

@@ -1,3 +1,4 @@
+import { validateToolEvaluator } from './tool-settings.mjs';
 import { validatePitchSettings } from './pitch-settings.mjs';
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }); };
 export function validateCriteria(input = []) {
@@ -9,11 +10,11 @@ export function validateCriteria(input = []) {
     if (!['binary', 'score'].includes(c.type) || typeof c.name !== 'string' || !c.name.trim() || c.name.length > 160) fail('Give each criterion a name and a valid type.');
     for (const key of ['expected', 'guidance']) if (c[key] !== undefined && (typeof c[key] !== 'string' || c[key].length > 2000)) fail('Review guidance and expected values must be text up to 2,000 characters.');
     if (c.failOverallOnFail !== undefined && (typeof c.failOverallOnFail !== 'boolean' || c.failOverallOnFail && c.type !== 'binary')) fail('Automatic overall failure requires a Pass / Fail criterion.');
-    if (c.evaluator && c.type !== 'binary') fail('Pitch analysis requires a Pass / Fail criterion.');
+    if (c.evaluator && c.type !== 'binary') fail('Automatic analysis requires a Pass / Fail criterion.');
     if (c.defaultValue !== undefined && (c.type !== 'binary' || !['pass','fail'].includes(c.defaultValue))) fail('A default result must be Pass or Fail for a Pass / Fail criterion.');
     if (c.octaveOf !== undefined && (c.type !== 'binary' || typeof c.octaveOf !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(c.octaveOf) || c.octaveOf===c.id)) fail('Choose a source pitch criterion for octave checks.');
-    if (c.pitchMetric !== undefined && (c.pitchMetric!=='note' || c.type!=='binary' || !c.evaluator)) fail('Note checks require pitch analysis.');
-    return { ...(c.octaveOf ? {octaveOf:c.octaveOf}:{}), ...(c.pitchMetric ? {pitchMetric:c.pitchMetric}:{}), ...(c.defaultValue !== undefined ? { defaultValue:c.defaultValue } : {}), ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: validatePitchSettings(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
+    if (c.pitchMetric !== undefined && (c.pitchMetric!=='note' || c.type!=='binary' || c.evaluator?.id !== 'pitch')) fail('Note checks require pitch analysis.');
+    return { ...(c.octaveOf ? {octaveOf:c.octaveOf}:{}), ...(c.pitchMetric ? {pitchMetric:c.pitchMetric}:{}), ...(c.defaultValue !== undefined ? { defaultValue:c.defaultValue } : {}), ...(c.failOverallOnFail !== undefined ? { failOverallOnFail: c.failOverallOnFail } : {}), ...(c.evaluator ? { evaluator: c.evaluator.id === 'pitch' ? validatePitchSettings(c.evaluator) : validateToolEvaluator(c.evaluator) } : {}), id: c.id, name: c.name.trim(), type: c.type, expected: c.expected || '', guidance: c.guidance || '' };
   });
 }
 export function snapshotCriteria(criteria, draft) {
@@ -111,7 +112,7 @@ export function generationNotes(job) {
   const notes = job.overallReviewSource === 'checklist' && job.overallReviewReason ? [`Overall review failed automatically: ${job.overallReviewReason}`] : [];
   for (const [id, review] of Object.entries(job.reviews || {})) if (review.comment) notes.push(`${criteriaFor(job).find(c => c.id === id)?.name || id}: ${review.comment}`);
   for (const run of job.pitchAnalyses || []) {
-    notes.push(pitchAnalysisSummary(run));
+    notes.push(run.evaluator && run.evaluator !== 'pitch' ? `${run.toolName || 'Tool analysis'} · ${run.createdAt} · ${run.status}\n${run.summary || run.error || ''}` : pitchAnalysisSummary(run));
   }
   for (const [id, error] of Object.entries(job.pitchSetupErrors || {})) notes.push(`Pitch setup (${id}): ${error}`);
   return notes;

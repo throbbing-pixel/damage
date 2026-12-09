@@ -1586,9 +1586,32 @@ async function start() {
     } catch (error) { $('app-tools-list').textContent = 'Could not check tools: ' + error.message; }
     finally { $('refresh-app-tools').disabled = false; }
   };
+  let editingToolId = null;
+  const showToolKind = () => { $('tool-python-fields').hidden = $('tool-kind').value !== 'python'; $('tool-http-fields').hidden = $('tool-kind').value !== 'http'; };
+  const openToolEditor = async id => {
+    const tool = id ? await api('/api/tools/' + id) : null; editingToolId = id || null;
+    $('tool-editor-form').reset(); $('tool-editor-heading').textContent = tool ? 'Edit tool' : 'Add tool';
+    $('tool-name').value = tool?.name || ''; $('tool-description').value = tool?.description || ''; $('tool-kind').value = tool?.kind || 'python';
+    $('tool-script').value = tool?.script || ''; $('tool-url').value = tool?.url || ''; $('tool-token').value = '';
+    $('tool-default-inputs').value = JSON.stringify(tool?.settings || {},null,2); $('tool-enabled').checked = tool?.enabled !== false;
+    $('tool-editor-error').textContent = ''; showToolKind(); $('tool-editor-dialog').showModal();
+  };
+  $('add-app-tool').onclick = safe(() => openToolEditor()); $('tool-kind').onchange = showToolKind;
+  $('tool-file').onchange = safe(async () => { const file = $('tool-file').files[0]; if (!file) return; if (file.size > 128*1024) throw Error('Choose a Python script up to 128 KB.'); $('tool-script').value = await file.text(); });
+  $('tool-editor-form').onsubmit = async event => {
+    event.preventDefault(); $('save-app-tool').disabled = true; $('tool-editor-error').textContent = '';
+    try {
+      const input = {name:$('tool-name').value,description:$('tool-description').value,kind:$('tool-kind').value,script:$('tool-script').value,url:$('tool-url').value,settings:JSON.parse($('tool-default-inputs').value),enabled:$('tool-enabled').checked,trusted:$('tool-trusted').checked};
+      if ($('tool-token').value || !editingToolId) input.token = $('tool-token').value;
+      await api('/api/tools' + (editingToolId ? '/' + editingToolId : ''),editingToolId ? 'PATCH' : 'POST',input);
+      $('tool-editor-dialog').close(); await refreshAppTools(); toast('Tool saved. Configure it on a checklist item to run it.');
+    } catch(error) { $('tool-editor-error').textContent = error.message; }
+    finally { $('save-app-tool').disabled = false; }
+  };
   $('open-app-settings').onclick = () => { $('app-settings-dialog').showModal(); void refreshAppTools(); };
   $('refresh-app-tools').onclick = refreshAppTools;
   $('app-tools-list').onclick = safe(async event => {
+    const edit = event.target.closest('[data-edit-tool]'); if (edit) { await openToolEditor(edit.dataset.editTool); return; }
     if (!event.target.closest('[data-configure-tool]') || !project) return;
     await reviewUI.editChecklist();
     $('app-settings-dialog').close();
