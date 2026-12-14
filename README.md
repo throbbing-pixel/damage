@@ -116,3 +116,11 @@ Agents can inspect projects and exact template versions, import local media, pre
 Imported media remains in each project's existing asset folders. Generated videos are stored in `data/projects/<project-id>/generations/` and appear in Generations, not the asset library or element asset picker. Starting the local server moves older generated files into this folder without changing asset IDs or take references. Before moving anything, it preserves the original metadata as `project.before-generation-storage.json` in the project folder; the migration is repeatable.
 
 The asset grid initially shows 48 items, with **Show more assets** for the rest. Images load lazily; videos use a lightweight icon and load in the selected preview when clicked. Unchanged refreshes preserve the existing asset grid instead of rebuilding its media nodes.
+
+### Recording stops
+
+Choose **Recording stops → Add stop** from a project, or **+ Stop** inside the checklist or Prompt Leaderboard. Add a title, searchable tags, findings and a talking point. For a still, use **Capture tab** and select the DAMAGE tab, or paste a screenshot into the form. Review the preview for private information before saving. The browser stops sharing after capture. Stills are stored locally as JPEGs.
+
+**Return to view** navigates to the current prompt, take, tab and leaderboard selection. It never rolls back a draft or changes a review. Rankings and checklist settings are live. Use **Saved evidence** for the earlier summary and optional screenshot. Save checklist edits separately before navigating away. Mark each shot recorded when done. **Export log** downloads chronological Markdown with identifiers and screenshot filenames. Images remain in the project folder beside recording-stops.json, separate from project.json.
+
+A **Decision** stop pauses new submissions, final renders and manual and automatic retries in this project once saved. Already submitted batches continue. Resolve every outstanding decision to release the hold. Previously scheduled retries may then resume. Recording stops alone do not pause generation.

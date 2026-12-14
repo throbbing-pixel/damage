@@ -133,12 +133,14 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
       $('leaderboard-ranking').querySelector('[aria-pressed="true"]').scrollIntoView({block:'nearest'});
     }
   }
-  $('open-pitch-leaderboard').onclick=()=>{
+  function open(state) {
     const project=getProject();if(!project)return;
     try { $('leaderboard-all-active').checked = localStorage.getItem(`damage-leaderboard-scope:${project.id}`) !== 'current'; } catch { $('leaderboard-all-active').checked = true; }
+    if (state) $('leaderboard-all-active').checked = state.allActive;
     criteria=leaderboardCriteria(project);
     let saved;
     try { saved=JSON.parse(localStorage.getItem(storageKey())); } catch {}
+    if (state) saved = state.checks;
     selections=Array.isArray(saved)?saved.filter(s=>criteria.some(c=>c.id===s.id)).map(s=>({id:s.id,minScore:Math.max(1,Math.min(5,Number(s.minScore)||4))})):criteria.filter(c=>c.evaluator||c.octaveOf).map(c=>({id:c.id,minScore:4}));
     if (!saved && !selections.length) selections=criteria.filter(c=>c.type==='binary').map(c=>({id:c.id,minScore:4}));
     $('leaderboard-criteria').innerHTML=criteria.length?criteria.map(c=>{
@@ -152,6 +154,7 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
     $('pitch-leaderboard-dialog').showModal();
     $('pitch-leaderboard-dialog').querySelector('.dialog-panel-body').scrollTop = 0;
   };
+  $('open-pitch-leaderboard').onclick = () => open();
   $('leaderboard-all-active').onchange=()=>{
     try { localStorage.setItem(`damage-leaderboard-scope:${getProject().id}`,$('leaderboard-all-active').checked ? 'all-active' : 'current'); } catch {}
     renderRanking();
@@ -164,4 +167,33 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
   $('leaderboard-ranking').onclick=e=>{const button=e.target.closest('[data-leaderboard-group]');if(button)inspectGroup(Number(button.dataset.leaderboardGroup));};
   $('leaderboard-singers').onclick=e=>{const button=e.target.closest('[data-leaderboard-take]');if(button){showPanel('leaderboard-record');$('leaderboard-take').value=button.dataset.leaderboardTake;inspectTake(button.dataset.leaderboardTake);$('leaderboard-take').focus();}};
   $('leaderboard-take').onchange=()=>inspectTake($('leaderboard-take').value);
+  return {
+    snapshot() {
+      if (!$('pitch-leaderboard-dialog').open) return null;
+      return {
+        allActive: $('leaderboard-all-active').checked, checks: structuredClone(selections),
+        summary: $('leaderboard-check-summary').textContent,
+        take: groups.length ? $('leaderboard-take').value : '',
+        details: !$('leaderboard-record').hidden, filters: $('leaderboard-filters').open,
+        help: $('leaderboard-help').open, scroll: $('leaderboard-inspection').scrollTop,
+        ranking: $('leaderboard-ranking').scrollTop,
+        results: groups.length ? $('leaderboard-overview').innerText.slice(0, 4000) : ''
+      };
+    },
+    restore(state) {
+      open(state);
+      $('leaderboard-filters').open = state.filters;
+      $('leaderboard-help').open = state.help;
+      const index = groups.findIndex(g => g.jobs.some(j => j.id === state.take));
+      if (index >= 0) {
+        inspectGroup(index);
+        $('leaderboard-take').value = state.take;
+        inspectTake(state.take);
+        if (state.details) showPanel('leaderboard-record');
+        $('leaderboard-inspection').scrollTop = state.scroll;
+        $('leaderboard-ranking').scrollTop = state.ranking;
+      }
+      return (!state.take || index >= 0) && selections.length === state.checks.length;
+    }
+  };
 }

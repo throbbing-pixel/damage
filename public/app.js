@@ -1,3 +1,4 @@
+import { setupStops } from '/recording-stops.mjs';
 import { variableTooltip } from '/variables.mjs';
 import { seedInput, seedSequence, recordedSeed } from '/generation-seed.mjs';
 import { selectionActions, setupSelectionUI } from '/selection-ui.mjs';
@@ -930,6 +931,7 @@ function inspectGeneration(job) {
   $('take-details-dialog').showModal();
 }
 function renderAll() { renderSidebar(); renderAssets(); renderPreview(); renderJobs(); renderGenerate(); renderDraftList(); renderReferences(); renderElementLibrary(); }
+let refreshStops;
 async function selectProject(id) {
   if (project) await persistDraft();
   const nextProject = await api(projectUrl('', id)); nextProject.draft = notebookDraft(nextProject.draft); elementEditorOpen = false; $('element-editor').hidden = true; selectedLibraryElements = []; selectedHumanAsset = null; libraryAssets = []; humanError = ''; humanLoading = false; project = nextProject; project.prompts ||= []; selected = null; activeTag = ''; folder = 'elements'; $('search').value = '';
@@ -946,6 +948,7 @@ async function selectProject(id) {
   activeDraft = activeRecords.find(d => d.id === draftStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
+  refreshStops(id);
   localStorage.setItem('damage-project', id); activateDraft(activeDraft, lastPromptWorkspace); renderAll(); void loadHumanTray();
 }
 function openProjectDialog() { $('project-dialog-title').textContent = 'New project'; $('new-project-name').value = ''; $('project-dialog').showModal(); $('new-project-name').focus(); }
@@ -1573,7 +1576,55 @@ function finderTarget(node) {
 }
 async function start() {
   await draftStorage.init();
-  setupPitchLeaderboard(() => project, () => activeDraft?.promptId || project?.draft?.promptId);
+  const board = setupPitchLeaderboard(() => project, () => activeDraft?.promptId || project?.draft?.promptId);
+  refreshStops = setupStops({
+    api, getProject: () => project, toast,
+    snapshot() {
+      const job = workspaceMode === 'generations' && project.jobs.find(j => j.id === selectedJob);
+      const ranking = board.snapshot();
+      const shown = project.jobs.find(j => j.id === ranking?.take) || job;
+      const checklist = $('review-checklist-dialog').open;
+      return {
+        mode:workspaceMode, promptId:activeDraft?.promptId, prompt:shown?.draft.title || $('shot-title').value,
+        jobId:job?.id, seed:shown?.draft.seed, board:ranking, checklist, tab:takeDetailsTab,
+        time:$('generation-video').querySelector('video')?.currentTime,
+        checklistScroll:$('review-checklist-dialog').querySelector('.dialog-panel-body').scrollTop,
+        reviewScroll:$('generation-review-panel').scrollTop, composerScroll:$('prompt-scroll-area').scrollTop,
+        evidence: (checklist ? project.reviewCriteria?.map(c => [c.name,c.expected,c.guidance].filter(Boolean).join(' · ')).join('\n') || 'Project defaults' : ranking ? $('leaderboard-project').innerText :
+          job ? $('generation-review').innerText : workspaceMode === 'composer' ?
+          readDraft().sections.map(s => s.title + '\n' + s.text).join('\n') : $('search').value).slice(0,16000)
+      };
+    },
+    async restore(v) {
+      if (v.promptId && !project.prompts.some(p => p.id === v.promptId && isActivePrompt(p)))
+        throw Error('This prompt is inactive or missing. Its saved evidence is still in Recording stops.');
+      if (v.jobId && !project.jobs.some(j => j.id === v.jobId))
+        throw Error('This take is no longer available. See the saved evidence in Recording stops.');
+      $('pitch-leaderboard-dialog').close();
+      if (v.promptId && activeDraft?.promptId !== v.promptId) await selectPrompt(v.promptId);
+      if (v.jobId) {
+        if (!currentPromptJobs().some(j => j.id === v.jobId)) throw Error('Take unavailable for this prompt.');
+        reviewUI.flush();
+        selectedJob = v.jobId;
+      }
+      showWorkspace(v.mode);
+      if (v.mode === 'composer') $('prompt-scroll-area').scrollTop = v.composerScroll;
+      if (v.mode === 'assets') { $('search').value = v.evidence; renderAssets(); }
+      if (v.mode === 'generations') {
+        showTakeDetailsTab(v.tab);
+        $('generation-review-panel').scrollTop = v.reviewScroll;
+        const video = $('generation-video').querySelector('video');
+        if (video && v.time != null) { video.pause(); video.currentTime = v.time; }
+      }
+      if (v.board && !board.restore(v.board)) {
+        $('leaderboard-project').textContent += ' · Saved take or checks unavailable. Showing current results.';
+      }
+      if (v.checklist) {
+        await reviewUI.editChecklist();
+        $('review-checklist-dialog').querySelector('.dialog-panel-body').scrollTop = v.checklistScroll;
+      }
+    }
+  });
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   const refreshAppTools = async () => {
     const owner = project?.id;

@@ -1,5 +1,6 @@
 import { CustomTools } from './lib/custom-tools.mjs';
 import { createPromptGroup, updatePromptGroup } from './lib/prompt-groups.mjs';
+import { readStops, saveStop, onHold } from './lib/recording-stops.mjs';
 import { generationSeeds, retrySeed, seededPayload } from './lib/generation-seeds.mjs';
 import { takeInspectionState } from './public/generations.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
@@ -328,6 +329,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
             await mutatePitch(async()=>{
               const latest=await store.get(snapshot.id),job=latest.jobs.find(j=>j.id===original.id);
               if(!job||job.status!=='failed'||job.assetId||job.retryJobId||job.autoRetryError||(job.retryAttempt||0)>=job.retryPolicy.maxRetries||latest.jobs.some(j=>j.retryOfJobId===job.id))return;
+              if (onHold(await readStops(store.dir(latest.id)))) return;
               if(!job.nextRetryAt){job.nextRetryAt=new Date(Date.now()+Math.min(60000,retryDelayMs*2**(job.retryAttempt||0))).toISOString();await store.save(latest);}
               if(Date.now()<Date.parse(job.nextRetryAt))return;
               try {await createGenerationRetry(latest,job,true);} catch(error) {job.autoRetryError=error.message;await store.save(latest);}
@@ -582,6 +584,24 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     if (parts[0] === 'api' && parts[1] === 'projects' && parts[2]) {
       const project = await store.get(parts[2]);
+      if (parts[3] === 'recording-stops') {
+        const dir = store.dir(project.id);
+        if (req.method === 'GET') {
+          const stops = await readStops(dir);
+          if (parts.length === 4) return json(res, stops);
+          const stop = stops.find(s => s.id === parts[4]);
+          assert(stop?.image, 'Screenshot not found.', 404);
+          return serveFile(req, res, path.join(dir, stop.id + '.jpg'), 'image/jpeg');
+        }
+        if ((parts.length === 4 && req.method === 'POST') || (parts.length === 5 && req.method === 'PATCH')) {
+          return json(res, await saveStop(dir, project, await jsonBody(req), parts[4]));
+        }
+      }
+      const submission = parts[3] === 'job-batches' || (parts[3] === 'jobs' &&
+        (parts.length === 4 || ['retry','finalize'].includes(parts[5])));
+      if (req.method === 'POST' && submission) {
+        assert(!onHold(await readStops(store.dir(project.id))), 'Project paused. Resolve the decision in Recording stops first.', 409);
+      }
       if (parts.length === 3 && req.method === 'GET') return json(res, project);
       if (parts.length === 3 && req.method === 'PATCH') {
         const patch = await jsonBody(req);
@@ -962,7 +982,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

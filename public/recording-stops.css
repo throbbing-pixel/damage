@@ -1,0 +1,22 @@
+#stops {width:min(680px,94vw);max-width:94vw}
+#stops [hidden] {display:none}
+#stops .dialog-panel-header>div {flex:1;min-width:0}
+#stops small,#stops-context,#stops-capture,#stops summary {color:var(--studio-text-secondary);font-size:12px}
+#stops h3 {margin:7px 0;white-space:pre-wrap}
+#stops .dialog-panel-body {overflow:auto;padding:20px 24px}
+#stops article {padding:20px 0;border-bottom:1px solid var(--studio-border);overflow-wrap:anywhere}
+#stops article:last-child {border:0}
+#stops article p,#stops blockquote {white-space:pre-wrap;line-height:1.5;margin:12px 0}
+#stops blockquote {border-left:2px solid var(--studio-accent);padding-left:12px;color:var(--studio-selection-text)}
+#stops article>div,#stops .stops-row {display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;justify-content:flex-end}
+#stops label {display:flex;flex-direction:column;gap:6px;flex:1;margin:0}
+#stops form {display:grid;gap:14px}
+#stops input,#stops textarea,#stops select {width:100%;box-sizing:border-box}
+#stops img {width:100%;border-radius:6px;margin:10px 0}
+#stops-error {color:var(--studio-danger);position:sticky;top:0;background:var(--studio-panel)}
+#stops-error:empty {display:none}
+#stops-warning,#recording-log.paused {color:var(--studio-warning)}
+#stops summary {cursor:pointer}
+#stops details p {font-size:12px}
+#recording-log,[data-record-stop] {white-space:nowrap}
+@media(max-width:850px){.header-actions .local-label{display:none}}
