@@ -100,3 +100,13 @@ test('selected automatic criterion uses newest matching evidence and manual over
  assert.equal(checklistOutcome(j,[{id:'pitch'}]),'pass');j.reviews={pitch:{value:'fail'}};
  assert.equal(checklistOutcome(j,[{id:'pitch'}]),'fail');
 });
+
+test('leaderboard scope compares all active prompts or only the selected prompt without changing history',async()=>{
+ const {leaderboardScope}=await import('../public/pitch-leaderboard.mjs');
+ const project={prompts:[...prompts.slice(0,2),{id:'archived',name:'Archived',archivedAt:'now'},{id:'deleted',name:'Deleted',deletedAt:'now'}],jobs:[take('s0','pass'),take('s1','fail'),take('archived','pass'),take('deleted','pass')]};
+ const before=structuredClone(project),all=leaderboardScope(project),current=leaderboardScope(project,{allActive:false,promptId:'s0'});
+ assert.equal(all.prompts.length,2);assert.equal(all.jobs.length,2);assert.equal(pitchLeaderboard(all)[0].total,2);
+ assert.equal(current.prompts.length,1);assert.equal(current.jobs.length,1);assert.equal(pitchLeaderboard(current)[0].score,100);
+ assert.equal(leaderboardScope(project,{allActive:false,promptId:'archived'}).jobs.length,0);
+ assert.equal(leaderboardScope(project,{allActive:false}).jobs.length,0);assert.deepEqual(project,before);
+});

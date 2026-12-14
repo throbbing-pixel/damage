@@ -1,8 +1,8 @@
-import { pitchLeaderboard, checklistOutcome, leaderboardCriteria } from './pitch-leaderboard.mjs';
+import { pitchLeaderboard, checklistOutcome, leaderboardCriteria, leaderboardScope } from './pitch-leaderboard.mjs';
 import { generationPrompt, promptTakeRevisions } from './generations.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
-export function setupPitchLeaderboard(getProject) {
+export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
   let groups=[],selected=0,revisions=new Map(), selections=[], criteria=[];
   const label=g=>`${g.version ? 'v'+g.version : 'Untemplated'} · variant ${g.variant}`;
   function inspectTake(id) {
@@ -32,15 +32,17 @@ export function setupPitchLeaderboard(getProject) {
   const storageKey=()=>`damage-leaderboard-checks:${getProject().id}`;
   function renderRanking() {
     const project=getProject(), previousKey=groups[selected]?.key;
-    groups=pitchLeaderboard(project,selections);revisions=promptTakeRevisions(project.jobs || []);
-    $('leaderboard-project').textContent=`${project.name} · Active prompts only · ${selections.length} selected checks`;
+    const scoped = leaderboardScope(project,{allActive:$('leaderboard-all-active').checked,promptId:getPromptId()});
+    groups=pitchLeaderboard(scoped,selections);revisions=promptTakeRevisions(project.jobs || []);
+    $('leaderboard-project').textContent=`${project.name} · ${$('leaderboard-all-active').checked ? 'All active prompts (' + scoped.prompts.length + ')' : 'Current prompt: ' + (scoped.prompts[0]?.name || 'No active prompt selected')} · ${selections.length} selected checks`;
     $('leaderboard-selection-message').textContent=selections.length?'Pass requires every selected item. Unreviewed or missing results remain pending. Recorded defaults and manual overrides count as they do in the checklist.':'Select at least one checklist item to evaluate.';
-    $('leaderboard-ranking').innerHTML=groups.length?`<table><thead><tr><th>Version</th><th>Score / 100</th><th>First take</th><th>Within 3</th><th>Eventually passed</th><th>Tested</th><th>Requests / errors</th></tr></thead><tbody>${groups.map((g,i)=>`<tr><td><button type="button" data-leaderboard-group="${i}" aria-pressed="false">${esc(label(g))}${g.provisional?' · provisional':''}</button></td><td>${g.score===null?'Pending':g.score.toFixed(1)}</td><td>${g.firstTry}/${g.scored}</td><td>${g.withinThree}/${g.scored}</td><td>${g.eventual}/${g.tested}</td><td>${g.tested}/${g.total}</td><td>${g.jobs.length} / ${g.errors}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">No takes for the active prompts yet.</p>';
+    $('leaderboard-ranking').innerHTML=groups.length?`<table><thead><tr><th>Version</th><th>Score / 100</th><th>First take</th><th>Within 3</th><th>Eventually passed</th><th>Tested</th><th>Requests / errors</th></tr></thead><tbody>${groups.map((g,i)=>`<tr><td><button type="button" data-leaderboard-group="${i}" aria-pressed="false">${esc(label(g))}${g.provisional?' · provisional':''}</button></td><td>${g.score===null?'Pending':g.score.toFixed(1)}</td><td>${g.firstTry}/${g.scored}</td><td>${g.withinThree}/${g.scored}</td><td>${g.eventual}/${g.tested}</td><td>${g.tested}/${g.total}</td><td>${g.jobs.length} / ${g.errors}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">No takes for the selected scope yet.</p>';
     $('leaderboard-inspection').hidden=!groups.length;
     if(groups.length)inspectGroup(Math.max(0,groups.findIndex(g=>g.key===previousKey)));
   }
   $('open-pitch-leaderboard').onclick=()=>{
     const project=getProject();if(!project)return;
+    try { $('leaderboard-all-active').checked = localStorage.getItem(`damage-leaderboard-scope:${project.id}`) !== 'current'; } catch { $('leaderboard-all-active').checked = true; }
     criteria=leaderboardCriteria(project);
     let saved;
     try { saved=JSON.parse(localStorage.getItem(storageKey())); } catch {}
@@ -52,6 +54,10 @@ export function setupPitchLeaderboard(getProject) {
     }).join(''):'<p class="hint">No checklist items yet. Configure the generation checklist to add them.</p>';
     renderRanking();
     $('pitch-leaderboard-dialog').showModal();
+  };
+  $('leaderboard-all-active').onchange=()=>{
+    try { localStorage.setItem(`damage-leaderboard-scope:${getProject().id}`,$('leaderboard-all-active').checked ? 'all-active' : 'current'); } catch {}
+    renderRanking();
   };
   $('leaderboard-criteria').onchange=()=>{
     selections=[...$('leaderboard-criteria').querySelectorAll('[data-leaderboard-criterion]:checked')].map(el=>({id:el.dataset.leaderboardCriterion,minScore:Number([...$('leaderboard-criteria').querySelectorAll('[data-leaderboard-threshold]')].find(s=>s.dataset.leaderboardThreshold===el.dataset.leaderboardCriterion)?.value || 4)}));

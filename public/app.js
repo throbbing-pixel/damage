@@ -1573,7 +1573,7 @@ function finderTarget(node) {
 }
 async function start() {
   await draftStorage.init();
-  setupPitchLeaderboard(() => project);
+  setupPitchLeaderboard(() => project, () => activeDraft?.promptId || project?.draft?.promptId);
   setupAssetContextMenu({ resolveTarget: finderTarget, api, toast });
   const refreshAppTools = async () => {
     const owner = project?.id;

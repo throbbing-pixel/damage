@@ -281,3 +281,5 @@ Turning groups on/off never submits generations or rewrites drafts, templates, a
 ## Custom analysis tools
 
 App settings → Tools → Add tool registers Python or HTTP checklist tools. See [CHECKLIST_EVALUATORS.md](CHECKLIST_EVALUATORS.md#registering-your-own-tool) for the protocol and APIs. Preserve existing criteria/results. Registration does not authorize running unrelated scripts or sending media to an unapproved destination.
+
+The Prompt Leaderboard includes an **All active prompts** scope checkbox, enabled by default. Unchecking scopes ranking to the selected active prompt. The choice persists per project in the browser. Both scopes exclude archived/deleted prompts and retain the existing wording/settings variant grouping and selected-check scoring.

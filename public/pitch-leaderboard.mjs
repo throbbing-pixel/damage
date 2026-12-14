@@ -35,6 +35,10 @@ export function leaderboardCriteria(project) {
   }
   return [...byId.values()];
 }
+export function leaderboardScope(project, { allActive = true, promptId = null } = {}) {
+  const prompts = (project.prompts || []).filter(p => !p.deletedAt && !p.archivedAt && (allActive || p.id === promptId));
+  return { ...project, prompts, jobs: jobsForActivePrompts(project.jobs || [], prompts) };
+}
 export function pitchLeaderboard(project, selections) {
   const outcome=job=>selections===undefined?pitchOutcome(job):checklistOutcome(job,selections);
   const active = (project.prompts || []).filter(p=>!p.deletedAt&&!p.archivedAt);
