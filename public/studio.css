@@ -602,27 +602,124 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 
 #generation-preview-content pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;margin:12px 0;padding:12px;background:var(--studio-media);border:1px solid var(--studio-border)}
 
-#pitch-leaderboard-dialog{width:min(1180px,96vw);max-width:96vw}
-#leaderboard-ranking{overflow-x:auto;margin:16px 0 24px}
-#pitch-leaderboard-dialog table{width:100%;border-collapse:collapse;font-size:11px}
-#pitch-leaderboard-dialog th,#pitch-leaderboard-dialog td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--studio-border)}
-#pitch-leaderboard-dialog th{color:var(--muted);white-space:nowrap}
-#leaderboard-ranking button[aria-pressed="true"]{background:var(--studio-surface-hover);color:var(--studio-accent)}
-#leaderboard-inspection{border-top:1px solid var(--studio-border);padding-top:16px}
-#leaderboard-compiled-prompt{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:var(--studio-media);font:inherit;line-height:1.7}
-#leaderboard-variables dl>div{display:grid;grid-template-columns:minmax(120px,1fr) 3fr;gap:16px;padding:8px 0;border-bottom:1px solid var(--studio-border)}
-#leaderboard-variables dt{color:var(--studio-reference-element)}
-#leaderboard-variables dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-#leaderboard-ranking{max-height:30vh;overflow:auto}
-#leaderboard-ranking thead{position:sticky;top:0;background:var(--studio-surface);z-index:1}
-
-#leaderboard-singers{overflow-x:auto;margin:16px 0 24px}
-#leaderboard-singers td{vertical-align:top}
-.leaderboard-prompt-variables td{background:var(--studio-media);padding:12px 16px!important}
-.leaderboard-variable-set{padding:0 0 12px}
-.leaderboard-variable-set dl>div{display:grid;grid-template-columns:minmax(120px,1fr) 4fr;gap:16px;padding:6px 0}
-.leaderboard-variable-set dt{color:var(--studio-reference-element)}
-.leaderboard-variable-set dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+/* Prompt Leaderboard */
+#pitch-leaderboard-dialog {
+  width:min(1220px,96vw); max-width:96vw; height:min(88dvh,870px);
+  font-variant-numeric:tabular-nums;
+}
+#pitch-leaderboard-dialog .dialog-panel-body { display:flex; flex-direction:column; padding:0; scrollbar-gutter:auto; }
+#pitch-leaderboard-dialog .dialog-panel-header { padding:16px 22px; }
+.leaderboard-heading { min-width:0; flex:1; }
+#leaderboard-project, #leaderboard-check-summary, .leaderboard-name small {
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px;
+}
+#leaderboard-project { margin-top:3px; }
+#pitch-leaderboard-dialog label { margin:0; color:var(--text); }
+#pitch-leaderboard-dialog .leaderboard-scope, .leaderboard-check label { flex-direction:row; align-items:center; }
+#pitch-leaderboard-dialog input[type="checkbox"] { width:auto; margin:0; accent-color:var(--mint); }
+#pitch-leaderboard-dialog summary { cursor:pointer; color:var(--muted); font-size:12px; }
+#pitch-leaderboard-dialog summary:hover { color:var(--text); }
+.leaderboard-tools {
+  flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:20px;
+  padding:11px 22px; border-bottom:1px solid var(--line); background:var(--studio-workspace);
+}
+.leaderboard-tools details { display:contents; }
+.leaderboard-tools summary { grid-row:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#leaderboard-help summary { grid-column:2; }
+#leaderboard-check-summary { margin-left:10px; color:var(--text); }
+.leaderboard-tools p, #leaderboard-criteria { grid-column:1/-1; margin:10px 0 0; }
+#leaderboard-criteria { display:flex; flex-wrap:wrap; gap:10px 24px; max-height:22dvh; overflow:auto; }
+.leaderboard-check { display:flex; align-items:center; gap:12px; }
+.leaderboard-check select { width:auto; padding:4px 8px; }
+#leaderboard-empty { margin:auto; color:var(--muted); }
+#leaderboard-dashboard { flex:1; display:grid; grid-template-columns:43% minmax(0,1fr); min-height:340px; }
+.leaderboard-comparison { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--studio-canvas); border-right:1px solid var(--line); }
+#leaderboard-ranking, #leaderboard-inspection { overflow:auto; min-height:0; overscroll-behavior:contain; }
+.leaderboard-columns, #leaderboard-ranking button {
+  display:grid; grid-template-columns:22px 110px minmax(45px,1fr) 48px 48px; gap:9px; align-items:center;
+  width:100%; text-align:right; padding:12px 17px; font-size:12px;
+}
+.leaderboard-columns { color:var(--muted); border-bottom:1px solid var(--line); }
+.leaderboard-columns strong { grid-column:1/3; text-align:left; color:var(--text); font-size:13px; }
+.leaderboard-columns span:first-of-type { grid-column:3/5; }
+#leaderboard-ranking { scroll-padding-top:38px; }
+#leaderboard-ranking h4 { position:sticky; top:0; z-index:1; background:var(--studio-canvas); margin:0; padding:15px 18px 7px; color:var(--muted); font-size:10px; font-weight:600; letter-spacing:.11em; text-transform:uppercase; }
+#leaderboard-ranking button { background:transparent; border:0; border-bottom:1px solid var(--panel); border-radius:0; }
+#leaderboard-ranking button:hover { background:var(--studio-surface); }
+#leaderboard-ranking button:focus-visible { outline-offset:-2px; }
+#leaderboard-ranking button[aria-pressed=true] { background:var(--studio-selection); box-shadow:inset 3px 0 var(--mint); }
+#leaderboard-ranking button[aria-pressed=true] strong { color:var(--mint); }
+.leaderboard-name, .leaderboard-position { text-align:left; }
+.leaderboard-name { font-weight:550; min-width:0; }
+.leaderboard-name small { display:block; font-size:10px; font-weight:400; }
+.leaderboard-position, .leaderboard-tested, #leaderboard-ranking .pending { color:var(--muted); }
+#leaderboard-ranking .pending { font-size:11px; font-weight:400; }
+#pitch-leaderboard-dialog progress, .leaderboard-no-data {
+  --bar-color:var(--studio-info); appearance:none; border:0; display:block; width:100%; height:8px;
+  background:var(--studio-surface-hover); border-radius:3px; overflow:hidden;
+}
+#pitch-leaderboard-dialog .leaderboard-no-data { background:transparent; }
+#pitch-leaderboard-dialog progress::-webkit-progress-bar { background:transparent; }
+#pitch-leaderboard-dialog progress::-webkit-progress-value { background:var(--bar-color); border-radius:3px; }
+#pitch-leaderboard-dialog progress::-moz-progress-bar { background:var(--bar-color); border-radius:3px; }
+#leaderboard-ranking button[aria-pressed=true] progress { --bar-color:var(--mint); }
+#leaderboard-inspection { padding:21px 24px; }
+.leaderboard-identity, .leaderboard-variable-heading, #pitch-leaderboard-dialog .dialog-panel-footer {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+.leaderboard-status { color:var(--mint); font-weight:550; font-size:12px; }
+#leaderboard-version-title { margin:3px 0; font-size:18px; line-height:1.3; overflow-wrap:anywhere; letter-spacing:-.015em; }
+.leaderboard-score { flex:none; font-size:28px; font-weight:550; letter-spacing:-.03em; }
+.leaderboard-score small { font-size:13px; color:var(--muted); letter-spacing:0; font-weight:400; }
+.leaderboard-sample { margin:2px 0 18px; font-size:12px; color:var(--muted); }
+.leaderboard-metric { display:grid; grid-template-columns:133px 1fr 45px; align-items:center; gap:10px; padding:4px 0; font-size:12px; }
+.leaderboard-metric strong { text-align:right; }
+#leaderboard-overview progress { --bar-color:var(--studio-success); height:10px; }
+.leaderboard-switch { display:flex; gap:22px; border-bottom:1px solid var(--line); margin-top:15px; }
+.leaderboard-switch button { background:transparent; color:var(--muted); padding:10px 0; border:0; border-radius:0; font-size:13px; }
+.leaderboard-switch button[aria-pressed=true] { color:var(--text); box-shadow:inset 0 -2px var(--mint); }
+.leaderboard-switch button:hover { color:var(--text); }
+#leaderboard-singers { overflow:auto; }
+.leaderboard-results-heading, .leaderboard-result summary {
+  display:grid; grid-template-columns:minmax(105px,1fr) 68px 38px 33px 58px 44px; gap:8px;
+  text-align:right; align-items:center; min-width:398px; padding:10px 3px; border-bottom:1px solid var(--line);
+}
+.leaderboard-results-heading { color:var(--muted); font-size:11px; }
+.leaderboard-result summary::-webkit-details-marker { display:none; }
+.leaderboard-result summary:hover, .leaderboard-result[open] summary { background:var(--studio-surface); }
+.leaderboard-results-heading span:first-child, .leaderboard-result summary span:first-child { text-align:left; }
+.leaderboard-result summary span:first-child { display:flex; align-items:center; gap:9px; color:var(--text); overflow-wrap:anywhere; }
+.leaderboard-result summary span:first-child::before { content:""; width:5px; height:5px; flex:none; border:solid var(--muted); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); }
+.leaderboard-result[open] summary span:first-child::before { transform:rotate(135deg); }
+.leaderboard-result .passed { color:var(--studio-success); }
+.leaderboard-result .failed { color:var(--studio-review-failed); }
+.leaderboard-result .errors { color:var(--studio-danger); }
+.leaderboard-variable-set { padding:12px; margin-bottom:10px; background:var(--studio-canvas); }
+.leaderboard-variable-heading { color:var(--muted); font-size:12px; }
+.leaderboard-variable-heading button { font-size:11px; padding:5px 8px; }
+#leaderboard-record { padding-top:16px; }
+#leaderboard-take-info { margin-top:9px; }
+#leaderboard-take { width:100%; min-width:0; text-overflow:ellipsis; }
+#leaderboard-compiled-prompt { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; background:var(--studio-media); font:inherit; line-height:1.7; }
+#leaderboard-inspection dl>div { display:grid; grid-template-columns:1fr 3fr; gap:16px; padding:7px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; font-size:12px; }
+#leaderboard-inspection dt { color:var(--studio-reference-element); }
+#leaderboard-inspection dd { margin:0; white-space:pre-wrap; }
+#pitch-leaderboard-dialog .dialog-panel-footer { padding:10px 22px; font-size:12px; color:var(--muted); }
+@media (max-width:960px) {
+  #leaderboard-dashboard { display:block; min-height:auto; }
+  .leaderboard-comparison { border:0; border-bottom:1px solid var(--line); }
+  #leaderboard-ranking { max-height:30dvh; }
+  #leaderboard-inspection { overflow:visible; }
+}
+@media (max-width:560px) {
+  #pitch-leaderboard-dialog .dialog-panel-header { flex-wrap:wrap; gap:8px; padding:12px; }
+  #pitch-leaderboard-dialog .leaderboard-scope { order:3; width:100%; }
+  .leaderboard-tools, #leaderboard-inspection { padding:12px; }
+  .leaderboard-columns, #leaderboard-ranking button { grid-template-columns:17px 94px minmax(15px,1fr) 46px 37px; gap:5px; padding:10px 8px; font-size:11px; }
+  .leaderboard-metric { grid-template-columns:124px 1fr 38px; }
+  .leaderboard-score { font-size:20px; }
+  #leaderboard-version-title { font-size:16px; }
+}
 
 #prompt-context-menu{position:fixed;z-index:2000;min-width:170px;padding:5px;background:var(--studio-surface);border:1px solid var(--studio-border);box-shadow:0 8px 24px #0006}
 #prompt-context-menu button{width:100%;text-align:left;border:0;background:transparent}
@@ -653,13 +750,6 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 .prompt-uninspected-dot{display:block;flex:0 0 5px;width:5px;height:5px;border-radius:50%;background:#eae6de}
 .prompt-uninspected-dot[data-empty]{visibility:hidden}
 
-.leaderboard-checklist{margin-top:16px;border:1px solid var(--studio-border);padding:12px 16px}
-#leaderboard-criteria{display:flex;flex-wrap:wrap;gap:12px 24px}
-.leaderboard-check{display:flex;align-items:center;gap:12px}
-.leaderboard-check label{display:flex;align-items:center;gap:8px;margin:0}
-.leaderboard-check input[type="checkbox"]{width:auto}
-.leaderboard-check select{width:auto;padding:4px 8px}
-#leaderboard-criteria .leaderboard-check label{display:flex;flex-direction:row;align-items:center;gap:8px}
 
 .managed-prompt.is-archived span,.managed-prompt.is-archived small{opacity:.5}
 .managed-prompt.is-archived.selected span,.managed-prompt.is-archived.selected small{opacity:.75}

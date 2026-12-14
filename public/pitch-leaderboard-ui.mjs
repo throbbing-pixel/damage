@@ -2,9 +2,82 @@ import { pitchLeaderboard, checklistOutcome, leaderboardCriteria, leaderboardSco
 import { generationPrompt, promptTakeRevisions } from './generations.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
+
+const label = g => g.version ? `v${g.version} · Variant ${g.variant}` : `Variant ${g.variant}`;
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const scoreText = g => g.score === null ? 'Pending' : Number(g.score.toFixed(1)).toString();
+const bar = (value, max) => max && value !== null
+  ? `<progress aria-hidden="true" value="${value}" max="${max}"></progress>`
+  : '<span class="leaderboard-no-data" aria-hidden="true"></span>';
+
+export function rankingRows(groups) {
+  const multipleTemplates = new Set(groups.map(g => g.name)).size > 1;
+  return groups.map((g, i) => {
+    const heading = i && g.provisional === groups[i-1].provisional ? '' :
+      `<h4>${g.provisional ? 'Provisional' : 'Complete'}</h4>`;
+    return `${heading}<button type="button" data-leaderboard-group="${i}" aria-pressed="false" aria-controls="leaderboard-inspection">
+      <span class="leaderboard-position">${g.score === null ? '–' : i+1}</span>
+      <span class="leaderboard-name">${esc(label(g))}${multipleTemplates ? `<small>${esc(g.name)}</small>` : ''}</span>
+      ${bar(g.score, 100)}
+      <strong class="${g.score === null ? 'pending' : ''}">${scoreText(g)}</strong>
+      <span class="leaderboard-tested">${g.tested}/${g.total}</span>
+    </button>`;
+  }).join('');
+}
+
+export function variantSummary(g) {
+  const metric = (title, value, total) => `<div class="leaderboard-metric">
+    <span>${title}</span>${bar(value, total)}<strong>${total ? value + '/' + total : '—'}</strong>
+  </div>`;
+  return `<div class="leaderboard-identity">
+    <div><div class="leaderboard-status">${esc(label(g))} · ${g.provisional ? 'Provisional' : 'Complete'}</div>
+    <h3 id="leaderboard-version-title">${esc(g.name)}</h3></div>
+    <strong class="leaderboard-score">${scoreText(g)}${g.score === null ? '' : '<small> / 100</small>'}</strong>
+  </div>
+  <div class="leaderboard-sample">${g.scored} of ${count(g.total,'prompt')} scored · ${count(g.jobs.length,'request')} · ${count(g.errors,'error')}</div>
+  ${metric('Passed on first take', g.firstTry, g.scored)}
+  ${metric('Passed within 3 takes', g.withinThree, g.scored)}
+  ${metric('Eventually passed', g.eventual, g.tested)}`;
+}
+
+function variableSets(s) {
+  const ordered = [...s.variableSets].sort((a,b) =>
+    Number(b.takes.some(t=>t.id===s.primaryTakeId)) - Number(a.takes.some(t=>t.id===s.primaryTakeId)));
+  return ordered.map((set,i) => {
+    const title = i ? 'Other recorded variables' : s.successAttempt ? 'First passing take' : 'Latest take';
+    const id = i ? set.takes[0].id : s.primaryTakeId;
+    return `<div class="leaderboard-variable-set">
+      <div class="leaderboard-variable-heading"><span>${title} · ${count(set.takes.length,'take')}</span>
+      <button type="button" data-leaderboard-take="${esc(id)}">Inspect compiled prompt →</button></div>
+      ${set.variables.length ? `<dl>${set.variables.map(v=>`<div><dt>{${esc(v.name)}}</dt><dd>${esc(v.value || '—')}</dd></div>`).join('')}</dl>` : '<p class="hint">No recorded variables.</p>'}
+    </div>`;
+  }).join('');
+}
+
+export function promptResults(g) {
+  return `<div class="leaderboard-results-heading"><span>Prompt</span><span>First pass</span><span>Pass</span><span>Fail</span><span>Pending</span><span>Errors</span></div>` +
+    g.singers.map(s=>`<details class="leaderboard-result">
+      <summary><span>${esc(s.name)}</span><span class="${s.successAttempt ? 'passed' : ''}">${s.successAttempt ? 'Take '+s.successAttempt : '—'}</span>
+      <span class="${s.passes ? 'passed' : ''}">${s.passes}</span><span class="${s.failures ? 'failed' : ''}">${s.failures}</span>
+      <span>${s.pendingCount}</span><span class="${s.errors ? 'errors' : ''}">${s.errors}</span></summary>
+      ${s.failuresBeforeSuccess === null ? '' : `<p class="hint">${count(s.failuresBeforeSuccess,'failure')} before first pass</p>`}
+      ${variableSets(s)}
+    </details>`).join('');
+}
+
 export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
   let groups=[],selected=0,revisions=new Map(), selections=[], criteria=[];
-  const label=g=>`${g.version ? 'v'+g.version : 'Untemplated'} · variant ${g.variant}`;
+  function showPanel(id) {
+    for (const button of document.querySelectorAll('.leaderboard-switch button')) {
+      const panel = $(button.getAttribute('aria-controls'));
+      button.setAttribute('aria-pressed',String(panel.id===id));
+      panel.hidden = panel.id!==id;
+    }
+    $('leaderboard-inspection').scrollTop = 0;
+  }
+  for (const button of document.querySelectorAll('.leaderboard-switch button')) {
+    button.onclick = () => showPanel(button.getAttribute('aria-controls'));
+  }
   function inspectTake(id) {
     const job=groups[selected]?.jobs.find(j=>j.id===id); if(!job)return;
     const prompt=generationPrompt(job.draft), vars=job.draft.variables || [];
@@ -16,12 +89,9 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
   function inspectGroup(index) {
     selected=index;const g=groups[index];if(!g)return;
     document.querySelectorAll('[data-leaderboard-group]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.leaderboardGroup)===index)));
-    $('leaderboard-version-title').textContent=`${g.name} · ${label(g)}`;
-    $('leaderboard-singers').innerHTML=`<table><thead><tr><th>Active prompt</th><th>First pass</th><th>Fails before pass</th><th>Total passes / fails</th><th>Pending / errors</th></tr></thead><tbody>${g.singers.map(s=>{
-      const orderedSets=[...s.variableSets].sort((a,b)=>Number(b.takes.some(t=>t.id===s.primaryTakeId))-Number(a.takes.some(t=>t.id===s.primaryTakeId)));
-      const sets=orderedSets.map((set,i)=>`<div class="leaderboard-variable-set"><p class="hint">${i===0?(s.successAttempt?'Variables from first passing take':'Variables from latest take'):'Other recorded variables'} · ${set.takes.length} take${set.takes.length===1?'':'s'}</p>${set.variables.length?`<dl>${set.variables.map(v=>`<div><dt>{${esc(v.name)}}</dt><dd>${esc(v.value || '—')}</dd></div>`).join('')}</dl>`:'<p class="hint">No recorded variables.</p>'}<button type="button" data-leaderboard-take="${esc(i===0?s.primaryTakeId:set.takes[0].id)}">Inspect compiled prompt</button></div>`);
-      return `<tr><td><strong>${esc(s.name)}</strong></td><td>${s.successAttempt===1?'1st try':s.successAttempt?'Take '+s.successAttempt:'No pass yet'}</td><td>${s.failuresBeforeSuccess??'—'}</td><td>${s.passes} / ${s.failures}</td><td>${s.pendingCount} / ${s.errors}</td></tr><tr class="leaderboard-prompt-variables"><td colspan="5">${sets[0] || ''}${sets.length>1?`<details><summary>Other recorded variable sets (${sets.length-1})</summary>${sets.slice(1).join('')}</details>`:''}</td></tr>`;
-    }).join('')}</tbody></table>`;
+    $('leaderboard-overview').innerHTML = variantSummary(g);
+    $('leaderboard-singers').innerHTML = promptResults(g);
+    showPanel('leaderboard-singers');
     $('leaderboard-take').innerHTML=[...g.jobs].reverse().map(j=>{
       const singer=g.singers.find(s=>s.takes.some(t=>t.id===j.id));
       const note=j.draft.variables?.find(v=>v.name==='note');
@@ -31,14 +101,37 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
   }
   const storageKey=()=>`damage-leaderboard-checks:${getProject().id}`;
   function renderRanking() {
-    const project=getProject(), previousKey=groups[selected]?.key;
-    const scoped = leaderboardScope(project,{allActive:$('leaderboard-all-active').checked,promptId:getPromptId()});
-    groups=pitchLeaderboard(scoped,selections);revisions=promptTakeRevisions(project.jobs || []);
-    $('leaderboard-project').textContent=`${project.name} · ${$('leaderboard-all-active').checked ? 'All active prompts (' + scoped.prompts.length + ')' : 'Current prompt: ' + (scoped.prompts[0]?.name || 'No active prompt selected')} · ${selections.length} selected checks`;
-    $('leaderboard-selection-message').textContent=selections.length?'Pass requires every selected item. Unreviewed or missing results remain pending. Recorded defaults and manual overrides count as they do in the checklist.':'Select at least one checklist item to evaluate.';
-    $('leaderboard-ranking').innerHTML=groups.length?`<table><thead><tr><th>Version</th><th>Score / 100</th><th>First take</th><th>Within 3</th><th>Eventually passed</th><th>Tested</th><th>Requests / errors</th></tr></thead><tbody>${groups.map((g,i)=>`<tr><td><button type="button" data-leaderboard-group="${i}" aria-pressed="false">${esc(label(g))}${g.provisional?' · provisional':''}</button></td><td>${g.score===null?'Pending':g.score.toFixed(1)}</td><td>${g.firstTry}/${g.scored}</td><td>${g.withinThree}/${g.scored}</td><td>${g.eventual}/${g.tested}</td><td>${g.tested}/${g.total}</td><td>${g.jobs.length} / ${g.errors}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">No takes for the selected scope yet.</p>';
-    $('leaderboard-inspection').hidden=!groups.length;
-    if(groups.length)inspectGroup(Math.max(0,groups.findIndex(g=>g.key===previousKey)));
+    const project = getProject(), previousKey = groups[selected]?.key;
+    const allActive = $('leaderboard-all-active').checked;
+    const scoped = leaderboardScope(project, {allActive, promptId:getPromptId()});
+    groups = pitchLeaderboard(scoped, selections);
+    revisions = promptTakeRevisions(project.jobs || []);
+    $('leaderboard-project').textContent = project.name + ' · ' + (allActive
+      ? count(scoped.prompts.length,'active prompt')
+      : scoped.prompts[0]?.name || 'No active prompt selected');
+    $('leaderboard-check-summary').textContent = selections.map(s=>{
+      const c = criteria.find(c=>c.id===s.id);
+      return c.type === 'score' ? c.name+' ≥ '+s.minScore : c.name;
+    }).join(' + ') || (criteria.length ? 'Select checks to score' : 'No checks configured');
+    $('leaderboard-selection-message').textContent = selections.length
+      ? 'Every selected check must pass. Missing results stay pending. Checklist defaults and manual overrides apply.'
+      : criteria.length ? 'Select at least one check to score the variants.' : '';
+    $('leaderboard-context').textContent = groups.length
+      ? count(groups.filter(g=>!g.provisional).length,'complete variant') + ' · ' + groups.filter(g=>g.provisional).length + ' provisional'
+      : '';
+    $('leaderboard-empty').hidden = !!groups.length;
+    $('leaderboard-dashboard').hidden = !groups.length;
+    if (!groups.length) {
+      $('leaderboard-empty').textContent = 'No takes for the selected prompts yet.';
+      return;
+    }
+    $('leaderboard-count').textContent = count(groups.length,'variant');
+    $('leaderboard-ranking').innerHTML = rankingRows(groups);
+    inspectGroup(Math.max(0,groups.findIndex(g=>g.key===previousKey)));
+    $('leaderboard-ranking').scrollTop = 0;
+    if ($('pitch-leaderboard-dialog').open) {
+      $('leaderboard-ranking').querySelector('[aria-pressed="true"]').scrollIntoView({block:'nearest'});
+    }
   }
   $('open-pitch-leaderboard').onclick=()=>{
     const project=getProject();if(!project)return;
@@ -52,8 +145,12 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
       const selected=selections.find(s=>s.id===c.id);
       return `<div class="leaderboard-check"><label><input type="checkbox" data-leaderboard-criterion="${esc(c.id)}" ${selected?'checked':''}>${esc(c.name)}</label>${c.type==='score'?`<label>Minimum score <select data-leaderboard-threshold="${esc(c.id)}" aria-label="Minimum passing score for ${esc(c.name)}">${[1,2,3,4,5].map(n=>`<option value="${n}" ${n===(selected?.minScore||4)?'selected':''}>${n}/5</option>`).join('')}</select></label>`:''}</div>`;
     }).join(''):'<p class="hint">No checklist items yet. Configure the generation checklist to add them.</p>';
+    groups = [];
+    $('leaderboard-filters').open = !selections.length;
+    $('leaderboard-help').open = false;
     renderRanking();
     $('pitch-leaderboard-dialog').showModal();
+    $('pitch-leaderboard-dialog').querySelector('.dialog-panel-body').scrollTop = 0;
   };
   $('leaderboard-all-active').onchange=()=>{
     try { localStorage.setItem(`damage-leaderboard-scope:${getProject().id}`,$('leaderboard-all-active').checked ? 'all-active' : 'current'); } catch {}
@@ -65,6 +162,6 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
     renderRanking();
   };
   $('leaderboard-ranking').onclick=e=>{const button=e.target.closest('[data-leaderboard-group]');if(button)inspectGroup(Number(button.dataset.leaderboardGroup));};
-  $('leaderboard-singers').onclick=e=>{const button=e.target.closest('[data-leaderboard-take]');if(button){$('leaderboard-take').value=button.dataset.leaderboardTake;inspectTake(button.dataset.leaderboardTake);$('leaderboard-take').focus();}};
+  $('leaderboard-singers').onclick=e=>{const button=e.target.closest('[data-leaderboard-take]');if(button){showPanel('leaderboard-record');$('leaderboard-take').value=button.dataset.leaderboardTake;inspectTake(button.dataset.leaderboardTake);$('leaderboard-take').focus();}};
   $('leaderboard-take').onchange=()=>inspectTake($('leaderboard-take').value);
 }

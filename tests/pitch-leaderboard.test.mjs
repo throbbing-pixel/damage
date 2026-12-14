@@ -110,3 +110,27 @@ test('leaderboard scope compares all active prompts or only the selected prompt 
  assert.equal(leaderboardScope(project,{allActive:false,promptId:'archived'}).jobs.length,0);
  assert.equal(leaderboardScope(project,{allActive:false}).jobs.length,0);assert.deepEqual(project,before);
 });
+
+test('ranking separates complete results and shows tested coverage even for provisional perfect scores', async()=>{
+  const {rankingRows}=await import('../public/pitch-leaderboard-ui.mjs');
+  const v=take('s0');v.draft.templateSource.version=16;
+  const g=pitchLeaderboard({prompts:prompts.slice(0,2),jobs:[take('s0'),take('s1','fail'),take('s1','fail'),take('s1','fail'),v]});
+  const html=rankingRows(g);
+  assert.match(html,/Complete[\s\S]*value="50" max="100"[\s\S]*2\/2[\s\S]*Provisional[\s\S]*value="100" max="100"[\s\S]*1\/2/);
+});
+test('variant graphs distinguish scored prompts, tested prompts and pending scores',async()=>{
+  const {variantSummary,rankingRows,promptResults}=await import('../public/pitch-leaderboard-ui.mjs');
+  const [g]=pitchLeaderboard({prompts:prompts.slice(0,3),jobs:[take('s0','fail'),take('s0'),take('s1','inconclusive')]});
+  const summary=variantSummary(g);
+  assert.match(summary,/1 of 3 prompts scored/);
+  assert.match(summary,/first take.*value="0" max="1"/);
+  assert.match(summary,/within 3 takes.*value="1" max="1"/);
+  assert.match(summary,/Eventually passed.*value="1" max="2"/);
+  const [pending]=pitchLeaderboard({prompts,jobs:[take('s0')]},[]);
+  assert.match(rankingRows([pending]),/Pending/);
+  assert.doesNotMatch(variantSummary(pending),/max="0"|NaN/);
+  pending.singers[0].name='<sample>';
+  const rows=promptResults(pending);
+  assert.match(rows,/&lt;sample&gt;/);
+  assert.match(rows,/data-leaderboard-take=/);
+});
