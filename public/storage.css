@@ -1,0 +1,23 @@
+#storage-dialog { width:min(690px,94vw); max-width:94vw }
+#storage-dialog [hidden] { display:none }
+#storage-dialog .dialog-panel-body { display:block }
+#storage-dialog h3 { font-size:15px; margin:5px 0 8px; overflow-wrap:anywhere }
+#storage-dialog .hint { line-height:1.55; margin:8px 0 14px }
+#storage-dialog section, #storage-dialog details { padding:16px 0 4px; margin-top:16px; border-top:1px solid var(--studio-border) }
+#storage-dialog summary { font-size:14px; font-weight:550; cursor:pointer }
+#storage-dialog form { margin:0 }
+#storage-dialog label { display:block; margin:12px 0; min-width:0 }
+#storage-dialog :is(select,input) { display:block; margin-top:6px; width:100% }
+#storage-dialog .storage-row { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:14px }
+#storage-dialog .storage-row button:first-child:not(:only-child) { margin-right:auto }
+#storage-status { font-size:13px; color:var(--studio-accent); line-height:1.5; overflow-wrap:anywhere }
+#storage-status.error { color:var(--studio-danger) }
+.storage-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px }
+#storage-dialog .storage-grid label { margin:5px 0 9px }
+#storage-code { font:12px var(--studio-mono) }
+#storage-recovery[open] summary, #storage-services[open] summary { color:var(--studio-accent) }
+#storage-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:12px 0; font-size:12px; color:var(--studio-text-secondary) }
+#storage-stats strong { display:block; color:var(--studio-text); margin:6px 0; font-size:17px; font-weight:500 }
+#cost-dialog #storage-rates { display:flex; gap:12px; align-items:end; flex-wrap:wrap }
+#cost-dialog #storage-rate-results { margin:12px 0; color:var(--studio-accent) }
+@media(max-width:540px){ .storage-grid { grid-template-columns:1fr } #storage-stats {grid-template-columns:1fr 1fr} }

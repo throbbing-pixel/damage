@@ -176,6 +176,7 @@ export function setupCosts({api,getProject,getConfig,readDraft,refresh,renderGen
     $('cost-status').classList.remove('error');
     render();
     dialog.showModal();
+    dialog.dispatchEvent(new Event('storage-usage'));
     dialog.querySelector('.dialog-panel-body').scrollTop = 0;
   }
   $('open-costs').onclick = ()=>open(false);

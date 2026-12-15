@@ -1,3 +1,4 @@
+import { setupStorage } from '/storage-ui.mjs';
 import { costBadge, setupCosts, showQuote } from '/cost-ui.mjs';
 import { attemptCost, quote, usd } from '/costs.mjs';
 import { setupStops } from '/recording-stops.mjs';
@@ -34,7 +35,8 @@ let draftBook = [], activeDraft = null, pendingHistory = null;
 const windowId = sessionStorage.getItem('damage-window-id') || crypto.randomUUID();
 sessionStorage.setItem('damage-window-id', windowId);
 const bookKey = id => 'damage-drafts:' + windowId + ':' + id;
-const draftStorage = createDraftStorage(localStorage, indexedDraftBackend(indexedDB), () => { $('save-state').textContent = 'NOT SAVED'; toast('Could not save this draft. Keep this window open and try again.', true); }, () => { $('save-state').textContent = activeDraft?.dirty ? 'DRAFT · KEPT LOCALLY' : 'LOCAL DRAFT'; });
+const draftBackend=indexedDraftBackend(indexedDB);
+const draftStorage = createDraftStorage(localStorage, draftBackend, () => { $('save-state').textContent = 'NOT SAVED'; toast('Could not save this draft. Keep this window open and try again.', true); }, () => { $('save-state').textContent = activeDraft?.dirty ? 'DRAFT · KEPT LOCALLY' : 'LOCAL DRAFT'; });
 let saveTimer, draftRevision = 0, toastTimer, polling = false, generating = false;
 const folderNames = { all: 'Project assets', human: 'Real Human' };
 const projectPromptUI = createProjectPromptUI({ context: () => ({ project, promptId: activeDraft?.promptId }), persist: persistDraft, api, toast,
@@ -962,6 +964,7 @@ async function selectProject(id) {
   draftBook = draftBook.filter(d => !project.prompts.some(p => p.id === d.promptId && p.deletedAt));
   const snapshot = firstPrompt ? preferredPromptSnapshot(firstPrompt, project.jobs) : {};
   const activeRecords = restorableDraftRecords(draftBook, project.prompts);
+  if (project.restoredFrom && !activeRecords.length) activeRecords.push(...draftBook.filter(r=>!r.promptId));
   activeDraft = activeRecords.find(d => d.id === draftStorage.getItem(bookKey(id) + ':active')) || activeRecords.at(-1) || newDraftRecord(snapshot.draft || blankDraft(firstPrompt?.name || 'Untitled prompt', firstPrompt?.id || null), firstPrompt?.id || null, Boolean(snapshot.history));
   if (!activeDraft.dirty && !hasPromptContent(activeDraft.draft) && activeDraft.promptId) activeDraft = hasPromptContent(project.prompts.find(p => p.id === activeDraft.promptId)?.draft) ? activeDraft : recoverOtherWindowDraft(activeDraft.promptId) || activeDraft;
   await refreshElementLibrary();
@@ -1348,7 +1351,7 @@ async function flushElementSave() {
       if (JSON.stringify(editorSections.map(s => [s.title, s.text])) !== JSON.stringify(saved.sections.map(s => [s.title, s.text]))) { editorSections = structuredClone(saved.sections); renderEditorSections(); } else editorSections = structuredClone(saved.sections);
       $('element-version-choice').innerHTML = editorVersions.map((v, i) => `<option value="${v.versionId}">v${v.version} · ${i === 0 ? v.dirty ? 'Working draft' : 'Used' : 'Archived'}</option>`).join('');
       $('element-stable-id').textContent = `Element UUID: ${saved.id}\nConfig UUID: ${saved.configId}\nVersion UUID: ${saved.versionId}\nAsset UUID: ${saved.asset?.id || 'No asset'}`;
-      $('element-editor-status').textContent = saved.backup.state === 'synced' ? 'Working draft autosaved and backed up. Archived when used in a prompt.' : 'Working draft autosaved locally. Dropbox backup pending.';
+      $('element-editor-status').textContent = saved.backup.state === 'synced' ? 'Working draft autosaved and backed up. Archived when used in a prompt.' : saved.backup.state === 'off' ? 'Saved locally. Element backups are off.' : 'Working draft autosaved locally. Backup pending.';
     }
   })();
   try { await elementSavePromise; } finally { elementSavePromise = null; }
@@ -1407,7 +1410,7 @@ function fillElementEditor(element) {
   $('element-stable-id').textContent = element ? `Element UUID: ${element.id}\nConfig UUID: ${element.configId}\nVersion UUID: ${element.versionId}\nAsset UUID: ${element.asset?.id || 'No asset'}` : 'Stable element, config, version and asset IDs are created when saved.';
   $('element-version-choice').innerHTML = editorVersions.length ? editorVersions.map((v, i) => `<option value="${v.versionId}" ${v.versionId === element?.versionId ? 'selected' : ''}>v${v.version} · ${new Date(v.updatedAt).toLocaleString()}${i === 0 ? v.dirty ? ' · Working draft' : ' · Used' : ' · Archived'}</option>`).join('') : '<option>New element</option>';
   const backup = reusableElements.find(e => e.id === element?.id)?.backup;
-  $('element-backup-status').textContent = element ? backup?.state === 'synced' ? `Dropbox backup synced · ${backup.path}` : `Local copy saved · Dropbox backup pending${backup?.error ? ': ' + backup.error : ''}` : 'Saved locally first, then backed up to the configured Dropbox folder.';
+  $('element-backup-status').textContent = element ? backup?.state === 'synced' ? `${backup.provider || 'Dropbox'} backup synced · ${backup.path}` : backup?.state==='off' ? 'Saved locally. Element backups are off.' : `Local copy saved · Backup pending${backup?.error ? ': ' + backup.error : ''}` : 'Saved locally first. Configure automatic backups in Storage.';
   renderEditorSections(); renderEditorAssets();
   for (const id of ['element-title', 'element-default-id', 'element-snippet', 'element-hidden', 'element-add-section', 'element-asset-choice', 'element-upload', 'element-load-humans', 'element-clear-asset', 'element-save']) $(id).disabled = archived;
   $('element-editor-sections').querySelectorAll('input,textarea,button').forEach(input => input.disabled = archived);
@@ -1592,6 +1595,34 @@ function finderTarget(node) {
 }
 async function start() {
   await draftStorage.init();
+  setupStorage({
+    api, getProject:()=>project,
+    async collectBooks(id) {
+      reviewUI.flush(); flushTakeNotes(); await takeNotesQueue;
+      await persistDraft();
+      // Re-read IndexedDB to include saves made by other prompt windows since startup.
+      const entries=new Map([...draftStorage.entries(),...await draftBackend.entries()]);
+      if (project.id!==id) throw Error('The selected project changed. Reopen Storage.');
+      const books=[];
+      for (const [key,value] of entries) {
+        if (!key.startsWith('damage-drafts:') || !key.endsWith(':'+id)) continue;
+        books.push({current:key===bookKey(id),active:entries.get(key+':active'),records:JSON.parse(value)});
+      }
+      return books;
+    },
+    async importBooks({id,books}) {
+      const main=books.find(b=>b.current) || books[0];
+      for (const b of books) {
+        const key=b===main ? bookKey(id) : 'damage-drafts:'+crypto.randomUUID()+':'+id;
+        draftStorage.setItem(key,JSON.stringify(b.records));
+        if (b.active) draftStorage.setItem(key+':active',b.active);
+      }
+      await draftStorage.flush();
+      projects=await api('/api/projects');
+      await selectProject(id);
+      toast('Restored as a new project. Automatic retries and analysis are paused.');
+    }
+  });
   setupCosts({api,getProject:()=>project,getConfig:()=>config,readDraft,refresh:refreshProject,renderGenerate});
   const board = setupPitchLeaderboard(() => project, () => activeDraft?.promptId || project?.draft?.promptId);
   refreshStops = setupStops({

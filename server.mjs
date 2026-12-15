@@ -29,6 +29,8 @@ import { ElementLibrary } from './lib/element-library.mjs';
 import { ElementStore } from './lib/elements.mjs';
 import { EntityStore } from './lib/entities.mjs';
 import { listHumanAssets } from './lib/library.mjs';
+import { StorageManager } from './lib/storage.mjs';
+import { ProjectBackups } from './lib/project-backups.mjs';
 import { VideoHosting } from './lib/video-hosting.mjs';
 import { checkDropbox } from './lib/dropbox.mjs';
 import { assert, providers, defaultDraft, validateDraft, createPayload } from './lib/domain.mjs';
@@ -42,7 +44,7 @@ async function body(req, limit = 2 * 1024 * 1024) {
   for await (const part of req) { size += part.length; assert(size <= limit, 'Upload is too large.', 413); parts.push(part); }
   return Buffer.concat(parts);
 }
-async function jsonBody(req) { try { return JSON.parse((await body(req)).toString()); } catch (e) { if (e.status) throw e; throw Object.assign(new Error('Invalid JSON.'), { status: 400 }); } }
+async function jsonBody(req,limit) { try { return JSON.parse((await body(req,limit)).toString()); } catch (e) { if (e.status) throw e; throw Object.assign(new Error('Invalid JSON.'), { status: 400 }); } }
 function json(res, value, code = 200) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); }
 async function serveFile(req, res, file, mime, download) {
   const info = await stat(file);
@@ -80,6 +82,18 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
   const entities = new EntityStore(dataDir);
   const elements = new ElementStore(dataDir);
   const elementLibrary = new ElementLibrary(dataDir);
+  const storage = new StorageManager(dataDir,envFile,fetchImpl);
+  const backups = new ProjectBackups(store,elementLibrary,storage);
+  let transfer=null;
+  async function transferring(kind,fn) {
+    transfer={kind,files:0,bytes:0};
+    try {return await fn((bytes)=>{transfer.files++; transfer.bytes+=bytes;});}
+    finally {transfer=null;}
+  }
+  async function backupVideo(project,asset) {
+    try { await backups.video(project,asset); }
+    catch { console.error('Could not save the video backup status. Local media retained.'); }
+  }
   let library = [];
   async function humanLibrary() {
     let source = ''; try { source = await readFile(envFile, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -117,8 +131,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     return { name: asset.Name || asset.Id, mime, bytes, source: { type: 'human', assetId: asset.Id, mediaType: asset.AssetType } };
   }
   async function backupElement(element, force = false) {
-    let settings = {}; try { settings = parseEnv(await readFile(envFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    return { ...element, backup: await elementLibrary.backup(element.id, settings, fetchImpl, force) };
+    const destination=await storage.forRole('elements');
+    return { ...element, backup: await elementLibrary.backup(element.id, destination, fetchImpl, force) };
   }
   async function templateMedia(project, draft, key, checkpoint = true) {
     assert(typeof key === 'string' && key.length <= 300, 'Choose an available reference asset.');
@@ -239,12 +253,12 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     const payload = await createPayload(draft, assets, readAsset);
     if (hostVideos && localMedia.length) {
-      let source = ''; try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      const settings = parseEnv(source);
+      const destination=await storage.forRole('references');
+      assert(destination?.link,'Set a reference host in Storage before sending audio or video to BytePlus.');
       for (const asset of localMedia) {
         const type = asset.mime.split('/')[0], key = type + '_url';
         const selected = draft.references.map(id => assets.find(a => a.id === id)).filter(a => a.mime.startsWith(type + '/'));
-        payload.content.filter(item => item.type === key)[selected.indexOf(asset)][key].url = await hosting.url(settings, asset.sourceProjectId || project.id, asset, () => readAsset(asset));
+        payload.content.filter(item => item.type === key)[selected.indexOf(asset)][key].url = await hosting.url(destination, asset.sourceProjectId || project.id, asset, () => readAsset(asset));
       }
     }
     return payload;
@@ -329,6 +343,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
                 job.status=downloadError?'download_pending':result.status;job.error=downloadError||result.error?.message||'';
                 if(bytes){const asset=await store.addAsset(latest,{name:(job.draft.title||'Untitled take')+'.mp4',mime:'video/mp4',bytes,tags:job.draft.tags||[],generation:{...job.draft,providerId:job.providerId}});job.assetId=asset.id;}
                 await store.save(latest);
+                if (job.assetId) await backupVideo(latest,latest.assets.find(a=>a.id===job.assetId));
               });
             }
             await mutatePitch(async()=>{
@@ -506,6 +521,21 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, await entities.save(value, parts[2]), parts[2] ? 200 : 201);
       }
     }
+    if (url.pathname === '/api/storage') {
+      if (req.method==='GET') return json(res,await storage.describe());
+      if (req.method==='PATCH') return json(res,await storage.save(await jsonBody(req)));
+    }
+    if (url.pathname==='/api/storage/check' && req.method==='POST') {
+      const {id}=await jsonBody(req);
+      const provider=storage.open(id,await storage.settings());
+      return json(res,await provider.check());
+    }
+    if (url.pathname==='/api/storage/progress' && req.method==='GET') return json(res,{transfer});
+    if (url.pathname==='/api/storage/backups' && req.method==='GET') return json(res,await backups.receipts());
+    if (url.pathname==='/api/storage/restore' && req.method==='POST') {
+      const input=await jsonBody(req);
+      return json(res,await transferring('restore',report=>backups.restore(input,report)),201);
+    }
     if (url.pathname === '/api/dropbox/authorize' && req.method === 'POST') {
       const settings = parseEnv(await readFile(envFile, 'utf8'));
       assert(settings.DROPBOX_APP_KEY && settings.DROPBOX_APP_SECRET, 'Save your Dropbox app key and app secret first.', 400);
@@ -589,6 +619,15 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     }
     if (parts[0] === 'api' && parts[1] === 'projects' && parts[2]) {
       const project = await store.get(parts[2]);
+      if (parts[3]==='storage' && parts.length===4 && req.method==='GET') return json(res,await backups.usage(project));
+      if (parts[3]==='retry-video-backups' && parts.length===4 && req.method==='POST') {
+        const {provider}=await jsonBody(req);
+        return json(res,await backups.retryVideos(project,provider));
+      }
+      if (parts[3]==='backups' && parts.length===4 && req.method==='POST') {
+        const {books,provider}=await jsonBody(req,64*1024*1024);
+        return json(res,await transferring('backup',report=>backups.save(project,books,provider,report)),201);
+      }
       if (parts[3] === 'recording-stops') {
         const dir = store.dir(project.id);
         if (req.method === 'GET') {
@@ -1000,10 +1039,11 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           } catch (error) { job.status = 'download_pending'; job.error = error.message; }
         }
         await store.save(project);
+        if (job.assetId) await backupVideo(project,project.assets.find(a=>a.id===job.assetId));
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/costs.mjs', '/cost-ui.mjs', '/costs.css', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/costs.mjs', '/cost-ui.mjs', '/costs.css', '/storage-ui.mjs', '/storage.css', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }
