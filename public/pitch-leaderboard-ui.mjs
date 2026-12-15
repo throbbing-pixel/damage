@@ -1,3 +1,4 @@
+import { attemptCost, totals, usd } from './costs.mjs';
 import { pitchLeaderboard, checklistOutcome, leaderboardCriteria, leaderboardScope } from './pitch-leaderboard.mjs';
 import { generationPrompt, promptTakeRevisions } from './generations.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -10,6 +11,16 @@ const bar = (value, max) => max && value !== null
   ? `<progress aria-hidden="true" value="${value}" max="${max}"></progress>`
   : '<span class="leaderboard-no-data" aria-hidden="true"></span>';
 
+function passCost(jobs, passes, compact = false) {
+  const t = totals(jobs);
+  if (t.unknown) return t.unknown+' unpriced';
+  const mark = t.estimateCount ? '≈' : '';
+  const each = passes ? mark + usd(t.per(passes)) + ' / pass' : 'No passing takes';
+  if (compact) return passes ? each : mark + usd(t.known) + ' total';
+  return mark + usd(t.known) + ' across all requests · ' + (passes ? count(passes,'passing take') + ' · ' + each : each);
+}
+const groupPasses = g => g.singers.reduce((n,s)=>n+s.passes,0);
+
 export function rankingRows(groups) {
   const multipleTemplates = new Set(groups.map(g => g.name)).size > 1;
   return groups.map((g, i) => {
@@ -17,7 +28,7 @@ export function rankingRows(groups) {
       `<h4>${g.provisional ? 'Provisional' : 'Complete'}</h4>`;
     return `${heading}<button type="button" data-leaderboard-group="${i}" aria-pressed="false" aria-controls="leaderboard-inspection">
       <span class="leaderboard-position">${g.score === null ? '–' : i+1}</span>
-      <span class="leaderboard-name">${esc(label(g))}${multipleTemplates ? `<small>${esc(g.name)}</small>` : ''}</span>
+      <span class="leaderboard-name">${esc(label(g))}${multipleTemplates ? `<small>${esc(g.name)}</small>` : ''}<small>${passCost(g.jobs,groupPasses(g),true)}</small></span>
       ${bar(g.score, 100)}
       <strong class="${g.score === null ? 'pending' : ''}">${scoreText(g)}</strong>
       <span class="leaderboard-tested">${g.tested}/${g.total}</span>
@@ -35,6 +46,7 @@ export function variantSummary(g) {
     <strong class="leaderboard-score">${scoreText(g)}${g.score === null ? '' : '<small> / 100</small>'}</strong>
   </div>
   <div class="leaderboard-sample">${g.scored} of ${count(g.total,'prompt')} scored · ${count(g.jobs.length,'request')} · ${count(g.errors,'error')}</div>
+  <div class="leaderboard-cost">${passCost(g.jobs,groupPasses(g))}</div>
   ${metric('Passed on first take', g.firstTry, g.scored)}
   ${metric('Passed within 3 takes', g.withinThree, g.scored)}
   ${metric('Eventually passed', g.eventual, g.tested)}`;
@@ -61,6 +73,7 @@ export function promptResults(g) {
       <span class="${s.passes ? 'passed' : ''}">${s.passes}</span><span class="${s.failures ? 'failed' : ''}">${s.failures}</span>
       <span>${s.pendingCount}</span><span class="${s.errors ? 'errors' : ''}">${s.errors}</span></summary>
       ${s.failuresBeforeSuccess === null ? '' : `<p class="hint">${count(s.failuresBeforeSuccess,'failure')} before first pass</p>`}
+      <div class="leaderboard-cost">${passCost(s.takes,s.passes)}</div>
       ${variableSets(s)}
     </details>`).join('');
 }
@@ -82,6 +95,8 @@ export function setupPitchLeaderboard(getProject, getPromptId = () => null) {
     const job=groups[selected]?.jobs.find(j=>j.id===id); if(!job)return;
     const prompt=generationPrompt(job.draft), vars=job.draft.variables || [];
     $('leaderboard-take-info').textContent=`${revisions.get(job.id)?.label || 'No template version'} · ${job.draft.provider || 'modelark'} · ${job.draft.model} · ${job.draft.duration}s · ${job.draft.resolution} · ${job.draft.ratio} · Selected checks: ${checklistOutcome(job,selections)}`;
+    const cost=attemptCost(job,getProject());
+    $('leaderboard-take-info').textContent+=' · '+cost.source+' '+usd(cost.value);
     $('leaderboard-variables').innerHTML=vars.length?`<dl>${vars.map(v=>`<div><dt>{${esc(v.name)}}</dt><dd>${esc(v.value || v.defaultValue || '—')}</dd></div>`).join('')}</dl>`:'<p class="hint">No recorded variables.</p>';
     $('leaderboard-prompt-source').textContent=prompt.exact?'Exact recorded text sent to the provider.':'Reconstructed from the recorded snapshot; exact provider text was not saved for this older take.';
     $('leaderboard-compiled-prompt').textContent=prompt.text;

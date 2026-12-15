@@ -3,6 +3,7 @@ import { createPromptGroup, updatePromptGroup } from './lib/prompt-groups.mjs';
 import { readStops, saveStop, onHold } from './lib/recording-stops.mjs';
 import { generationSeeds, retrySeed, seededPayload } from './lib/generation-seeds.mjs';
 import { takeInspectionState } from './public/generations.mjs';
+import { observeUsage, pricePlan, syncUsage, updateCosts } from './lib/costs.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
@@ -269,7 +270,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     void (async () => {
       let patch;
       try {
-        const result = await adapterFor(job.provider).submit(structuredClone(payload));
+        const result = await adapterFor(job.provider).submit(structuredClone(payload),job);
         assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
         patch = { providerId: result.id, status: 'queued' };
       } catch (error) { patch = error.submissionRejected ? {status:'failed',error:error.message} : { status: 'submission_unknown', error: `${error.message} Check the provider console before submitting again.` }; }
@@ -287,6 +288,9 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
     if (existing) return existing;
     const { draft, selection: seedSelection } = retrySeed(source, newSeed), provider = source.provider || draft.provider || 'modelark';
     assert(adapterFor(provider).connected, 'Connect the selected video service before rerunning.', 503);
+    const preview = draft.provider === 'runway' ? await payloadFor(draft,project,false) : null;
+    const [cost] = pricePlan(project, [{draft,count:1,video:Boolean(preview?.referenceVideos?.length)}],
+      automatic ? source.retryPolicy.maxRetries - (source.retryAttempt || 0) - 1 : 0, source.id);
     let payload;
     if (source.sourceDraftJobId) {
       const original = project.jobs.find(j => j.id === source.sourceDraftJobId);
@@ -294,7 +298,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       payload = {model:draft.model,content:[{type:'draft_task',draft_task:{id:original.providerId}}],resolution:'1080p',output_format:'mp4',watermark:false};
     } else payload = await payloadFor(draft,project);
     draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || source.draft.submittedPrompt || '';
-    const job = {id:randomUUID(),status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,seedSelection,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || (newSeed ? 'Manual rerun with new seed' : 'Manual rerun with original seed'),batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
+    const job = {id:randomUUID(),cost,status:'submitting',provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),draft),draft,seedSelection,retryOfJobId:source.id,retryReason:reviewRetry ? ['Failed overall review', ...reviewDigest(source).fail, source.notes].filter(Boolean).join(' · ').slice(0,20000) : source.error || (newSeed ? 'Manual rerun with new seed' : 'Manual rerun with original seed'),batchId:source.batchId,...(source.sourceDraftJobId?{sourceDraftJobId:source.sourceDraftJobId}:{}),...(automatic?{retryPolicy:structuredClone(source.retryPolicy),retryAttempt:(source.retryAttempt||0)+1,automaticRetry:true,retryRootJobId:source.retryRootJobId||source.id,batchId:source.batchId}:{}),createdAt:new Date().toISOString()};
     source.retryJobId = job.id; source.retriedAt = job.createdAt; delete source.nextRetryAt; delete source.autoRetryError;
     project.jobs.unshift(job); await store.save(project); scheduleSubmission(project.id,job,payload); return job;
   }
@@ -321,6 +325,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
               await mutatePitch(async()=>{
                 const latest=await store.get(snapshot.id),job=latest.jobs.find(j=>j.id===original.id);
                 if(!job||job.assetId||job.retryJobId||!['queued','running','download_pending','succeeded'].includes(job.status))return;
+                observeUsage(job,result);
                 job.status=downloadError?'download_pending':result.status;job.error=downloadError||result.error?.message||'';
                 if(bytes){const asset=await store.addAsset(latest,{name:(job.draft.title||'Untitled take')+'.mp4',mime:'video/mp4',bytes,tags:job.draft.tags||[],generation:{...job.draft,providerId:job.providerId}});job.assetId=asset.id;}
                 await store.save(latest);
@@ -597,6 +602,16 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
           return json(res, await saveStop(dir, project, await jsonBody(req), parts[4]));
         }
       }
+      if (parts[3] === 'costs' && parts.length === 4 && req.method === 'PATCH') {
+        updateCosts(project, await jsonBody(req));
+        await store.save(project);
+        return json(res, { saved: true });
+      }
+      if (parts[3] === 'costs' && parts[4] === 'runway' && parts.length === 5 && req.method === 'POST') {
+        const report = await syncUsage(project, runway);
+        await store.save(project);
+        return json(res, report);
+      }
       const submission = parts[3] === 'job-batches' || (parts[3] === 'jobs' &&
         (parts.length === 4 || ['retry','finalize'].includes(parts[5])));
       if (req.method === 'POST' && submission) {
@@ -845,18 +860,20 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         for (const entry of plan.entries) {
           const draft = await entities.prepare(entry.draft, project);
           assert(adapterFor(draft.provider).connected, 'Connect the selected video service before generating.', 503);
-          try { await payloadFor(draft, project, false); } catch(error) { error.message = `${draft.title}: ${error.message}`; throw error; }
-          validated.push({...entry,draft,seeds:generationSeeds(draft,entry.count)});
+          let preview;
+          try { preview = await payloadFor(draft, project, false); } catch(error) { error.message = `${draft.title}: ${error.message}`; throw error; }
+          validated.push({...entry,draft,video:Boolean(preview.referenceVideos?.length),seeds:generationSeeds(draft,entry.count)});
         }
+        const costs = pricePlan(project,validated,plan.maxRetries);
         const batchId = randomUUID(), jobs = [], payloads = new Map();
-        for (const entry of validated) {
+        for (const [index,entry] of validated.entries()) {
           let draft = await elementLibrary.snapshots(entry.draft);
           const payload = await payloadFor({ ...draft, seed: entry.seeds[0].seed }, project);
           draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
           draft = await entities.prepare(draft, project, true);
           for (let i = 0; i < entry.count; i++) {
             const planned = entry.seeds[i], takeDraft = { ...structuredClone(draft), seed: planned.seed, seedMode: planned.selection.mode };
-            const job = {id:randomUUID(),batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),takeDraft),draft:takeDraft,seedSelection:planned.selection,retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
+            const job = {id:randomUUID(),cost:{...costs[index]},batchId,batchIndex:jobs.length+1,status:'submitting',provider:draft.provider,reviewCriteria:snapshotCriteria(projectReviewCriteria(project),takeDraft),draft:takeDraft,seedSelection:planned.selection,retryPolicy:{maxRetries:plan.maxRetries},retryAttempt:0,createdAt:new Date().toISOString()};
             jobs.push(job); payloads.set(job.id,seededPayload(payload,takeDraft));
           }
         }
@@ -870,14 +887,16 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const planned = generationSeeds(draft,1)[0]; draft.seed = planned.seed; draft.seedMode = planned.selection.mode;
         const adapter = adapterFor(draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
+        const preview = draft.provider === 'runway' ? await payloadFor(draft,project,false) : null;
+        const [cost] = pricePlan(project,[{draft,count:1,video:Boolean(preview?.referenceVideos?.length)}]);
         const payload = await payloadFor(draft, project);
         draft.resolvedPrompt = resolvedPrompt(draft); draft.submittedPrompt = payload.promptText || payload.prompt || payload.content?.[0]?.text || '';
-        const job = { id: randomUUID(), status: 'submitting', provider: draft.provider, seedSelection: planned.selection, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
+        const job = { id: randomUUID(), cost, status: 'submitting', provider: draft.provider, seedSelection: planned.selection, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, createdAt: new Date().toISOString() };
         draft = await entities.prepare(draft, project, true); job.draft = draft; project.draft = draft;
         project.jobs.unshift(job);
         await store.save(project);
         try {
-          const result = await adapter.submit(payload);
+          const result = await adapter.submit(payload,job);
           assert(typeof result.id === 'string' && result.id, 'The video service did not return a task ID.', 502);
           job.providerId = result.id; job.status = 'queued';
         } catch (error) { job.status = error.submissionRejected ? 'failed' : 'submission_unknown'; job.error = error.submissionRejected ? error.message : `${error.message} Check the provider console before submitting again.`; }
@@ -949,7 +968,8 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         const adapter = adapterFor(source.provider || source.draft.provider);
         assert(adapter.connected, 'Connect the selected video service before generating.', 503);
         const draft = { ...structuredClone(source.draft), resolution: '1080p', draftMode: false };
-        const job = { id: randomUUID(), status: 'submitting', provider: source.provider || draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
+        const [cost] = pricePlan(project,[{draft,count:1}]);
+        const job = { id: randomUUID(), cost, status: 'submitting', provider: source.provider || draft.provider, reviewCriteria: snapshotCriteria(projectReviewCriteria(project), draft), draft, sourceDraftJobId: source.id, createdAt: new Date().toISOString() };
         project.jobs.unshift(job); await store.save(project);
         try {
           const result = await adapter.submit({ model: draft.model, content: [{ type: 'draft_task', draft_task: { id: source.providerId } }], resolution: '1080p', output_format: 'mp4', watermark: false });
@@ -963,6 +983,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(job?.providerId, 'Task not found.', 404);
         if (job.assetId || ['failed', 'cancelled', 'expired'].includes(job.status)) return json(res, job);
         const result = await adapterFor(job.provider || job.draft?.provider || 'modelark').retrieve(job.providerId);
+        observeUsage(job,result);
         job.status = result.status;
         job.error = result.error?.message || '';
         if (result.status === 'succeeded' && result.content?.video_url) {
@@ -982,7 +1003,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/costs.mjs', '/cost-ui.mjs', '/costs.css', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

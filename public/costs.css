@@ -1,0 +1,36 @@
+#open-costs b, #cost-dialog summary span, #generation-cost strong, .cost-accent, .leaderboard-cost { color:var(--studio-accent); font-variant-numeric:tabular-nums }
+#open-costs b:empty { display:none }
+#open-costs b { margin-left:6px }
+#cost-dialog { width:min(960px,95vw); max-width:95vw; font-variant-numeric:tabular-nums }
+#cost-dialog [hidden] { display:none }
+#cost-dialog .dialog-panel-header > div { flex:1; min-width:0; overflow-wrap:anywhere }
+#cost-dialog .dialog-panel-body { display:block; padding-top:22px }
+#cost-dialog .hint { line-height:1.55; margin:10px 0 }
+#cost-dialog summary, .cost-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+#cost-dialog summary { padding:14px 0; cursor:pointer; font-weight:550 }
+#cost-dialog summary::before { content:'▸'; color:var(--studio-text-secondary) }
+#cost-dialog details[open] summary::before { content:'▾' }
+#cost-dialog details { border-top:1px solid var(--studio-border); margin:16px 0 0 }
+#cost-dialog summary span { margin-left:auto; font-weight:400; font-size:12px }
+#cost-dialog .cost-row { justify-content:space-between; margin:14px 0 6px }
+#cost-dialog form.cost-row { justify-content:flex-start; align-items:flex-end }
+#cost-dialog label { flex:1; min-width:120px; margin:0 }
+#cost-dialog label:first-child { flex:2 }
+#cost-dialog h3 { margin:0; font-size:15px }
+#cost-group { width:auto }
+#cost-summary > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px }
+#cost-summary strong { display:block; margin:5px 0; font-size:clamp(17px,2vw,26px); letter-spacing:-.035em; font-weight:550; overflow-wrap:anywhere }
+#cost-summary small, #cost-dialog td small { display:block; color:var(--studio-text-secondary); font-size:12px; line-height:1.5 }
+#cost-dialog .cost-table { max-height:320px; overflow:auto }
+#cost-dialog table { width:100%; font-size:12px; border-spacing:0; text-align:right }
+#cost-dialog :is(td,th) { padding:10px 8px; border-bottom:1px solid var(--studio-border); white-space:nowrap }
+#cost-dialog th { color:var(--studio-text-secondary); font-weight:500; position:sticky; top:0; background:var(--studio-workspace) }
+#cost-dialog :is(td,th):first-child { text-align:left; white-space:normal; min-width:135px; overflow-wrap:anywhere }
+#cost-status { margin-right:auto; color:var(--studio-text-secondary); font-size:12px }
+#cost-status.error, #generation-cost.blocked strong { color:var(--studio-danger) }
+#generation-cost { display:block; width:100%; height:auto; text-align:left; padding:10px 12px; line-height:1.6; margin-bottom:8px; background:var(--studio-selection); white-space:normal }
+#generation-cost span { display:block; font-size:12px; color:var(--studio-text-secondary) }
+#generation-cost strong { float:right }
+.leaderboard-cost { font-size:12px; margin:8px 0; line-height:1.5 }
+@media(max-width:920px) { #open-costs > span, .header-actions .local-label { display:none } }
+@media(max-width:690px) { #cost-summary > div { grid-template-columns:1fr 1fr } #open-costs b { display:none } }

@@ -1,3 +1,5 @@
+import { costBadge, setupCosts, showQuote } from '/cost-ui.mjs';
+import { attemptCost, quote, usd } from '/costs.mjs';
 import { setupStops } from '/recording-stops.mjs';
 import { variableTooltip } from '/variables.mjs';
 import { seedInput, seedSequence, recordedSeed } from '/generation-seed.mjs';
@@ -233,6 +235,7 @@ function renderDurations(value = Number($('duration').value) || 5) {
   $('model-hint').textContent = model.references === 1 ? 'Text to video · One first-frame image' : model.imageReferences ? `Up to ${model.imageReferences} images, ${model.videoReferences} videos and ${model.audioReferences} audio clips · 4–${model.maxDuration}s` : `Text to video · Up to ${model.references} reference assets`;
 }
 function renderSidebar() {
+  costBadge(project);
   $('hidden-projects-toggle').hidden = !projects.some(p => p.hidden);
   const visibleProjects = projects.filter(p => !p.hidden || $('show-hidden-projects').checked);
   $('projects').innerHTML = visibleProjects.length ? visibleProjects.map(p => `<button class="project-button ${p.id === project?.id ? 'active' : ''}" data-hint="${escape(`Open ${p.name} and its prompts.`)}" data-project="${p.id}"><span class="project-symbol">◇</span><span>${escape(p.name)}${p.hidden ? ' (hidden)' : ''}</span></button>`).join('') : '<p class="hint">Create a project to start collecting ideas.</p>';
@@ -700,8 +703,18 @@ function renderGenerate() {
   $('seed-error').hidden = !seedSupported || seedState.valid;
   $('seed').setAttribute('aria-invalid', String(seedSupported && !seedState.valid));
   $('seed-hint').textContent = seedSupported ? mode === 'provider-random' ? 'The service chooses a random seed for each take. Its seed may not be returned, so exact seed replay may be unavailable.' : mode === 'random' ? 'DAMAGE chooses and records a concrete random seed for every take.' : mode === 'sequence' && seedState.valid ? `Seeds ${seedState.value}–${seedState.value + seedCount - 1}.${scope.all ? ' Each prompt starts at the same seed.' : ''} Each take records its seed.` : mode === 'fixed' ? 'Every take uses this same seed. Each take records it.' : 'Enter a starting seed for the sequence.' : `Seed selection is unavailable for ${chosenProvider()?.name || 'this service'} / ${chosenModel()?.name || 'this model'}.`;
+  $('provider-state').textContent = chosenProvider()?.connected
+    ? chosenProvider().name+' key configured. Access and balance are unverified.'
+    : 'Estimate only. Add a service key in settings to generate.';
   $('submit-generation').disabled = !ready || generating || !chosenProvider()?.connected || invalidRetries || (seedSupported && !seedState.valid);
   const initial=scope.all?scope.targets.length:Number($('generation-count').value);
+  if (project) {
+    const settings = readDraft();
+    const targets = scope.all ? scope.targets.map(generationPromptDraft) : [selectedDraft || settings];
+    const entries = targets.map(d=>({draft:{...d,provider:settings.provider,model:settings.model,resolution:settings.resolution,
+      duration:settings.duration,draftMode:settings.draftMode},count:seedCount}));
+    if (showQuote(project,entries,invalidRetries ? 0 : retries)) $('submit-generation').disabled = true;
+  }
   $('generation-total-hint').textContent=`${initial} initial request${initial===1?'':'s'}${retries&&!invalidRetries?`; up to ${initial*(1+retries)} attempts including retries`:''}.`;
   const count = Number($('generation-count').value);
   $('submit-generation').textContent = scope.all && !generating ? `Generate ${scope.targets.length} video${scope.targets.length===1?'':'s'}` : generating ? 'Submitting…' : count > 1 ? `Generate ${count} ${$('draft-mode').checked ? '480p drafts' : 'videos'}` : $('draft-mode').checked ? 'Generate 480p draft' : 'Generate video';
@@ -813,12 +826,16 @@ function renderJobs() {
 function renderTakeActions(j) {
   $('selected-take-seed').textContent = recordedSeed(j); $('selected-take-seed').hidden = !j;
   if (!j) { $('selected-take-actions').innerHTML = ''; $('selected-take-favorite').innerHTML = ''; $('selected-take-secondary-actions').innerHTML = ''; return; }
+  const current = attemptCost(j,project), next = quote(j.draft,project);
+  $('selected-take-seed').textContent += ' · '+current.source+(current.value==null?'':' '+usd(current.value));
+  const rerunPrice = next.estimate==null ? ' · unpriced' : ' · ≈'+usd(next.estimate);
+  const finalPrice = quote({...j.draft,resolution:'1080p',draftMode:false},project);
   const finalExists = project.jobs.some(final => final.sourceDraftJobId === j.id && !['failed', 'cancelled', 'expired'].includes(final.status));
   $('selected-take-favorite').innerHTML = `<button data-favorite="${j.id}" aria-label="${j.favorite ? 'Unfavorite' : 'Favorite'} take" aria-pressed="${Boolean(j.favorite)}" data-hint="${j.favorite ? 'Remove from favorites' : 'Favorite this take'}">${j.favorite ? '★' : '☆'}</button>`;
   const canRerun = canRetryTake(j), rerunHint = canRerun ? 'Rerun with the recorded seed, original prompt, settings and references. Older takes without a recorded seed receive a new recorded seed.' : j.retryJobId ? 'This take already has a rerun. Select its latest attempt to rerun again.' : 'Rerun is available after this request finishes.';
   const seedSupported = j.draft.provider !== 'higgsfield' && config.providers.find(p => p.id === (j.provider || j.draft.provider))?.models.find(m => m.id === j.draft.model)?.supportsSeed !== false;
-  $('selected-take-actions').innerHTML = `<button data-history="${j.id}" data-hint="Load this take’s recorded text, variables, references and settings into Prompt Composer. Your current draft is preserved.">Load prompt</button><button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'}</button>${seedSupported && !j.sourceDraftJobId ? `<button data-retry-new-seed="${j.id}" data-hint="Rerun the same prompt and references with a different recorded seed." ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>New seed</button>` : ''}`;
-  $('selected-take-secondary-actions').innerHTML = `${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
+  $('selected-take-actions').innerHTML = `<button data-history="${j.id}" data-hint="Load this take’s recorded text, variables, references and settings into Prompt Composer. Your current draft is preserved.">Load prompt</button><button data-retry="${j.id}" data-hint="${rerunHint}" ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>${retryingJobs.has(j.id) ? 'Rerunning…' : '↻ Rerun this take'+rerunPrice}</button>${seedSupported && !j.sourceDraftJobId ? `<button data-retry-new-seed="${j.id}" data-hint="Rerun the same prompt and references with a different recorded seed." ${!canRerun || retryingJobs.has(j.id) ? 'disabled' : ''}>New seed${rerunPrice}</button>` : ''}`;
+  $('selected-take-secondary-actions').innerHTML = `${j.draft.draftMode && j.status === 'succeeded' && !finalExists && Date.now() < Date.parse(j.createdAt) + 7 * 86400000 ? `<button data-finalize="${j.id}" ${generating ? 'disabled' : ''}>Render 1080p final ${finalPrice.estimate==null?'· unpriced':'· ≈'+usd(finalPrice.estimate)}</button>` : ''}${j.providerId && !j.assetId && !['failed', 'cancelled', 'expired'].includes(j.status) ? `<button data-refresh="${j.id}">Refresh status</button>` : ''}`;
 }
 
 async function useTakeInNewPrompt(job) {
@@ -994,11 +1011,10 @@ async function refreshJob(id, projectId = project.id, options = {}) { await api(
 function applyConnectionState(nextConfig) {
   const changed = config && config.connected !== nextConfig.connected;
   config = nextConfig;
-  $('connection-label').textContent = config.connected ? 'Connected' : 'Setup';
+  $('connection-label').textContent = config.connected ? 'Configured' : 'Setup';
   document.querySelector('.connection-dot').classList.toggle('connected', config.connected);
   $('connection-description').textContent = config.connected ? 'Damage has a configured video service. Add or manage service connections here as the studio expands.' : 'Projects, imports and prompting work now. Configure a video service when you are ready to generate.';
-  $('provider-state').textContent = config.connected ? `${config.providers.filter(provider => provider.connected).length} connected · Ready to submit.` : 'No video service connected.';
-  $('connection-list').innerHTML = config.providers.map(provider => `<div class="setting-row"><span>${escape(provider.name)}</span><strong>${provider.connected ? 'Connected' : 'Setup required'}</strong></div>`).join('');
+  $('connection-list').innerHTML = config.providers.map(provider => `<div class="setting-row"><span>${escape(provider.name)}</span><strong>${provider.connected ? 'Configured' : 'Setup required'}</strong></div>`).join('');
   const providerIds = config.providers.map(provider => provider.id).join(',');
   const optionIds = [...$('provider').options].map(option => option.value).join(',');
   if (providerIds !== optionIds) {
@@ -1008,7 +1024,7 @@ function applyConnectionState(nextConfig) {
     renderModels(project?.draft.model); renderDurations(project?.draft.duration);
   }
   renderGenerate();
-  if (changed) toast(config.connected ? 'Video service connected.' : 'No video service is currently connected.', !config.connected);
+  if (changed) toast(config.connected ? 'Video service configured.' : 'No video service is configured.', !config.connected);
 }
 async function refreshConnection({ background = false } = {}) {
   if (background && liveUpdatesPaused) return;
@@ -1576,6 +1592,7 @@ function finderTarget(node) {
 }
 async function start() {
   await draftStorage.init();
+  setupCosts({api,getProject:()=>project,getConfig:()=>config,readDraft,refresh:refreshProject,renderGenerate});
   const board = setupPitchLeaderboard(() => project, () => activeDraft?.promptId || project?.draft?.promptId);
   refreshStops = setupStops({
     api, getProject: () => project, toast,
@@ -2149,13 +2166,7 @@ async function start() {
   };
   $('draft-mode').onchange = () => { if ($('draft-mode').checked) $('resolution').value = '480p'; updateDraft(); };
   $('provider').onchange = () => {
-    const previous = project.draft.provider || 'modelark';
-    const provider = chosenProvider();
-    if (!provider?.connected) {
-      toast('Configure this video service before selecting it.', true);
-      $('provider').value = previous;
-      return;
-    }
+    // A price comparison is local. Only submission requires a configured provider.
     renderModels(); renderDurations(); if (!chosenModel()?.supportsDraft) $('draft-mode').checked=false; if (chosenModel()?.audio === false) $('audio').checked=false; if (chosenProvider()?.id === 'higgsfield') { $('draft-mode').checked = false; $('seed').value = -1; } updateDraft();
   };
   $('seed-mode').onchange = () => { if (!['random','provider-random'].includes($('seed-mode').value) && (!seedInput($('seed').value).valid || Number($('seed').value) < 0)) $('seed').value = '0'; updateDraft(); };
