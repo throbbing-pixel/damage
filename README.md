@@ -14,10 +14,10 @@ The name comes from asking *“What’s the damage?”* If you generate eight ta
 
 ## Quick start
 
-Use **Node.js 22.14 or newer** with npm. DAMAGE has no runtime packages to install. The features below are on the release-prep branch.
+Use **Node.js 22.14 or newer** with npm. DAMAGE has no runtime packages to install.
 
 ```sh
-git clone --branch codex/public-release-prep https://github.com/secretfeature/damage.git
+git clone https://github.com/secretfeature/damage.git
 cd damage
 npm start
 ```
@@ -26,23 +26,23 @@ Open [http://127.0.0.1:4180](http://127.0.0.1:4180). The server runs in the back
 
 ## Try it without spending credits
 
-Can a singer hold the note you ask for? Start by checking what the model would receive. You can do this entire exercise without an API key.
+Should the camera follow a tiny robot or let it walk across the frame? Use one template to plan both shots. You’ll preview the exact wording and estimated cost without an API key.
 
-1. Create a project called **Pitch test**. Click **+** beside **Prompts** and name the first prompt **E4**.
+1. Create a project called **Desk robot**. Click **+** beside **Prompts** and name the first prompt **Static**.
 2. In **Prompt Composer**, add a section and paste this prompt.
 
    ```text
-   A solo singer faces the camera in a quiet studio.
-   She sings a steady “ah” on {note} for four seconds.
-   Keep the camera still. No accompaniment.
+   A tiny red toy robot walks from left to right across a wooden desk.
+   {camera_move}
+   Keep the whole robot in frame in one continuous shot.
    ```
 
-3. When **Create variable** opens, enter `E4` as the **Current value** and click **Apply variable**.
-4. Choose **Templates → Save current prompt as template**. Name it **Solo singer** and save. From that version, create a second prompt named **G4** and enter `G4` for `{note}`.
-5. Open **Generate video**, select **Run all prompts**, then choose **Runway → Seedance 2.5**, four seconds and 480p. Turn on **Generate audio**. Expand **Preview prompt**. You should see two prompts that differ by one note and a cost estimate for both.
-6. Click **Cancel**. Opening the dialog and previewing the prompts are free. Confirming generation with a connected service submits paid requests.
+3. When **Create variable** opens, enter `The camera stays still.` as the **Current value** and click **Apply variable**.
+4. Choose **Templates → Save current prompt as template**. Name it **Robot walk** and save. From that version, create a second prompt named **Tracking** and enter `The camera tracks right alongside the robot.` for `{camera_move}`.
+5. Open **Generate video**, select **Run all prompts**, then choose **Runway → Seedance 2.5**, four seconds and 480p. Expand **Preview prompt**. Only the middle line should change between the two prompts. Check the estimated total for both shots.
+6. Click **Cancel**. Previewing is free. Confirming generation with a connected service submits paid requests.
 
-To try a visual variation, use `{lighting}` or `{camera_move}`. To keep a character consistent across prompts, create an **Element** with a reference image and reusable description, then reference it by its `@id`. [More on prompts, elements and seeds](docs/PROMPTING.md)
+Try the same exercise with a different variable. Light a diner with `{lighting}` set to `morning sunlight` or `pink neon`. Or fold a crane from `{material}` and compare `rice paper` with `gold foil`. [More on prompts, elements and seeds](docs/PROMPTING.md)
 
 ## What’s the DAMAGE?
 
@@ -71,7 +71,7 @@ Click **Setup** or **Configured** in the header to open **Connections**. Add a k
 
 ## Review and compare takes
 
-In **Generations → Checklist**, define what counts as a good take. For the singing example, score the note and octave separately. Review manually or install the optional [pitch evaluator](docs/CHECKLIST_EVALUATORS.md) with Python, NumPy and FFmpeg.
+If you generate the robot shots later, use **Generations → Checklist** to score each take. Did the robot walk to the right? Did the camera move as directed? Did the whole robot stay in frame? Score each question separately so you can see which part of the shot needs work.
 
 The **Prompt Leaderboard** shows how often each variant passed on the first take, within three takes or eventually. It also shows the cost per take that passed your selected checks. [See how scores and costs are calculated](docs/PROMPTING.md#reading-the-leaderboard).
 
@@ -96,4 +96,4 @@ Run `npm run dev` for a foreground server, `npm run check` for syntax checks and
 
 ## License
 
-The planned source license is MIT. The DAMAGE name, logo, demo media and soundtrack are separate from the source license.
+DAMAGE’s source code is licensed under the [MIT License](LICENSE). The DAMAGE name, logo, demo media and soundtrack are excluded from this license.
