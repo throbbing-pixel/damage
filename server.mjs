@@ -6,6 +6,7 @@ import { takeInspectionState } from './public/generations.mjs';
 import { observeUsage, pricePlan, syncUsage, updateCosts } from './lib/costs.mjs';
 import {generationBatchPlan} from './lib/generation-batches.mjs';
 import { pitchDefaults } from './public/pitch-settings.mjs';
+import { audioWaveform } from './lib/audio-waveform.mjs';
 import { analyzePitch, pitchPlan, pitchDependencies, pitchSourceHash } from './lib/pitch-analysis.mjs';
 import { criteriaFor, reviewPatch, snapshotCriteria, validateCriteria, reviewDigest } from './public/reviews.mjs';
 import { previewReviewChecklist, projectReviewCriteria, applyReviewFailure } from './lib/review-checklists.mjs';
@@ -989,6 +990,14 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         assert(id, 'Choose a pitch criterion.');
         return json(res, await queuePitch(project, job, id, overrides), 202);
       }
+      if (parts[3] === 'jobs' && parts[5] === 'waveform' && parts.length === 6 && req.method === 'GET') {
+        const job = project.jobs.find(j => j.id === parts[4]);
+        const asset = job?.assetId && project.assets.find(a => a.id === job.assetId);
+        assert(asset, 'Take media not found.', 404);
+        const waveform = await audioWaveform(store.assetPath(project, asset)).catch(() => null);
+        assert(waveform?.peaks.length, 'Audio waveform unavailable.', 422);
+        return json(res, waveform);
+      }
       if (parts[3] === 'jobs' && parts[5] === 'pitch-analyses' && req.method === 'GET') {
         const job = project.jobs.find(j => j.id === parts[4]); assert(job, 'Take not found.', 404);
         if (parts.length === 6) return json(res, { runs: job.pitchAnalyses || [] });
@@ -1063,7 +1072,7 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
         return json(res, job);
       }
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/costs.mjs', '/cost-ui.mjs', '/costs.css', '/storage-ui.mjs', '/storage.css', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
+    if (req.method === 'GET' && ['/', '/app.js', '/costs.mjs', '/cost-ui.mjs', '/costs.css', '/storage-ui.mjs', '/storage.css', '/recording-stops.mjs', '/recording-stops.css', '/tool-settings.mjs', '/tools-ui.mjs', '/pitch-leaderboard.mjs', '/pitch-leaderboard-ui.mjs', '/library-assets.mjs', '/prompt-state.mjs', '/prompt-drafts.mjs', '/asset-context-menu.mjs', '/variables.mjs', '/variable-ui.mjs', '/selection-ui.mjs', '/selection-actions.mjs', '/generation-seed.mjs', '/template-update-ui.mjs', '/template-references.mjs', '/style.css', '/studio-tokens.css', '/studio.css', '/generations.mjs', '/generation-sounds.mjs', '/reviews.mjs', '/pitch-settings.mjs', '/review-ui.mjs', '/pitch-waveform.mjs', '/project-prompts.mjs', '/project-prompt-ui.mjs', '/damage-logo.svg'].includes(url.pathname)) {
       const file = path.join(here, 'public', url.pathname === '/' ? 'index.html' : url.pathname);
       return serveFile(req, res, file, mimeTypes[path.extname(file)]);
     }

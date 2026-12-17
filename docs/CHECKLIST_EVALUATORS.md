@@ -81,6 +81,12 @@ The analysis uses 25 ms frame spacing, the original confidence/RMS filtering, an
 
 Each run records project/job/asset/criterion IDs, source hash, evaluator version, resolved settings and timestamps. Summary metadata is stored on the job; full reports live beneath that project's `analysis-reports/` directory. Use the API, not direct runtime JSON edits. Manual ratings/comments and existing report history are preserved. Reports remain bound to their original take even if selection changes while checking.
 
+## Inspect the waveform
+
+In Generations, the checklist displays the latest completed pitch check under its criterion. The waveform shows relative audio peaks. The brighter interval is the scored window. The lower trace follows measured pitch, with a dashed target and a band showing the saved tolerance. Green is within tolerance and purple is outside. Gaps mean there was no reliable measurement. The exact percentage includes octave even when Note and Octave have separate checklist results.
+
+Hover for the note, frequency and cents from target. Click or drag to seek the selected video, or focus the chart and use the arrow keys to step 25 ms. The trace uses the saved report. Viewing it never submits a new analysis or changes ratings. `GET /api/projects/{projectId}/jobs/{jobId}/waveform` returns `{peaks, step}` for the local take, with one absolute mono peak per 5 ms for up to 120 seconds. If FFmpeg or audio is unavailable, the saved pitch trace can still be viewed.
+
 ## Automatic mode and recovery
 
 `automatic: true` opts this criterion into checks for **newly created** generations after it is enabled. It does not bulk-analyze older takes. Use Check pitch or the POST endpoint for existing outputs. New generations must include the criterion in their frozen checklist. Completed local videos, including reruns and final renders, are detected by a background scan approximately every five seconds, without requiring the Generations tab to be open.

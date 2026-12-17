@@ -114,3 +114,25 @@ test('explicit checklist refresh renames pitch without removing old ratings or u
  const preview=previewReviewChecklist(p,{refreshCriterionIds:['pitch']});
  assert.equal(preview.items[0].refreshed.length,1);assert.equal(preview.items[0].criteria.find(c=>c.id==='pitch').name,'Note');assert.equal(preview.items[0].criteria.find(c=>c.id==='octave').octaveOf,'pitch');assert(preview.items[0].criteria.some(c=>c.id==='vowel'));assert.equal(p.jobs[0].reviews.pitch.value,'fail');assert.equal(p.jobs[0].reviewCriteria[0].name,'Pitch');
 });
+
+test('waveform is scoped to the take, keeps silent portions and leaves review evidence intact',async t=>{
+ const f=await fixture(t,()=>assert.fail('Must not run analysis'));
+ const route=f.base+'/jobs/job/waveform';
+ assert.equal((await f.req(f.base+'/jobs/missing/waveform')).status,404);
+ assert.equal((await f.req(route)).status,422);
+ const file=f.store.assetPath(f.p,f.p.assets[0]);
+ const samples=wav(440,{seconds:1});
+ samples.fill(0,44,44+16000);
+ await writeFile(file,samples);
+ const before=(await f.store.get(f.p.id)).jobs;
+ const result=await f.req(route);
+ if(result.status===422 && !(await pitchDependencies()).ready && process.env.REQUIRE_PITCH!=='1'){
+   t.skip('Waveform requires FFmpeg');return;
+ }
+ assert.equal(result.status,200);
+ assert.equal(result.data.step,.005);
+ assert.equal(result.data.peaks.length,200);
+ assert.ok(result.data.peaks.slice(0,100).every(n=>n===0));
+ assert.ok(result.data.peaks.slice(100).every(n=>n>16000));
+ assert.deepEqual((await f.store.get(f.p.id)).jobs,before);
+});

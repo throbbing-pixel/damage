@@ -1,4 +1,5 @@
 import { takeAttempt, generationErrorMessage } from './generations.mjs';
+import { mountPitchWaveform } from './pitch-waveform.mjs';
 import { pitchDefaults } from './pitch-settings.mjs';
 import { criteriaFor, reviewSummary, validateCriteria, effectiveReview, generationNotes, reviewDigest } from './reviews.mjs';
 const $ = id => document.getElementById(id);
@@ -6,6 +7,7 @@ const thumb = down => `<svg width="14" height="14" viewBox="0 0 24 24" fill="non
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function createReviewUI({ context, api, refresh, toast, changed, updatesPaused = () => false, backgroundRefresh = refresh }) {
   let shown = '', checklist = [], owner, preview, applyScope = {}, currentJobId, queue = Promise.resolve(), availableTools = [];
+  let waveforms;
   const timers = new Map(), revisions = new Map();
   function save(job, criterionId, patch, status) {
     const projectId = context().project.id, key = `${projectId}:${job.id}:${criterionId || (Object.hasOwn(patch, 'overallReview') ? 'overall' : 'notes')}`;
@@ -41,9 +43,10 @@ export function createReviewUI({ context, api, refresh, toast, changed, updatesP
     $('edit-project-checklist').hidden = Boolean(error);
     $('generation-review-failure').hidden = Boolean(error) || !reason || job?.overallReview === 'pass';
     $('generation-review-failure').innerHTML = reason ? `<strong>Failed:</strong> ${esc(reason)}` : '';
-    if (error) { shown = job.id; panel.innerHTML = `<div class="generation-error-message"><p>${esc(error)}</p>${job.errorCode ? `<p class="hint">Code: ${esc(job.errorCode)}</p>` : ''}</div>`; return; }
+    if (error) { waveforms?.abort(); shown = job.id; panel.innerHTML = `<div class="generation-error-message"><p>${esc(error)}</p>${job.errorCode ? `<p class="hint">Code: ${esc(job.errorCode)}</p>` : ''}</div>`; return; }
 
     if (shown === job?.id && panel.contains(document.activeElement) && document.activeElement.matches('textarea,input,select')) { const summary = panel.querySelector('.review-summary'); if (summary && job) summary.textContent = reviewSummary(job); const approval = panel.querySelector('#approve-take'); if (approval) { approval.setAttribute('aria-pressed',String(job.overallReview === 'pass')); approval.textContent = job.overallReview === 'pass' ? '✓ Approved' : 'Approve this take'; } const digest = panel.querySelector('.review-digest'); if (digest) { const groups = reviewDigest(job); digest.innerHTML = [['pass','Passed'],['scores','Scores'],['pending','Needs review']].filter(([key]) => groups[key].length).map(([key,label]) => `<p data-result="${key}"><strong>${label}:</strong> ${esc(groups[key].join(' · '))}</p>`).join(''); } return; }
+    waveforms?.abort();
     shown = job?.id;
     if (!job) { panel.innerHTML = '<p class="hint">Select a take to review it.</p>'; return; }
     const criteria = criteriaFor(job), digest = reviewDigest(job);
@@ -57,9 +60,20 @@ export function createReviewUI({ context, api, refresh, toast, changed, updatesP
       const evaluator = context().project.reviewCriteria?.find(p => p.id === c.id)?.evaluator || c.evaluator;
       const run = job.pitchAnalyses?.find(r => r.criterionId === c.id && r.assetId === job.assetId);
       const pending = ['queued','running'].includes(run?.status);
+      const chart = run && (!run.evaluator || run.evaluator === 'pitch') && ['pass','fail','inconclusive'].includes(run.status)
+        ? `<div class="pitch-waveform" data-pitch-waveform="${esc(run.id)}">Loading waveform…</div>` : '';
       const analysis = evaluator ? `<div class="pitch-result"><button type="button" data-run-pitch="${esc(c.id)}" data-tool="${esc(evaluator.id)}" ${pending || !job.assetId ? 'disabled' : ''}>${pending ? '<i class="generation-spinner" aria-hidden="true"></i>Checking…' : evaluator.id === 'pitch' ? 'Check pitch' : 'Run check'}</button>${run && ['pass','fail','inconclusive'].includes(run.status) ? `<details><summary data-pitch-report="${esc(run.id)}">Analysis report</summary><pre class="pitch-report">Open to load report</pre></details>` : ''}</div>` : '';
-      return `<section class="review-item"><div class="review-item-heading"><strong title="${esc([c.name,c.expected,c.guidance].filter(Boolean).join(' — '))}">${esc(c.name)}</strong>${c.type === 'binary' ? `<div class="review-thumbs" role="group" aria-label="Result for ${esc(c.name)}">${[['pass',false],['fail',true]].map(([choice,down])=>`<button type="button" class="review-thumb" data-criterion-choice="${esc(c.id)}" data-result="${choice}" aria-pressed="${value === choice}" aria-label="${choice === 'pass' ? 'Pass' : 'Fail'}: ${esc(c.name)}" data-hint="${choice === 'pass' ? 'Pass' : 'Fail'}${result.defaulted ? ' (default)' : result.automated ? ' (automatic result; click to override)' : ''}">${thumb(down)}</button>`).join('')}</div>` : `<div class="review-score" role="group" aria-label="Rating for ${esc(c.name)}">${[1,2,3,4,5].map(score=>`<button type="button" class="review-score-button" data-review-score="${esc(c.id)}" data-score="${score}" data-filled="${typeof value === 'number' && value >= score}" aria-pressed="${value === score}" aria-label="${score}/5: ${esc(c.name)}" data-hint="${score}/5${c.guidance ? ' — ' + esc(c.guidance) : ''}"><span aria-hidden="true"></span></button>`).join('')}<small class="review-score-label" aria-hidden="true">${typeof value === 'number' ? value + '/5' : value === 'uncertain' ? '?' : '—'}</small></div>`}</div>${analysis}${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).length ? `<details class="pitch-history"><summary>Previous pitch checks</summary>${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).map(r => `<details><summary ${['pass','fail','inconclusive'].includes(r.status) ? `data-pitch-report="${esc(r.id)}"` : ''}>${esc(r.createdAt)} / ${esc(r.status)}</summary><pre class="pitch-report">${esc(r.error || 'Open to load report')}</pre></details>`).join('')}</details>` : ''}<span class="hint" data-review-status="${esc(c.id)}" role="status"></span></section>`;
+      return `<section class="review-item"><div class="review-item-heading"><strong title="${esc([c.name,c.expected,c.guidance].filter(Boolean).join(' — '))}">${esc(c.name)}</strong>${c.type === 'binary' ? `<div class="review-thumbs" role="group" aria-label="Result for ${esc(c.name)}">${[['pass',false],['fail',true]].map(([choice,down])=>`<button type="button" class="review-thumb" data-criterion-choice="${esc(c.id)}" data-result="${choice}" aria-pressed="${value === choice}" aria-label="${choice === 'pass' ? 'Pass' : 'Fail'}: ${esc(c.name)}" data-hint="${choice === 'pass' ? 'Pass' : 'Fail'}${result.defaulted ? ' (default)' : result.automated ? ' (automatic result; click to override)' : ''}">${thumb(down)}</button>`).join('')}</div>` : `<div class="review-score" role="group" aria-label="Rating for ${esc(c.name)}">${[1,2,3,4,5].map(score=>`<button type="button" class="review-score-button" data-review-score="${esc(c.id)}" data-score="${score}" data-filled="${typeof value === 'number' && value >= score}" aria-pressed="${value === score}" aria-label="${score}/5: ${esc(c.name)}" data-hint="${score}/5${c.guidance ? ' — ' + esc(c.guidance) : ''}"><span aria-hidden="true"></span></button>`).join('')}<small class="review-score-label" aria-hidden="true">${typeof value === 'number' ? value + '/5' : value === 'uncertain' ? '?' : '—'}</small></div>`}</div>${chart}${analysis}${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).length ? `<details class="pitch-history"><summary>Previous pitch checks</summary>${(job.pitchAnalyses || []).filter(r => r.criterionId === c.id && r.id !== run?.id).map(r => `<details><summary ${['pass','fail','inconclusive'].includes(r.status) ? `data-pitch-report="${esc(r.id)}"` : ''}>${esc(r.createdAt)} / ${esc(r.status)}</summary><pre class="pitch-report">${esc(r.error || 'Open to load report')}</pre></details>`).join('')}</details>` : ''}<span class="hint" data-review-status="${esc(c.id)}" role="status"></span></section>`;
     }).join('')}${digestHtml}<label class="review-notes">Notes<textarea id="review-general-notes" rows="3" maxlength="20000" placeholder="Feedback about this take…">${esc(job.notes || '')}</textarea></label>${generationNotes(job).length ? `<div class="automated-review-notes"><strong>Analysis &amp; previous review notes</strong><pre>${esc(generationNotes(job).join('\n\n'))}</pre></div>` : ''}${historyHtml}<span id="review-notes-status" class="hint" role="status"></span>`;
+    const video = $('generation-video').querySelector('video');
+    if (video) {
+      waveforms = new AbortController();
+      const base = `/api/projects/${context().project.id}/jobs/${job.id}`;
+      panel.querySelectorAll('[data-pitch-waveform]').forEach(root => {
+        const run = job.pitchAnalyses.find(r => r.id === root.dataset.pitchWaveform);
+        mountPitchWaveform(root, video, api, base, run, waveforms.signal);
+      });
+    }
     panel.querySelectorAll('[data-run-pitch]').forEach(button => button.onclick = async () => {
       const ownerId = context().project.id; button.disabled = true;
       try { await api(`/api/projects/${ownerId}/jobs/${job.id}/${button.dataset.tool === 'pitch' ? 'analyze-pitch' : 'analyze-tool'}`, 'POST', {criterionId:button.dataset.runPitch}); await refresh(ownerId); }

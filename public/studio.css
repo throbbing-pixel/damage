@@ -876,3 +876,30 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 }
 :is(#credentials-form,#dropbox-form) .clear-credential[hidden] { display:none; }
 :is(#credentials-form,#dropbox-form) .clear-credential input { width:auto; min-height:0; margin:0; }
+
+/* Audio and measured pitch share one timeline in the take checklist. */
+.pitch-waveform {
+  background: var(--studio-media); border: 1px solid var(--line); border-radius: var(--studio-radius);
+  padding: 8px; margin-top: 8px; color: var(--muted); font-size: 11px; min-height: 162px;
+}
+.pitch-caption, .pitch-key { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pitch-caption strong, .pitch-key span:last-child { margin-left: auto; }
+.pitch-caption strong { color: var(--text); font-weight: 550; }
+.pitch-plot { height: 96px; margin: 6px 0; position: relative; cursor: crosshair; touch-action: none; }
+.pitch-plot canvas { display: block; width: 100%; height: 100%; }
+.pitch-plot i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); pointer-events: none; }
+.pitch-plot .pitch-playhead::before {
+  content: ''; position: absolute; width: 5px; height: 5px; border-radius: 50%; left: -2px; top: -2px; background: var(--text);
+}
+.pitch-plot .pitch-pointer { background: var(--studio-accent); }
+.pitch-readout { font: 10px/16px var(--studio-mono); color: var(--text); }
+.pitch-key { margin-top: 4px; font-size: 10px; }
+.pitch-key span:nth-child(-n+2)::before {
+  content: ''; display: inline-block; width: 8px; height: 3px; margin: 0 4px 2px 0; background: var(--studio-success);
+}
+.pitch-key span:nth-child(2)::before { background: var(--studio-review-failed); }
+
+.pitch-waveform + .pitch-result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 0; }
+.pitch-waveform + .pitch-result > button { font-size: 11px; padding: 6px 8px; }
+.pitch-waveform + .pitch-result details { min-width: 0; }
+.pitch-waveform + .pitch-result summary { color: var(--muted); cursor: pointer; font-size: 11px; }
