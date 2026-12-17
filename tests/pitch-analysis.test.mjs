@@ -35,7 +35,8 @@ function wav(hz,{silence=false,weakFundamental=false,seconds=4}={}) {
  for(let i=0;i<n;i++){const t=i/rate;const signal=weakFundamental?.07*Math.sin(2*Math.PI*hz*t)+.5*Math.sin(4*Math.PI*hz*t)+.06*Math.sin(6*Math.PI*hz*t):.5*Math.sin(2*Math.PI*hz*t);buffer.writeInt16LE(silence?0:Math.round(signal*32767),44+i*2);}return buffer;
 }
 test('real estimator measures exact pitch, rejects semitone/octave misses and treats silence/short audio as inconclusive',async t=>{
- const setup=await pitchDependencies();if(!setup.ready){t.skip('Set up Python/NumPy/FFmpeg for real estimator tests: '+setup.error);return;}
+ const setup=await pitchDependencies();if (!setup.ready && process.env.REQUIRE_PITCH === '1') assert.fail(setup.error);
+ if(!setup.ready){t.skip('Set up Python/NumPy/FFmpeg for real estimator tests: '+setup.error);return;}
  const root=await mkdtemp('/tmp/damage-pitch-tones-');t.after(()=>rm(root,{recursive:true,force:true}));
  const settings=resolvedPitchSettings(pitchDefaults,draft);
  for(const [name,hz,options,expected] of [['C4',261.6256,{},'pass'],['Csharp4',277.1826,{},'fail'],['C5',523.2511,{},'fail'],['C3',130.8128,{},'fail'],['silent',261.6256,{silence:true},'inconclusive'],['harmonic',261.6256,{weakFundamental:true},'pass'],['short',261.6256,{seconds:.1},'inconclusive']]) {

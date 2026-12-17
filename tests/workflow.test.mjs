@@ -178,16 +178,22 @@ test('credentials load from env, save without losing other settings, and update 
   const { root, request } = await serverFixture(t);
   await writeFile(path.join(root, '.env'), '# Keep this comment\nPORT=4180\nARK_API_KEY="existing-test-key"\n');
   const loaded = await (await request('/api/settings')).json();
-  assert.equal(loaded.ARK_API_KEY, 'existing-test-key');
+  assert.equal(loaded.configured.ARK_API_KEY, true);
+  assert.ok(!JSON.stringify(loaded).includes('existing-test-key'));
   assert.equal((await request('/api/settings', 'GET', null, { Origin: 'https://evil.example' })).status, 403);
   const values = { ARK_API_KEY: 'updated-test-key', BYTEPLUS_ACCESS_KEY: 'test-ak', BYTEPLUS_SECRET_KEY: 'test-sk', BYTEPLUS_PROJECT_NAME: 'default' };
   assert.equal((await request('/api/settings', 'POST', values)).status, 200);
   const source = await readFile(path.join(root, '.env'), 'utf8');
   assert.match(source, /# Keep this comment/); assert.match(source, /PORT=4180/);
   const loadedSettings = await (await request('/api/settings')).json();
-  for (const [key, value] of Object.entries(values)) assert.equal(loadedSettings[key], value);
+  assert.equal(loadedSettings.BYTEPLUS_PROJECT_NAME, 'default');
+  for (const key of ['ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY']) {
+    assert.equal(loadedSettings.configured[key], true);
+    assert.ok(!Object.hasOwn(loadedSettings, key));
+    assert.ok(!JSON.stringify(loadedSettings).includes(values[key]));
+  }
   assert.equal((await request('/api/settings', 'POST', { DROPBOX_ACCESS_TOKEN: 'test-dropbox' })).status, 200);
-  assert.equal((await (await request('/api/settings')).json()).ARK_API_KEY, values.ARK_API_KEY);
+  assert.match(await readFile(path.join(root, '.env'), 'utf8'), /ARK_API_KEY="updated-test-key"/);
   assert.equal((await (await request('/api/config')).json()).connected, true);
   assert.equal((await request('/api/settings', 'POST', { ...values, ARK_API_KEY: 'bad\nINJECTED=value' })).status, 400);
 });
@@ -232,7 +238,13 @@ test('Dropbox offline authorization exchanges code and preserves provider creden
   assert.equal(new URL(auth.url).searchParams.get('token_access_type'), 'offline');
   assert.equal((await request('/api/dropbox/exchange', 'POST', { code: 'test-code' })).status, 200);
   const settings = await (await request('/api/settings')).json();
-  assert.equal(settings.DROPBOX_REFRESH_TOKEN, 'refresh-test'); assert.equal(settings.ARK_API_KEY, 'keep-test');
+  for (const key of ['DROPBOX_APP_KEY','DROPBOX_APP_SECRET','DROPBOX_REFRESH_TOKEN','DROPBOX_ACCESS_TOKEN','ARK_API_KEY']) {
+    assert.equal(settings.configured[key], true);
+  }
+  assert.doesNotMatch(JSON.stringify(settings), /refresh-test|access-test|app-test|secret-test|keep-test/);
+  const file = await readFile(path.join(root,'.env'), 'utf8');
+  assert.match(file, /DROPBOX_REFRESH_TOKEN="refresh-test"/);
+  assert.match(file, /ARK_API_KEY=keep-test/);
 });
 
 test('entity snippets are scoped, versioned and pinned in saved shot payloads', async t => {
@@ -903,4 +915,51 @@ test('registered tools run through the checklist lifecycle, save reports, and ho
  const report=await(await request('/api/projects/'+p.id+'/jobs/custom-job/pitch-analyses/'+queued.id)).json();assert.equal(report.details.checked,true);assert.equal(report.evaluator,tool.id);
  const stored=await(await request('/api/tools/'+tool.id)).json();assert.equal(stored.token,undefined);assert.match(stored.script,/json/);
  const staticModule=await request('/tool-settings.mjs');assert.equal(staticModule.status,200);
+});
+
+test('provider credentials from the environment stay write-only and can be cleared independently', async t => {
+  const { request, root } = await serverFixture(t, {
+    runwayKey: 'env-runway', higgsfieldKey: 'env-hf', apiKey: 'env-ark'
+  });
+  const settings = async () => (await request('/api/settings')).json();
+  const before = await settings();
+  assert.deepEqual(Object.keys(before).sort(), ['BYTEPLUS_PROJECT_NAME', 'DROPBOX_FOLDER', 'configured']);
+  assert.doesNotMatch(JSON.stringify(before), /env-/);
+  for (const key of ['RUNWAYML_API_SECRET','ARK_API_KEY','HF_API_KEY']) assert.equal(before.configured[key], true);
+  for (const invalid of [{ HF_API_KEY: '' }, { ARK_API_KEY: '  ' }, { unknown: null }, { DROPBOX_FOLDER: null }]) {
+    assert.equal((await request('/api/settings','POST',invalid)).status, 400);
+  }
+  assert.deepEqual(await settings(), before);
+  assert.equal((await request('/api/settings','POST',{ HF_API_KEY: null, DROPBOX_FOLDER: '/test' })).status, 200);
+  const after = await settings();
+  assert.deepEqual(after.configured, { ...before.configured, HF_API_KEY: false });
+  assert.equal(after.DROPBOX_FOLDER, '/test');
+  const file = await readFile(path.join(root,'.env'),'utf8');
+  assert.doesNotMatch(file, /env-|RUNWAYML_API_SECRET|ARK_API_KEY/);
+  assert.match(file, /HF_API_KEY=""/);
+  await request('/api/settings','POST',{ ARK_API_KEY: null, RUNWAYML_API_SECRET: null });
+  assert.equal((await (await request('/api/config')).json()).connected, false);
+});
+
+test('Dropbox refresh and check keep tokens private, clearing refresh falls back to saved access', async t => {
+  const { request, root } = await serverFixture(t, { fetchImpl: async (url, opts) => {
+    if (url.endsWith('/oauth2/token')) {
+      assert.equal(opts.body.get('refresh_token'),'dummy-refresh');
+      return Response.json({ access_token: 'dummy-new' });
+    }
+    assert.ok(['Bearer dummy-new','Bearer dummy-access'].includes(opts.headers.Authorization));
+    return Response.json({ name: { display_name: opts.headers.Authorization.endsWith('new') ? 'renewed' : 'fallback' } });
+  }});
+  const post = (changes) => request('/api/settings','POST',changes);
+  assert.equal((await post({ DROPBOX_ACCESS_TOKEN:'dummy-access', DROPBOX_REFRESH_TOKEN:'dummy-refresh',
+    DROPBOX_APP_KEY:'dummy-id', DROPBOX_APP_SECRET:'dummy-secret' })).status, 200);
+  const check = async () => (await request('/api/dropbox/check','POST',{})).json();
+  assert.deepEqual(await check(), { connected:true, name:'renewed' });
+  assert.equal((await post({ DROPBOX_REFRESH_TOKEN:null })).status, 200);
+  assert.deepEqual(await check(), { connected:true, name:'fallback' });
+  const status = await (await request('/api/settings')).json();
+  assert.doesNotMatch(JSON.stringify(status),/dummy-/);
+  assert.equal(status.configured.DROPBOX_REFRESH_TOKEN,false);
+  assert.equal(status.configured.DROPBOX_ACCESS_TOKEN,true);
+  assert.doesNotMatch(await readFile(path.join(root,'.env'),'utf8'),/dummy-refresh/);
 });

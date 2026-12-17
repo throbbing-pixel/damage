@@ -582,16 +582,36 @@ export function createServer({ dataDir = path.join(here, 'data/projects'), apiKe
       let source = '';
       try { source = await readFile(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       const saved = parseEnv(source);
-      const keys = ['RUNWAYML_API_SECRET', 'HF_API_KEY', 'ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY', 'BYTEPLUS_SECRET_KEY', 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN', 'DROPBOX_FOLDER'];
+      const secrets = [
+        'RUNWAYML_API_SECRET', 'HF_API_KEY', 'ARK_API_KEY', 'BYTEPLUS_ACCESS_KEY',
+        'BYTEPLUS_SECRET_KEY', 'DROPBOX_ACCESS_TOKEN', 'DROPBOX_APP_KEY',
+        'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN',
+      ];
+      const keys = [...secrets, 'BYTEPLUS_PROJECT_NAME', 'DROPBOX_FOLDER'];
       if (req.method === 'GET') {
         assert(!req.headers.origin || req.headers.origin === `http://${req.headers.host}`, 'Same-origin requests only.', 403);
-        return json(res, Object.fromEntries(keys.map(key => [key, saved[key] ?? (key === 'RUNWAYML_API_SECRET' ? runwayKey : key === 'HF_API_KEY' ? higgsfieldKey : key === 'ARK_API_KEY' ? apiKey : key === 'BYTEPLUS_PROJECT_NAME' ? 'default' : '')])));
+        const active = { RUNWAYML_API_SECRET: runwayKey, HF_API_KEY: higgsfieldKey, ARK_API_KEY: apiKey };
+        return json(res, {
+          configured: Object.fromEntries(secrets.map(key => [key, Boolean(active[key] || saved[key])])),
+          BYTEPLUS_PROJECT_NAME: saved.BYTEPLUS_PROJECT_NAME || 'default',
+          DROPBOX_FOLDER: saved.DROPBOX_FOLDER || '/DAMAGE',
+        });
       }
       if (req.method === 'POST') {
         const values = await jsonBody(req);
-        const changedKeys = keys.filter(key => Object.hasOwn(values, key));
+        assert(values && typeof values === 'object' && !Array.isArray(values), 'Expected settings.', 400);
+        const changedKeys = Object.keys(values);
         assert(changedKeys.length, 'No settings provided.', 400);
-        for (const key of changedKeys) assert(typeof values[key] === 'string' && values[key].length <= 4096 && !/[\r\n"'\\\x00]/.test(values[key]), 'Invalid credential or project value.', 400);
+        for (const key of changedKeys) {
+          assert(keys.includes(key), 'Unknown setting.', 400);
+          // Only an explicit null clears a secret. Reject blank values from stale forms.
+          if (values[key] === null && secrets.includes(key)) {
+            values[key] = '';
+            continue;
+          }
+          const value = values[key];
+          assert(typeof value === 'string' && value.trim() && value.length <= 4096 && !/[\r\n"'\\\x00]/.test(value), 'Invalid credential or project value.', 400);
+        }
         const lines = source.split('\n').filter(line => !changedKeys.some(key => new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`).test(line)));
         const content = lines.join('\n').trimEnd() + '\n' + changedKeys.map(key => `${key}="${values[key].trim()}"`).join('\n') + '\n';
         const temporary = envFile + '.' + randomUUID() + '.tmp';

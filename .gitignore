@@ -9,3 +9,7 @@ node_modules/
 
 .venv-pitch/
 __pycache__/
+
+# Local studies, exports and generated media
+/output/
+*.log

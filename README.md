@@ -17,7 +17,7 @@ The name comes from asking *“What’s the damage?”* If you generate eight ta
 Use **Node.js 22.14 or newer** with npm. DAMAGE has no runtime packages to install.
 
 ```sh
-git clone https://github.com/secretfeature/damage.git
+git clone https://github.com/throbbing-pixel/damage.git
 cd damage
 npm start
 ```

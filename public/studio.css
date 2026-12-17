@@ -866,3 +866,13 @@ dialog.studio-dialog #library-grid,dialog.studio-dialog #manage-prompt-list,dial
 #tool-editor-dialog textarea { width: 100%; font-family: monospace; font-size: 12px; }
 .tool-example { white-space: pre-wrap; padding: 12px; background: var(--studio-workspace); font-size: 12px; }
 .app-tool-card [data-edit-tool] { margin-left: 8px; }
+
+:is(#credentials-form,#dropbox-form) .clear-credential:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  margin:4px 0 8px;
+}
+:is(#credentials-form,#dropbox-form) .clear-credential[hidden] { display:none; }
+:is(#credentials-form,#dropbox-form) .clear-credential input { width:auto; min-height:0; margin:0; }

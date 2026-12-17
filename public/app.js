@@ -2057,22 +2057,82 @@ async function start() {
     if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
     if (e.key === 'Escape') { e.preventDefault(); e.target.value = project?.name || ''; e.target.blur(); }
   };
+  const providerFields = {
+    'settings-runway-key': 'RUNWAYML_API_SECRET', 'settings-higgsfield-key': 'HF_API_KEY',
+    'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY',
+    'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME',
+  };
+  const dropboxFields = {
+    'dropbox-token': 'DROPBOX_ACCESS_TOKEN', 'dropbox-app-key': 'DROPBOX_APP_KEY',
+    'dropbox-app-secret': 'DROPBOX_APP_SECRET', 'dropbox-refresh-token': 'DROPBOX_REFRESH_TOKEN',
+    'dropbox-folder': 'DROPBOX_FOLDER',
+  };
+  function setupCredentials(dialog, fields) {
+    const inputs = Object.entries(fields).map(([id, key]) => {
+      const input = $(id);
+      if (input.type !== 'password') return { input, key };
+      const clear = document.createElement('input');
+      clear.type = 'checkbox';
+      clear.id = id + '-clear';
+      const label = document.createElement('label');
+      label.className = 'clear-credential';
+      label.append(clear, ' Clear saved value on save');
+      input.closest('label').after(label);
+      clear.onchange = () => {
+        input.disabled = clear.checked;
+        if (clear.checked) input.value = '';
+      };
+      return { input, key, clear };
+    });
+    dialog.addEventListener('close', () => {
+      for (const { input, clear } of inputs) if (clear) input.value = '';
+    });
+    async function load() {
+      const settings = await api('/api/settings');
+      if (!settings.configured) throw new Error('Restart DAMAGE to update Connections.');
+      for (const { input, key, clear } of inputs) {
+        if (clear) {
+          input.value = '';
+          input.disabled = clear.checked = false;
+          clear.parentElement.hidden = !settings.configured[key];
+          input.placeholder = settings.configured[key] ? 'Configured · leave blank to keep' : 'Not configured';
+        } else {
+          input.value = input.defaultValue = settings[key];
+        }
+      }
+    }
+    async function save() {
+      const values = {};
+      for (const { input, key, clear } of inputs) {
+        const value = input.value.trim();
+        if (clear?.checked) values[key] = null;
+        else if (clear ? value : value !== input.defaultValue) values[key] = value || input.placeholder;
+      }
+      if (Object.keys(values).length) {
+        await api('/api/settings', 'POST', values);
+        await load();
+      }
+    }
+    return { load, save };
+  }
+  const providersForm = setupCredentials($('connection-dialog'), providerFields);
+  const dropboxForm = setupCredentials($('dropbox-dialog'), dropboxFields);
+  const saveDropbox = dropboxForm.save;
   $('connection').onclick = safe(async () => {
-    const settings = await api('/api/settings');
-    for (const [id, key] of Object.entries({ 'settings-runway-key': 'RUNWAYML_API_SECRET', 'settings-higgsfield-key': 'HF_API_KEY', 'settings-api-key': 'ARK_API_KEY', 'settings-access-key': 'BYTEPLUS_ACCESS_KEY', 'settings-secret-key': 'BYTEPLUS_SECRET_KEY', 'settings-project': 'BYTEPLUS_PROJECT_NAME' })) $(id).value = settings[key];
+    await providersForm.load();
     $('credentials-status').textContent = '';
     $('connection-dialog').showModal();
   });
-  const dropboxFields = { 'dropbox-token': 'DROPBOX_ACCESS_TOKEN', 'dropbox-app-key': 'DROPBOX_APP_KEY', 'dropbox-app-secret': 'DROPBOX_APP_SECRET', 'dropbox-refresh-token': 'DROPBOX_REFRESH_TOKEN', 'dropbox-folder': 'DROPBOX_FOLDER' };
   $('configure-dropbox').onclick = safe(async () => {
-    const settings = await api('/api/settings');
-    for (const [id, key] of Object.entries(dropboxFields)) $(id).value = settings[key] || (key === 'DROPBOX_FOLDER' ? '/DAMAGE' : '');
-    $('dropbox-status').textContent = ''; $('dropbox-dialog').showModal();
+    await dropboxForm.load();
+    $('dropbox-status').textContent = '';
+    $('dropbox-dialog').showModal();
   });
-  async function saveDropbox() {
-    const values = Object.fromEntries(Object.entries(dropboxFields).map(([id, key]) => [key, $(id).value]));
-    await api('/api/settings', 'POST', values);
-  }
+  $('dropbox-dialog').addEventListener('close', () => {
+    $('dropbox-authorization-code').value = '';
+    $('dropbox-authorization-link').removeAttribute('href');
+    $('dropbox-authorization').hidden = true;
+  });
   $('dropbox-form').onsubmit = safe(async event => {
     event.preventDefault(); $('save-dropbox').disabled = true;
     try { await saveDropbox(); $('dropbox-status').textContent = 'Saved locally in .env.'; }
@@ -2088,8 +2148,7 @@ async function start() {
     $('exchange-dropbox').disabled = true;
     try {
       await api('/api/dropbox/exchange', 'POST', { code: $('dropbox-authorization-code').value });
-      const settings = await api('/api/settings');
-      for (const [id, key] of Object.entries(dropboxFields)) $(id).value = settings[key] || '';
+      await dropboxForm.load();
       $('dropbox-authorization-code').value = ''; $('dropbox-authorization').hidden = true;
       $('dropbox-status').textContent = 'Refresh token saved. Persistent access is ready.';
     } catch (error) { $('dropbox-status').textContent = error.message; }
@@ -2104,7 +2163,7 @@ async function start() {
   $('credentials-form').onsubmit = safe(async event => {
     event.preventDefault(); $('save-credentials').disabled = true;
     try {
-      await api('/api/settings', 'POST', { RUNWAYML_API_SECRET: $('settings-runway-key').value, HF_API_KEY: $('settings-higgsfield-key').value, ARK_API_KEY: $('settings-api-key').value, BYTEPLUS_ACCESS_KEY: $('settings-access-key').value, BYTEPLUS_SECRET_KEY: $('settings-secret-key').value, BYTEPLUS_PROJECT_NAME: $('settings-project').value || 'default' });
+      await providersForm.save();
       await refreshConnection(); $('credentials-status').textContent = 'Saved locally. Generation connection updated.';
       toast('Credentials saved.');
     } finally { $('save-credentials').disabled = false; }

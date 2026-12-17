@@ -40,7 +40,9 @@ test('Runway credentials, text generation, polling and video download preserve e
   assert.equal(config.providers.find(p => p.id === 'runway').connected, true);
   assert.equal(JSON.stringify(config).includes('fixture-runway-key'), false);
   assert.match(await readFile(path.join(root, '.env'), 'utf8'), /RUNWAYML_API_SECRET/);
-  assert.equal((await (await request('/api/settings')).json()).RUNWAYML_API_SECRET, 'fixture-runway-key');
+  const settings = await (await request('/api/settings')).json();
+  assert.equal(settings.configured.RUNWAYML_API_SECRET, true);
+  assert.ok(!JSON.stringify(settings).includes('fixture-runway-key'));
   const input = { ...draft(), prompt: '', duration: 2, ratio: '9:16', variables: [{ name: 'subject', type: 'text', required: true, value: 'paper bird' }], sections: [{ id: 'scene', title: 'SCENE', text: 'A {subject} flies.' }] };
   const preview = await request(base + '/prompt-preview', 'POST', input);
   assert.equal(preview.status, 200); assert.deepEqual(await preview.json(), { prompt: 'SCENE\nA paper bird flies.' }); assert.equal(calls.length, 0);

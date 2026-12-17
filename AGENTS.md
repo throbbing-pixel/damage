@@ -1,6 +1,6 @@
 # Damage project instructions
 
-Damage is the standalone video prompting app in this repository. Its GitHub remote is https://github.com/secretfeature/damage.git. Smatter and Outbreak are separate projects; keep their files and Git history out of this repository.
+Damage is the standalone video prompting app in this repository. Its GitHub remote is https://github.com/throbbing-pixel/damage.git. Smatter and Outbreak are separate projects; keep their files and Git history out of this repository.
 
 - Damage's application port is fixed at 4180. Tests use OS-assigned temporary ports. Never stop another app to free the port.
 - Keep existing media, project metadata and the local API key in place. Do not commit `.env`, runtime data, logs, screenshots, or other test artifacts. `.env.example` contains placeholders only.
