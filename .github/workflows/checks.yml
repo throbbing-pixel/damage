@@ -1,0 +1,36 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  app:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '22.14.0'
+            pitch: false
+          - os: macos-latest
+            node: '24'
+            pitch: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - if: matrix.pitch
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pitch dependencies
+        if: matrix.pitch
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          python3 -m venv .venv-pitch
+          .venv-pitch/bin/python -m pip install -r evaluators/pitch/requirements.txt
+      - run: npm run check
+      - run: npm test
+        env:
+          REQUIRE_PITCH: ${{ matrix.pitch && '1' || '0' }}
